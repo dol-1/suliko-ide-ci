@@ -81,7 +81,7 @@ test('D226 !183 EXPECTED_SHA path replay identifies D165 3OS and historical un-r
 
 // D256: ordinary feature/fix refs no longer require a workflow allowlist edit.
 test('D256 shared feature/fix patterns preserve main and exclude independent test probes',()=>{
- const names=["d062-docs.yml","d083-policy-check.yml","d063-semgrep.yml","d063-gitleaks.yml","d158-codeql-own-source.yml","d152-workflow-expression-guard.yml","d173-sdk-0144.yml","d085-release-dry-run.yml","qa01-parity-run.yml","d129-windows-installed-desktop-hello.yml","d252-glossary-lint.yml","d159-installed-gui-published-native.yml","d162-native-3os-same-run.yml"];
+ const names=["d062-docs.yml","d083-policy-check.yml","d063-semgrep.yml","d063-gitleaks.yml","d158-codeql-own-source.yml","d152-workflow-expression-guard.yml","d173-sdk-0144.yml","d085-release-dry-run.yml","qa01-parity-run.yml","d129-windows-installed-desktop-hello.yml","d252-glossary-lint.yml","d159-installed-gui-published-native.yml","d162-native-3os-same-run.yml","d063-scorecard.yml","d081-ports.yml"];
  for(const name of names){
   const src=fs.readFileSync(new URL('../.github/workflows/'+name,import.meta.url),'utf8');
   const spec=readPushTrigger(src);

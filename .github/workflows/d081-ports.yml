@@ -6,18 +6,8 @@ name: D-081 public-only rescue patch regressions
 on:
   push:
     branches:
-      - feat/d247-premerge-post-d252
-      - feat/d242-trust-after-d247
-      - feat/d252-ka-en-glossary-lint
-      - feat/d252-ka-en-glossary-lint
-      - feat/d202-uninstall-after-d230
-      - fix/d058-cache-ownership
-      - fix/d059-version-output
-      - fix/d078-qa01-summary-redaction
-      - feat/d076-lock-integrity
-      - fix/d080-e4-version-display
-      - fix/d226-premerge-after-d227
-      - feat/d230-first15-after-d226
+      - 'feat/**'
+      - 'fix/**'
       - main
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
@@ -105,6 +95,13 @@ jobs:
               ;;
             fix/d226-premerge-after-d227|main)
               node --test scripts/d217-affected-workflows.test.mjs
+              ;;
+            feat/*|fix/*)
+              # Unknown ordinary feature/fix ref: main regression baseline plus legacy pure port fixtures.
+              # Named branches above retain their specialized regression, and other refs fail closed.
+              node --test scripts/d217-affected-workflows.test.mjs
+              bash tests/e1/setup-contract.test.sh
+              node --test tests/doctor/doctor.test.mjs scripts/qa01-parity-summary.test.mjs
               ;;
             *) echo 'Unsupported branch' >&2; exit 2 ;;
           esac
