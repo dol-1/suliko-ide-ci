@@ -37,6 +37,27 @@ function Get-D246PublicStateCategory {
   if ($null -eq $hello[0].PSObject.Properties['enabled'] -or $hello[0].enabled -cne $true) { return 'hello-not-enabled' }
   return 'safe'
 }
+# Fixed public ID/status enums only; no raw JSON or paths. Trace is read-only.
+function Get-D246PublicSnapshotTrace {
+  param([AllowNull()]$Snapshot)
+  if ($null -eq $Snapshot -or $null -eq $Snapshot.PSObject.Properties['plugins'] -or $null -eq $Snapshot.plugins) { return 'json-unavailable' }
+  $parts = @()
+  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','suliko-hello')) {
+    $rows = @($Snapshot.plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq $id })
+    if ($rows.Count -eq 0) { $parts += "${id}=absent"; continue }
+    if ($rows.Count -ne 1) { $parts += "${id}=duplicate"; continue }
+    $row = $rows[0]
+    $enabled = 'unknown'
+    if ($null -ne $row.PSObject.Properties['enabled'] -and $row.enabled -is [bool]) {
+      if ($row.enabled) { $enabled = 'true' } else { $enabled = 'false' }
+    }
+    $status = 'unknown'
+    if ($null -ne $row.PSObject.Properties['status'] -and $row.status -is [string] -and $row.status -cin @('disabled','running','needs-configuration','error')) { $status = $row.status }
+    $parts += "${id}=enabled-${enabled}/status-${status}"
+  }
+  return ($parts -join ';')
+}
+
 function Wait-D246StockPluginState {
   param(
     [Parameter(Mandatory=$true)][scriptblock]$Read,
@@ -45,8 +66,14 @@ function Wait-D246StockPluginState {
   )
   $successive = 0
   $lastCategory = 'no-snapshot-yet'
+  $previousTrace = ''
   for ($attempt=0; $attempt -lt $MaxAttempts; $attempt++) {
     $snapshot = & $Read
+    $trace = Get-D246PublicSnapshotTrace -Snapshot $snapshot
+    if ($trace -cne $previousTrace) {
+      Write-Host ("D246_READONLY_TRACE attempt=" + ($attempt+1) + " " + $trace)
+      $previousTrace = $trace
+    }
     if (Test-D246StockPluginSnapshot -Snapshot $snapshot) {
       $successive++
       if ($successive -ge 2) { return $snapshot }

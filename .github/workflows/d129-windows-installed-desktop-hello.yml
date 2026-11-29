@@ -149,6 +149,8 @@ jobs:
                 if ($null -ne $parsed.plugins) { $ready = $true; break }
               }
               if (-not $ready) { throw 'D126 stock CLI not ready' }
+              . ./scripts/d246-stock-state-readiness.ps1
+              Write-Host ('D246_PRE_DISABLE ' + (Get-D246PublicSnapshotTrace -Snapshot $parsed))
               foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
@@ -157,6 +159,11 @@ jobs:
                   if ($LASTEXITCODE -ne 0) { throw 'D126 disable failed' }
                 }
               }
+              $afterDisable = & node $bbCli plugin list --json 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                try { $afterDisableParsed = ConvertFrom-Json -InputObject ($afterDisable -join "`n") -ErrorAction Stop } catch { $afterDisableParsed = $null }
+                Write-Host ('D246_AFTER_DISABLE ' + (Get-D246PublicSnapshotTrace -Snapshot $afterDisableParsed))
+              } else { Write-Host 'D246_AFTER_DISABLE json-unavailable' }
               & node $bbCli plugin install ./plugins/suliko-hello --yes *> $null
               if ($LASTEXITCODE -ne 0) { throw 'D126 own plugin install failed' }
               # D246: readonly post-install exact SEC02 snapshots, no install/disable retries.
