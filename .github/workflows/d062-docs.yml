@@ -69,6 +69,8 @@ jobs:
         run: python3 scripts/d233-trust-parity.test.py
       - name: D242 bilingual macOS Linux Gatekeeper SHA-256/no-bypass negative fixtures
         run: python3 scripts/d242-trust-parity.test.py
+      - name: D261 bilingual 3OS uninstall guide parity and no-bypass negative fixtures
+        run: python3 scripts/d261-uninstall-parity.test.py
       - name: D214 pilot support draft, privacy and non-bypass negative tests
         run: node scripts/d214-pilot-support-lint.mjs
       - name: D208 KA EN 15-minute pilot kit and privacy lint
@@ -108,6 +110,8 @@ jobs:
           test -s "$RUNNER_TEMP/suliko-docs-built/windows-trust.ka/index.html"
           test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.en/index.html"
           test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/uninstall.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/uninstall.ka/index.html"
           echo "D242 12-route preview bilingual Gatekeeper SHA-256 trust source PASS, no beta." >> "$GITHUB_STEP_SUMMARY"
       - name: D211 bounded rendered KA EN links and zero-critical axe gate, mobile viewport artifact before Pages publish
         shell: bash
