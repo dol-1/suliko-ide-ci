@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: ['feat/**', 'fix/**', draft/d199-owner-rc-sha-main-1c747093, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d224-evidence-digest.yml'

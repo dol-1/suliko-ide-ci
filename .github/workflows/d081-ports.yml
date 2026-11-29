@@ -8,6 +8,7 @@ on:
     branches:
       - 'feat/**'
       - 'fix/**'
+      - 'cc/**'
       - main
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
@@ -96,7 +97,7 @@ jobs:
             fix/d226-premerge-after-d227|main)
               node --test scripts/d217-affected-workflows.test.mjs
               ;;
-            feat/*|fix/*)
+            feat/*|fix/*|cc/*)
               # Unknown ordinary feature/fix ref: main regression baseline plus legacy pure port fixtures.
               # Named branches above retain their specialized regression, and other refs fail closed.
               node --test scripts/d217-affected-workflows.test.mjs

@@ -1,7 +1,7 @@
 name: D-162 one genuine native 3OS installed GUI plus published CLI same synthetic data fan-in (CI ONLY)
 on:
   push:
-    branches: ['feat/**', 'fix/**', main]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d162-native-3os-same-run.yml'

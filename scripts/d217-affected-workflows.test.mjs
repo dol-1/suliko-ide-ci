@@ -88,6 +88,7 @@ test('D256 shared feature/fix patterns preserve main and exclude independent tes
   assert.ok(spec, name);
   assert.equal(matchBranch('feat/d256-docs-only-future',spec),true,name);
   assert.equal(matchBranch('fix/nested/d256-replay',spec),true,name);
+  assert.equal(matchBranch('cc/nested/d256-replay',spec),true,name);
   assert.equal(matchBranch('main',spec),true,name);
   assert.equal(matchBranch('test/d256-probe-negative',spec),false,name);
   assert.equal(matchBranch('unclassified/d256',spec),false,name);

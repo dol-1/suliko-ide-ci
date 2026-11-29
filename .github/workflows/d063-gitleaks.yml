@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: ['feat/**', 'fix/**', draft/d199-owner-rc-sha-main-1c747093, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
   pull_request:
     branches: [main]
   schedule:

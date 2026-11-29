@@ -6,7 +6,7 @@ concurrency:
 on:
   workflow_call:
   push:
-    branches: ['feat/**', 'fix/**', main]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d129-windows-installed-desktop-hello.yml'

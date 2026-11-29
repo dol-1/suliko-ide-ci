@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: ['feat/**', 'fix/**', main]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['.github/workflows/**', 'scripts/d226-d083-policy.mjs', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs']
   workflow_dispatch:
 permissions: read-all
