@@ -53,7 +53,7 @@ jobs:
           mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.2-ci.tar.gz"
           sha256sum "$out/suliko-hello-v0.1.0-rc.2-ci.tar.gz" | cut -d' ' -f1 > "$out/candidate.sha256"
           test "$(cat "$out/candidate.sha256")" != 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc240532a479d7789f
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: d258-ci-candidate-${{ matrix.variant }}
           path: ${{ runner.temp }}/d258-output/
