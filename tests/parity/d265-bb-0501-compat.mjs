@@ -1,0 +1,150 @@
+// D265 CI-only: exact official 0.50.1 assets, separate compatibility probe.
+// Never modifies 0.49.0, plugin engine declarations, upstream, or owner machines.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import {spawn,spawnSync} from "node:child_process";
+import {_electron,expect} from "@playwright/test";
+import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "../../scripts/d163-strict-native-plugin-state.mjs";
+import {verifyNativeLoopback} from "../../scripts/d164-native-listener-guard.mjs";
+const e=process.env,linux=process.platform==="linux",mac=process.platform==="darwin",win=process.platform==="win32";
+assert(e.CI==="true"&&e.GITHUB_ACTIONS==="true"&&e.GITHUB_REPOSITORY==="dol-1/suliko-ide-ci");
+assert((linux&&e.RUNNER_OS==="Linux"&&process.arch==="x64")||(mac&&e.RUNNER_OS==="macOS"&&process.arch==="arm64")||(win&&e.RUNNER_OS==="Windows"&&process.arch==="x64"));
+assert(process.versions.node==="22.19.0"&&(win||process.getuid()!==0));
+assert(path.isAbsolute(e.RUNNER_TEMP)&&path.isAbsolute(e.GITHUB_WORKSPACE)&&/^[0-9a-f]{40}$/.test(e.GITHUB_SHA));
+const root=fs.mkdtempSync(path.join(e.RUNNER_TEMP,"d265-")),workspace=e.GITHUB_WORKSPACE;
+const home=path.join(root,"home"),data=path.join(root,"data"),prefix=path.join(root,"cli");
+for(const d of [home,data,prefix])fs.mkdirSync(d,{mode:0o700});
+const local=path.join(home,"LocalAppData"),roaming=path.join(home,"RoamingAppData");
+for(const d of [local,roaming])fs.mkdirSync(d,{mode:0o700});
+const port=39081,daemonPort=39082;
+const env={...e,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roaming,
+ BB_TELEMETRY:"false",BB_DATA_DIR:data,BB_SERVER_BIND_HOST:"127.0.0.1",BB_SERVER_PORT:String(port),BB_HOST_DAEMON_PORT:String(daemonPort),
+ BB_DESKTOP_APP_URL:"http://127.0.0.1:"+port,BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1",
+ ...(linux?{APPIMAGE_EXTRACT_AND_RUN:"1"}:{})};
+const release={linux:["bb-0.50.1-x86_64.AppImage","7063d187817abaff710afaba039bed78923e464a9006a39231ff04d1764408a8"],
+ mac:["bb-0.50.1-arm64.dmg","94388d439f6a1b81b00e5e1819c031f112b5188115cd23fb91f1d3c9da1e4a1f"],
+ win:["bb-0.50.1-x64.exe","9165806819498f565956a8b99854adcd2a240b0a200c0b25f3072ab05ef4a075"]};
+const [asset,digest]=release[linux?"linux":mac?"mac":"win"],download=path.join(root,asset);
+const fail=cat=>{throw Object.assign(new Error("D265"),{category:cat})};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function call(exe,args,category,timeout=120000){
+ const r=spawnSync(exe,args,{env,cwd:root,timeout,encoding:"utf8",stdio:["ignore","pipe","pipe"],windowsHide:true,maxBuffer:2_000_000});
+ if(r.error||r.status!==0)fail(category);
+ return r.stdout;
+}
+let server=null,app=null,serverBin=null,official=null,mounted=false,completed=false;
+const mount=path.join(root,"mount");
+try{
+ call(win?"curl.exe":"curl",["--fail","--location","--proto","=https","--tlsv1.2","--silent","--show-error","--output",download,
+  "https://github.com/get-bb/bb/releases/download/desktop-v0.50.1/"+asset],"asset-download",360000);
+ const stat=fs.lstatSync(download);assert(stat.isFile()&&!stat.isSymbolicLink()&&stat.size>0);
+ const hash=crypto.createHash("sha256");for await(const chunk of fs.createReadStream(download))hash.update(chunk);
+ if(hash.digest("hex")!==digest)fail("official-asset-sha256-mismatch");
+ console.log("D265_OFFICIAL_ASSET_SHA256=PASS");
+ if(linux){
+  fs.chmodSync(download,0o700);official=download;
+ }else if(mac){
+  fs.mkdirSync(mount,{mode:0o700});
+  call("hdiutil",["attach","-readonly","-nobrowse","-quiet","-mountpoint",mount,download],"mac-readonly-mount",120000);mounted=true;
+  const source=path.join(mount,"bb.app"),dest=path.join(root,"bb.app");
+  assert(fs.lstatSync(source).isDirectory()&&!fs.lstatSync(source).isSymbolicLink());
+  call("ditto",[source,dest],"mac-copy",120000);
+  call("codesign",["--verify","--deep","--strict",dest],"mac-signature",60000);
+  call("spctl",["--assess","--type","execute",dest],"mac-gatekeeper",60000);
+  call("hdiutil",["detach","-quiet",mount],"mac-detach",60000);mounted=false;
+  official=path.join(dest,"Contents","MacOS","bb");
+ }else{
+  // No admin/elevation. Unknown/new unsigned installers are not executed.
+  const target=path.join(root,"InstalledBB");
+  if(/[\s"]/.test(target))fail("windows-ambiguous-install-path");
+  const ps="$ErrorActionPreference='Stop';"+
+   "$p=$env:RUNNER_TEMP;"+
+   "$installer=$args[0]; $target=$args[1];"+
+   "if ((Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'Valid') { throw 'D265 signature not Valid' };"+
+   "if (Test-Path -LiteralPath $target) { throw 'D265 occupied target' };"+
+   "$proc=Start-Process -FilePath $installer -ArgumentList @('/S',('/D='+$target)) -Wait -PassThru;"+
+   "if ($proc.ExitCode -ne 0) { throw 'D265 installer failed' }";
+  // Invoke fixed PowerShell source via a runner-owned file; paths passed as arguments.
+  const psFile=path.join(root,"install.ps1");fs.writeFileSync(psFile,ps,{flag:"wx",mode:0o600});
+  call("pwsh",["-NoProfile","-NonInteractive","-File",psFile,download,target],"windows-signature-or-install",350000);
+  official=path.join(target,"bb.exe");
+ }
+ const ost=fs.lstatSync(official);if(!ost.isFile()||ost.isSymbolicLink())fail("official-launcher-missing");
+ console.log("D265_OFFICIAL_NATIVE_STAGE=PASS");
+ const npmCli=[path.join(path.dirname(process.execPath),"node_modules/npm/bin/npm-cli.js"),
+  path.resolve(path.dirname(process.execPath),"../lib/node_modules/npm/bin/npm-cli.js")].find(f=>fs.existsSync(f));
+ if(!npmCli)fail("node-npm-cli-missing");
+ const npm=(args,t=120000)=>call(process.execPath,[npmCli,...args],"published-npm",t);
+ const meta=JSON.parse(npm(["view","bb-app@0.50.1","--json"]));
+ if(meta.name!=="bb-app"||meta.version!=="0.50.1"||!/^sha512-[A-Za-z0-9+/]+=*$/.test(meta.dist?.integrity||""))fail("published-version-metadata");
+ // Registry integrity is observed, not a pre-reviewed lock. This is disposable
+ // compatibility evidence only, never a production install or baseline update.
+ npm(["--prefix",prefix,"install","--ignore-scripts","--no-audit","--no-fund","--save-exact","bb-app@0.50.1"],420000);
+ const pkg=path.join(prefix,"node_modules","bb-app");
+ const m=JSON.parse(fs.readFileSync(path.join(pkg,"package.json"),"utf8"));
+ const lock=JSON.parse(fs.readFileSync(path.join(prefix,"package-lock.json"),"utf8"));
+ if(m.name!=="bb-app"||m.version!=="0.50.1"||lock.packages?.["node_modules/bb-app"]?.integrity!==meta.dist.integrity)fail("published-integrity-mismatch");
+ const bin=n=>{const v=m.bin?.[n];if(typeof v!=="string")fail("missing-cli-bin");
+  const f=path.resolve(pkg,v);if(!f.startsWith(pkg+path.sep)||!fs.lstatSync(f).isFile())fail("unsafe-cli-bin");return f;};
+ const bb=bin("bb");serverBin=bin("bb-app");
+ const runBB=(args,cat="published-cli")=>call(process.execPath,[bb,...args],cat,90000);
+ const plugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
+ server=spawn(process.execPath,[serverBin,"start","--data-dir",data,"--server-bind-host","127.0.0.1","--server-port",String(port),
+  "--host-daemon-port",String(daemonPort),"--no-in-app-updates"],{env,cwd:root,stdio:"ignore",windowsHide:true});
+ let rows=null;
+ for(let i=0;i<60;i++){if(server.exitCode!==null)fail("server-exited");try{rows=plugins();if(Array.isArray(rows))break;}catch{}await wait(1000);}
+ if(!Array.isArray(rows))fail("server-not-ready");
+ for(const id of FORBIDDEN_IDS){const matches=rows.filter(x=>x.id===id);if(matches.length>1)fail("duplicate-stock-plugin");
+  if(matches.length===1&&(matches[0].enabled!==false||matches[0].status!=="disabled"))runBB(["plugin","disable",id]);}
+ // Test the actual unchanged manifests. Engine rejection is a real incompatibility.
+ for(const dir of ["suliko-hello","suliko-remote-panel"]){
+  const fixture=path.join(workspace,"plugins",dir),manifest=JSON.parse(fs.readFileSync(path.join(fixture,"package.json"),"utf8"));
+  if(manifest.engines?.bb!==">=0.49.0 <0.49.1")fail("baseline-engine-changed");
+  runBB(["plugin","install",fixture,"--yes"],"own-plugin-install-or-engine-rejected");
+ }
+ function strict(){
+  const rows=plugins(),mock=rows.filter(x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id));
+  if(!inspectStrictNativePluginState(rows).safe||mock.length!==1||mock[0].enabled!==true)fail("strict-plugin-state");
+ }
+ let safe=false;for(let i=0;i<21;i++){try{strict();safe=true;break;}catch{}await wait(1500);}
+ if(!safe)fail("strict-plugin-state");
+ const project=path.join(root,"synthetic");fs.mkdirSync(project,{mode:0o700});
+ fs.writeFileSync(path.join(project,"README.md"),"D265 synthetic test only\n",{flag:"wx"});
+ call("git",["-C",project,"init","-b","main"],"synthetic-git");
+ call("git",["-C",project,"add","README.md"],"synthetic-git");
+ runBB(["project","create","--name","d265-synthetic","--root",project]);
+ function loopback(){
+  let snapshot;
+  if(linux)snapshot=call("ss",["-ltnH"],"listener-query",20000);
+  else if(mac)snapshot=call("lsof",["-nP","-iTCP","-sTCP:LISTEN"],"listener-query",20000);
+  else snapshot=call("pwsh",["-NoProfile","-NonInteractive","-Command",
+   "$p=@(39081,39082);$r=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $p -contains [int]$_.LocalPort } | Select-Object LocalAddress,LocalPort);ConvertTo-Json -InputObject $r -Compress"],"listener-query",20000);
+  verifyNativeLoopback(win?"Windows":mac?"macOS":"Linux",snapshot,[port,daemonPort]);
+ }
+ loopback();
+ app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
+ const page=await app.firstWindow(),projects=page.getByRole("button",{name:/projects?/i}).first();
+ await projects.waitFor({state:"visible",timeout:60000});
+ const skip=page.getByRole("button",{name:/skip setup/i}).first();if(await skip.isVisible().catch(()=>false))await skip.click();
+ if(await projects.isEnabled().catch(()=>false)){await projects.click();const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:15000});await target.click();}
+ for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
+  const entry=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
+  await expect(entry).toBeVisible({timeout:45000});await entry.click();await expect(page.getByLabel(label)).toBeVisible({timeout:20000});
+ }
+ strict();loopback();completed=true;
+ console.log("D265_NATIVE_COMPAT_QA_SMOKE=PASS; no version bump or release.");
+}catch(error){
+ console.error("D265_FAIL_CLOSED="+(error?.category||"assertion-or-native-smoke"));process.exitCode=1;
+}finally{
+ if(app)await app.close();
+ if(server&&serverBin){
+  try{call(process.execPath,[serverBin,"stop","--data-dir",data],"server-stop",20000);}catch{process.exitCode=1;}
+  for(let i=0;i<20&&server.exitCode===null;i++)await wait(500);
+  if(server.exitCode===null){server.kill();process.exitCode=1;}
+ }
+ if(mounted)try{call("hdiutil",["detach","-quiet",mount],"mac-detach",60000);}catch{process.exitCode=1;}
+ // No execution of new unsigned/unknown uninstaller. Runner-owned files expire with runner.
+ if(!completed)process.exitCode=1;
+}
