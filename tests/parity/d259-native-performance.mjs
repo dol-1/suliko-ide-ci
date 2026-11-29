@@ -102,9 +102,15 @@ try{
    console.log("D259_SAMPLE_COMPLETE "+condition+" "+(i+1));
   }finally{
    if(app)await app.close();
-   if(server){call(process.execPath,[serverBin,"stop","--data-dir",data],env,root,20000);
-    for(let k=0;k<20&&server.exitCode===null;k++)await wait(500);
-    if(server.exitCode===null){server.kill();fail("server-cleanup-unverified");}}
+   if(server){
+     const alive=()=>server.exitCode===null&&server.signalCode===null;
+     if(alive()){try{call(process.execPath,[serverBin,"stop","--data-dir",data],env,root,20000);}catch{console.log("D259_STOP_COMMAND_NONZERO");}}
+     if(alive())server.kill();
+     for(let k=0;k<20&&alive();k++)await wait(500);
+     if(alive())fail("server-cleanup-unverified");
+     const listeners=linux?call("ss",["-ltnH"],env):spawnSync("lsof",["-nP","-iTCP","-sTCP:LISTEN"],{env,encoding:"utf8"}).stdout;
+     if(typeof listeners!=="string"||new RegExp(":(?:"+port+"|"+daemonPort+")(?:\\s|$)").test(listeners))fail("listener-cleanup-unverified");
+    }
   }
  }
  const report={schema:"D259-v1",sha:e.GITHUB_SHA,runner:linux?"ubuntu-24.04":"macos-15",
