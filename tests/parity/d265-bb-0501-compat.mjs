@@ -34,7 +34,7 @@ function call(exe,args,category,timeout=120000){
  if(r.error||r.status!==0)fail(category);
  return r.stdout;
 }
-let server=null,app=null,serverBin=null,official=null,mounted=false,completed=false;
+let stage="asset",server=null,app=null,serverBin=null,official=null,mounted=false,completed=false;
 const mount=path.join(root,"mount");
 try{
  call(win?"curl.exe":"curl",["--fail","--location","--proto","=https","--tlsv1.2","--silent","--show-error","--output",download,
@@ -73,6 +73,7 @@ try{
  }
  const ost=fs.lstatSync(official);if(!ost.isFile()||ost.isSymbolicLink())fail("official-launcher-missing");
  console.log("D265_OFFICIAL_NATIVE_STAGE=PASS");
+ stage="published-cli";
  const npmCli=[path.join(path.dirname(process.execPath),"node_modules/npm/bin/npm-cli.js"),
   path.resolve(path.dirname(process.execPath),"../lib/node_modules/npm/bin/npm-cli.js")].find(f=>fs.existsSync(f));
  if(!npmCli)fail("node-npm-cli-missing");
@@ -88,6 +89,7 @@ try{
  if(m.name!=="bb-app"||m.version!=="0.50.1"||lock.packages?.["node_modules/bb-app"]?.integrity!==meta.dist.integrity)fail("published-integrity-mismatch");
  const bin=n=>{const v=m.bin?.[n];if(typeof v!=="string")fail("missing-cli-bin");
   const f=path.resolve(pkg,v);if(!f.startsWith(pkg+path.sep)||!fs.lstatSync(f).isFile())fail("unsafe-cli-bin");return f;};
+ stage="server-start";
  const bb=bin("bb");serverBin=bin("bb-app");
  const runBB=(args,cat="published-cli")=>call(process.execPath,[bb,...args],cat,90000);
  const plugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
@@ -99,6 +101,7 @@ try{
  for(const id of FORBIDDEN_IDS){const matches=rows.filter(x=>x.id===id);if(matches.length>1)fail("duplicate-stock-plugin");
   if(matches.length===1&&(matches[0].enabled!==false||matches[0].status!=="disabled"))runBB(["plugin","disable",id]);}
  // Test the actual unchanged manifests. Engine rejection is a real incompatibility.
+ stage="unchanged-plugin-engine";
  for(const dir of ["suliko-hello","suliko-remote-panel"]){
   const fixture=path.join(workspace,"plugins",dir),manifest=JSON.parse(fs.readFileSync(path.join(fixture,"package.json"),"utf8"));
   if(manifest.engines?.bb!==">=0.49.0 <0.49.1")fail("baseline-engine-changed");
@@ -110,6 +113,7 @@ try{
  }
  let safe=false;for(let i=0;i<21;i++){try{strict();safe=true;break;}catch{}await wait(1500);}
  if(!safe)fail("strict-plugin-state");
+ stage="synthetic-project";
  const project=path.join(root,"synthetic");fs.mkdirSync(project,{mode:0o700});
  fs.writeFileSync(path.join(project,"README.md"),"D265 synthetic test only\n",{flag:"wx"});
  call("git",["-C",project,"init","-b","main"],"synthetic-git");
@@ -124,6 +128,7 @@ try{
   verifyNativeLoopback(win?"Windows":mac?"macOS":"Linux",snapshot,[port,daemonPort]);
  }
  loopback();
+ stage="native-gui";
  app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
  const page=await app.firstWindow(),projects=page.getByRole("button",{name:/projects?/i}).first();
  await projects.waitFor({state:"visible",timeout:60000});
@@ -136,7 +141,7 @@ try{
  strict();loopback();completed=true;
  console.log("D265_NATIVE_COMPAT_QA_SMOKE=PASS; no version bump or release.");
 }catch(error){
- console.error("D265_FAIL_CLOSED="+(error?.category||"assertion-or-native-smoke"));process.exitCode=1;
+ console.error("D265_STAGE="+stage); console.error("D265_FAIL_CLOSED="+(error?.category||"assertion-or-native-smoke"));process.exitCode=1;
 }finally{
  if(app)await app.close();
  if(server&&serverBin){
