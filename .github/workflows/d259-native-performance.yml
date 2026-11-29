@@ -36,9 +36,10 @@ jobs:
           set -euo pipefail
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
-          for p in suliko-hello suliko-remote-panel; do
-            (cd "plugins/$p"; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
-          done
+          # Remote MOCK has no BB CLI dependency; use Hello’s frozen 0.49.0 CLI.
+          (cd plugins/suliko-hello; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
+          export PATH="$(pwd)/plugins/suliko-hello/node_modules/.bin:$PATH"
+          (cd plugins/suliko-remote-panel; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
           npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
           node --check tests/parity/d259-native-performance.mjs
       - name: Actual native UI launch and numeric main process memory, no threshold
