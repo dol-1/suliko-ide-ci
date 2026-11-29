@@ -1,0 +1,123 @@
+// D259: D250 5x2 matched, fresh synthetic profiles, native official BB 0.49.0.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn,spawnSync } from "node:child_process";
+import { performance } from "node:perf_hooks";
+import { _electron, expect } from "@playwright/test";
+import { FORBIDDEN_IDS, inspectStrictNativePluginState } from "../../scripts/d163-strict-native-plugin-state.mjs";
+import { verifyNativeLoopback } from "../../scripts/d164-native-listener-guard.mjs";
+const e=process.env,linux=process.platform==="linux",mac=process.platform==="darwin";
+assert(e.CI==="true"&&e.GITHUB_ACTIONS==="true"&&e.GITHUB_REPOSITORY==="dol-1/suliko-ide-ci");
+assert((linux&&e.RUNNER_OS==="Linux"&&process.arch==="x64")||(mac&&e.RUNNER_OS==="macOS"&&process.arch==="arm64"));
+assert(process.versions.node==="22.19.0"&&process.getuid()!==0);
+assert(path.isAbsolute(e.RUNNER_TEMP)&&path.isAbsolute(e.GITHUB_WORKSPACE)&&/^[0-9a-f]{40}$/.test(e.GITHUB_SHA));
+const root=fs.mkdtempSync(path.join(e.RUNNER_TEMP,"d259-")),workspace=e.GITHUB_WORKSPACE;
+const home=path.join(root,"home"),prefix=path.join(root,"cli");
+fs.mkdirSync(home,{mode:0o700});fs.mkdirSync(prefix,{mode:0o700});
+const baseEnv={...e,HOME:home,USERPROFILE:home,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1",
+ ...(linux?{APPIMAGE_EXTRACT_AND_RUN:"1"}:{})};
+const fail=cat=>{throw Object.assign(new Error("D259"),{category:cat})};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function call(exe,args,env=baseEnv,cwd=root,timeout=120000){
+ const r=spawnSync(exe,args,{env,cwd,timeout,encoding:"utf8",stdio:["ignore","pipe","pipe"],maxBuffer:2_000_000});
+ if(r.error||r.status!==0)fail("command-failed");
+ return r.stdout;
+}
+const lock=path.join(workspace,"scripts/d197-bb-cli-lock");
+for(const n of ["package.json","package-lock.json"])fs.copyFileSync(path.join(lock,n),path.join(prefix,n),fs.constants.COPYFILE_EXCL);
+const npath=[path.join(path.dirname(process.execPath),"node_modules/npm/bin/npm-cli.js"),
+ path.resolve(path.dirname(process.execPath),"../lib/node_modules/npm/bin/npm-cli.js")].find(f=>fs.existsSync(f));
+assert(npath);
+call(process.execPath,[npath,"--prefix",prefix,"ci","--ignore-scripts","--no-audit","--no-fund"],baseEnv,root,420000);
+assert(fs.readFileSync(path.join(prefix,"package-lock.json")).equals(fs.readFileSync(path.join(lock,"package-lock.json"))));
+const pkg=path.join(prefix,"node_modules/bb-app"),manifest=JSON.parse(fs.readFileSync(path.join(pkg,"package.json"),"utf8"));
+assert.equal(manifest.version,"0.49.0");
+function bin(n){const f=path.resolve(pkg,manifest.bin[n]);assert(f.startsWith(pkg+path.sep)&&fs.lstatSync(f).isFile());return f;}
+const bb=bin("bb"),serverBin=bin("bb-app");
+const official=linux?path.join(home,".local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"):path.join(home,"Applications/bb.app/Contents/MacOS/bb");
+const setup=path.join(workspace,"scripts/suliko-setup.sh");
+const ownHello=path.join(workspace,"plugins/suliko-hello"),ownMock=path.join(workspace,"plugins/suliko-remote-panel");
+const port=linux?38906:38914,daemonPort=port+1;
+const idHello=x=>["suliko-hello","bb-plugin-suliko-hello"].includes(x?.id);
+const idMock=x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id);
+function state(rows,condition){
+ if(!Array.isArray(rows))fail("plugin-list-shape");
+ if(condition==="stock"){
+  if(rows.some(x=>idHello(x)||idMock(x)))fail("stock-profile-has-own-plugins");
+ }else{
+  if(!inspectStrictNativePluginState(rows).safe)fail("strict-own-profile-state");
+  const mock=rows.filter(idMock);
+  if(mock.length!==1||mock[0].enabled!==true)fail("mock-not-active");
+ }
+}
+function snapshot(env){
+ const s=linux?call("ss",["-ltnH"],env):call("lsof",["-nP","-iTCP","-sTCP:LISTEN"],env);
+ verifyNativeLoopback(linux?"Linux":"macOS",s,[port,daemonPort]);
+}
+function numeric(x){assert(Number.isFinite(x)&&x>0&&x<100000);return Math.round(x*1000)/1000;}
+const samples={stock:[],suliko:[]};
+let installed=false;
+try{
+ call("bash",[setup,"--install"],baseEnv,root,350000);installed=true;
+ const st=fs.lstatSync(official);assert(st.isFile()&&!st.isSymbolicLink());
+ for(let i=0;i<5;i++)for(const condition of (i%2===0?["stock","suliko"]:["suliko","stock"])){
+  const data=path.join(root,condition+"-"+i);fs.mkdirSync(data,{mode:0o700});
+  const env={...baseEnv,BB_DATA_DIR:data,BB_SERVER_PORT:String(port),BB_HOST_DAEMON_PORT:String(daemonPort),
+   BB_DESKTOP_APP_URL:"http://127.0.0.1:"+port,BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1"};
+  const runBB=args=>call(process.execPath,[bb,...args],env,root,90000);
+  const getPlugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
+  let server=null,app=null;
+  try{
+   server=spawn(process.execPath,[serverBin,"start","--data-dir",data,"--server-bind-host","127.0.0.1",
+    "--server-port",String(port),"--host-daemon-port",String(daemonPort),"--no-in-app-updates"],{env,cwd:root,stdio:"ignore"});
+   let rows;
+   for(let k=0;k<60;k++){if(server.exitCode!==null)fail("server-exited");try{rows=getPlugins();if(Array.isArray(rows))break;}catch{}await wait(1000);}
+   if(!Array.isArray(rows))fail("server-not-ready");
+   if(condition==="suliko"){
+    for(const id of FORBIDDEN_IDS){const matching=rows.filter(x=>x.id===id);if(matching.length>1)fail("duplicate-stock");
+     if(matching.length===1&&(matching[0].enabled!==false||matching[0].status!=="disabled"))runBB(["plugin","disable",id]);}
+    runBB(["plugin","install",ownHello,"--yes"]);runBB(["plugin","install",ownMock,"--yes"]);
+    let ok=false;
+    for(let k=0;k<21;k++){try{state(getPlugins(),condition);ok=true;break;}catch{}await wait(1500);}
+    if(!ok)fail("own-state-not-converged");
+   }
+   state(getPlugins(),condition);snapshot(env);
+   const start=performance.now();
+   app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
+   const page=await app.firstWindow();
+   const projects=page.getByRole("button",{name:/projects?/i}).first();
+   await projects.waitFor({state:"visible",timeout:60000});
+   const skip=page.getByRole("button",{name:/skip setup/i}).first();
+   if(await skip.isVisible().catch(()=>false))await skip.click();
+   await expect(projects).toBeEnabled({timeout:30000});
+   const seconds=numeric((performance.now()-start)/1000);
+   await page.waitForTimeout(15000);
+   if(page.isClosed()||app.process().exitCode!==null)fail("gui-exited-before-rss");
+   const pid=await app.evaluate(()=>process.pid);
+   assert(Number.isSafeInteger(pid)&&pid>1);
+   const rss=numeric(Number(call("ps",["-o","rss=","-p",String(pid)],env).trim())/1024);
+   state(getPlugins(),condition);snapshot(env);
+   samples[condition].push({startup_seconds:seconds,rss_mib:rss});
+   console.log("D259_SAMPLE_COMPLETE "+condition+" "+(i+1));
+  }finally{
+   if(app)await app.close();
+   if(server){call(process.execPath,[serverBin,"stop","--data-dir",data],env,root,20000);
+    for(let k=0;k<20&&server.exitCode===null;k++)await wait(500);
+    if(server.exitCode===null){server.kill();fail("server-cleanup-unverified");}}
+  }
+ }
+ const report={schema:"D259-v1",sha:e.GITHUB_SHA,runner:linux?"ubuntu-24.04":"macos-15",
+   method:"official native Electron launch to visible/enabled Projects UI, fresh pre-provisioned loopback server each sample; Electron main PID RSS after 15s, ps KiB / 1024; nearest-rank p50/p90",windows:"pending D246",conditions:{}};
+ const percentile=(a,p)=>[...a].sort((x,y)=>x-y)[Math.ceil(p*a.length)-1];
+ for(const [condition,raw] of Object.entries(samples)){
+  assert.equal(raw.length,5);
+  report.conditions[condition]={raw};
+  for(const k of ["startup_seconds","rss_mib"]){const values=raw.map(x=>x[k]);report.conditions[condition][k]={p50:percentile(values,.5),p90:percentile(values,.9)};}
+ }
+ report.difference={};for(const k of ["startup_seconds","rss_mib"])for(const q of ["p50","p90"])report.difference[k+"_"+q]=Math.round((report.conditions.suliko[k][q]-report.conditions.stock[k][q])*1000)/1000;
+ fs.writeFileSync(path.join(e.RUNNER_TEMP,"d259-perf.json"),JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
+ console.log("D259_RAW_5x2_REPORT_WRITTEN; no threshold or beta inference.");
+}finally{
+ if(installed)call("bash",[setup,"--uninstall"],baseEnv,root,120000);
+}

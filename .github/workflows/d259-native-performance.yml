@@ -1,0 +1,58 @@
+name: D259 D250 native 5x2 desktop startup RSS Linux macOS (NO release)
+on:
+  push:
+    branches: [test/d259-native-performance-linux-macos]
+    paths:
+      - '.github/workflows/d259-native-performance.yml'
+      - 'tests/parity/d259-native-performance.mjs'
+  workflow_dispatch:
+permissions: read-all
+concurrency:
+  group: d259-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/test/d259-native-performance-linux-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Frozen own plugin fixtures and pinned test harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          for p in suliko-hello suliko-remote-panel; do
+            (cd "plugins/$p"; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
+          done
+          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          node --check tests/parity/d259-native-performance.mjs
+      - name: Actual native UI launch and numeric main process memory, no threshold
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node tests/parity/d259-native-performance.mjs
+          else
+            node tests/parity/d259-native-performance.mjs
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc240532a479d7789f
+        with:
+          name: d259-perf-${{ matrix.os }}
+          path: ${{ runner.temp }}/d259-perf.json
+          if-no-files-found: error
+          retention-days: 1
