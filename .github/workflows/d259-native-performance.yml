@@ -50,7 +50,7 @@ jobs:
           else
             node tests/parity/d259-native-performance.mjs
           fi
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc240532a479d7789f
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: d259-perf-${{ matrix.os }}
           path: ${{ runner.temp }}/d259-perf.json
