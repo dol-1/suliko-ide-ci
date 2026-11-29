@@ -1,0 +1,94 @@
+name: D258 test-only rc.2 candidate bytes (NO release)
+on:
+  push:
+    branches: [feat/d258-upgrade-lifecycle]
+    paths:
+      - '.github/workflows/d258-upgrade-candidate-ci.yml'
+  workflow_dispatch:
+permissions: read-all
+concurrency:
+  group: d258-candidate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/feat/d258-upgrade-lifecycle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [a, b]
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Frozen own plugin source build, isolated test version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$VARIANT" == b ]]; then export TZ=Pacific/Kiritimati LC_ALL=C.UTF-8; umask 027; fi
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (cd plugins/suliko-hello; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
+          stage="$RUNNER_TEMP/d258-stage"
+          out="$RUNNER_TEMP/d258-output"
+          mkdir -m 700 "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          node - "$stage/suliko-hello/package.json" <<'NODE'
+          const fs=require('node:fs'), file=process.argv[2], m=JSON.parse(fs.readFileSync(file,'utf8'));
+          if(m.name!=='bb-plugin-suliko-hello'||m.version!=='0.1.0-rc.1')throw Error('D258 wrong staged identity');
+          m.version='0.1.0-rc.2-ci';
+          fs.writeFileSync(file,JSON.stringify(m,null,2)+'\n',{mode:0o644});
+          NODE
+          (cd "$stage"; tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello)
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.2-ci.tar.gz"
+          sha256sum "$out/suliko-hello-v0.1.0-rc.2-ci.tar.gz" | cut -d' ' -f1 > "$out/candidate.sha256"
+          test "$(cat "$out/candidate.sha256")" != 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc240532a479d7789f
+        with:
+          name: d258-ci-candidate-${{ matrix.variant }}
+          path: ${{ runner.temp }}/d258-output/
+          if-no-files-found: error
+          retention-days: 1
+  verify:
+    needs: build
+    if: always() && github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/feat/d258-upgrade-lifecycle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: d258-ci-candidate-*
+          path: ${{ runner.temp }}/d258-compare
+          merge-multiple: false
+      - name: Require two successful byte-identical test-only packages
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BUILD_RESULT" = success
+          cd "$RUNNER_TEMP/d258-compare"
+          a=d258-ci-candidate-a
+          b=d258-ci-candidate-b
+          n=suliko-hello-v0.1.0-rc.2-ci.tar.gz
+          for d in "$a" "$b"; do
+            test -f "$d/$n" && test ! -L "$d/$n"
+            test -f "$d/candidate.sha256" && test ! -L "$d/candidate.sha256"
+            expected="$(cat "$d/candidate.sha256")"
+            [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+            test "$(sha256sum "$d/$n" | cut -d' ' -f1)" = "$expected"
+            test "$expected" != 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a
+          done
+          cmp "$a/$n" "$b/$n"
+          cmp "$a/candidate.sha256" "$b/candidate.sha256"
+          echo 'D258 test-only candidate bytes verified; upgrade/install/rollback not yet exercised.' >> "$GITHUB_STEP_SUMMARY"
