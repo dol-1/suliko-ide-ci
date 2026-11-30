@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/d258-upgrade-candidate-ci.yml'
       - 'scripts/d258-upgrade-contract*.mjs'
+      - 'scripts/d258-native-candidate*.mjs'
   workflow_dispatch:
 permissions: read-all
 concurrency:
@@ -36,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$VARIANT" == b ]]; then export TZ=Pacific/Kiritimati LC_ALL=C.UTF-8; umask 027; fi
-          node --test scripts/d258-upgrade-contract.test.mjs
+          node --test scripts/d258-upgrade-contract.test.mjs scripts/d258-native-candidate.test.mjs
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           (cd plugins/suliko-hello; pnpm install --frozen-lockfile --ignore-scripts; pnpm run typecheck; pnpm test; pnpm run build)
