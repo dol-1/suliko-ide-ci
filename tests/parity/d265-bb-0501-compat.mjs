@@ -139,10 +139,33 @@ try{
  stage="native-gui-launch";
  app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
  stage="native-gui-first-window";
- const page=await app.firstWindow(),projects=page.getByRole("button",{name:/projects?/i}).first();
+ const page=await app.firstWindow();
+ // BB 0.50.1 upstream a08e1165: onboarding-model.ts and OnboardingViews.tsx.
+ // Setup steps nav contains a disabled "Projects" button until the agent step
+ // advances. Complete the genuine no-credentials flow without toggling plugins,
+ // connecting devices, writing settings directly or bypassing a QA assertion.
+ const setupNav=page.getByRole("navigation",{name:"Setup steps",exact:true});
+ const firstProjects=page.getByRole("button",{name:"Projects",exact:true}).first();
+ stage="native-gui-setup-or-projects";
+ await setupNav.or(firstProjects).first().waitFor({state:"visible",timeout:60000});
+ if(await setupNav.isVisible()){
+  for(const [key,title,button] of [
+   ["agent","Connect a coding agent","Continue"],
+   ["projects","Add your projects","Continue"],
+   ["plugins","Make bb yours","Continue"],
+   ["devices","Use bb away from this computer","Start using bb"]
+  ]){
+   stage="native-gui-onboarding-"+key;
+   await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible({timeout:45000});
+   const next=page.getByRole("button",{name:button,exact:true});
+   await expect(next).toBeEnabled({timeout:60000});await next.click();
+  }
+  await expect(setupNav).toBeHidden({timeout:30000});
+ }
+ // The actual Projects UI is selected only after the setup navigation is gone.
+ const projects=page.getByRole("button",{name:"Projects",exact:true}).first();
  stage="native-gui-projects-visible";
  await projects.waitFor({state:"visible",timeout:60000});
- const skip=page.getByRole("button",{name:/skip setup/i}).first();if(await skip.isVisible().catch(()=>false))await skip.click();
  stage="native-gui-projects-enabled";
  await expect(projects).toBeEnabled({timeout:30000});
  stage="native-gui-projects-click";await projects.click();
