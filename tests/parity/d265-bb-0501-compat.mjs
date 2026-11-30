@@ -59,6 +59,14 @@ try{
   // No admin/elevation. Unknown/new unsigned installers are not executed.
   const target=path.join(root,"InstalledBB");
   if(/[\s"]/.test(target))fail("windows-ambiguous-install-path");
+  stage="windows-authenticode";
+  const signatureScript=path.join(root,"signature.ps1");
+  fs.writeFileSync(signatureScript,"$ErrorActionPreference='Stop'; $s=(Get-AuthenticodeSignature -LiteralPath $args[0]).Status.ToString(); Write-Output $s",{flag:"wx",mode:0o600});
+  const signature=call("pwsh",["-NoProfile","-NonInteractive","-File",signatureScript,download],"windows-signature-query",60000).trim();
+  const knownSignature=new Set(["Valid","UnknownError","NotSigned","HashMismatch","NotTrusted","NotSupportedFileFormat","Incompatible"]);
+  console.log("D265_WINDOWS_SIGNATURE="+(knownSignature.has(signature)?signature:"other"));
+  if(signature!=="Valid")fail("windows-signature-not-valid");
+  stage="windows-install";
   const ps="$ErrorActionPreference='Stop';"+
    "$p=$env:RUNNER_TEMP;"+
    "$installer=$args[0]; $target=$args[1];"+
@@ -128,17 +136,24 @@ try{
   verifyNativeLoopback(win?"Windows":mac?"macOS":"Linux",snapshot,[port,daemonPort]);
  }
  loopback();
- stage="native-gui";
+ stage="native-gui-launch";
  app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
+ stage="native-gui-first-window";
  const page=await app.firstWindow(),projects=page.getByRole("button",{name:/projects?/i}).first();
+ stage="native-gui-projects-visible";
  await projects.waitFor({state:"visible",timeout:60000});
  const skip=page.getByRole("button",{name:/skip setup/i}).first();if(await skip.isVisible().catch(()=>false))await skip.click();
- if(await projects.isEnabled().catch(()=>false)){await projects.click();const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:15000});await target.click();}
+ stage="native-gui-synthetic-project";
+ await expect(projects).toBeEnabled({timeout:30000});
+ await projects.click();const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:15000});await target.click();
  for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
+  stage=label==="Suliko Hello panel"?"native-gui-hello-entry":"native-gui-mock-entry";
   const entry=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
-  await expect(entry).toBeVisible({timeout:45000});await entry.click();await expect(page.getByLabel(label)).toBeVisible({timeout:20000});
+  await expect(entry).toBeVisible({timeout:45000});await entry.click();
+  stage=label==="Suliko Hello panel"?"native-gui-hello-panel":"native-gui-mock-panel";
+  await expect(page.getByLabel(label)).toBeVisible({timeout:20000});
  }
- strict();loopback();completed=true;
+ stage="post-gui-strict-state";strict();loopback();completed=true;
  console.log("D265_NATIVE_COMPAT_QA_SMOKE=PASS; no version bump or release.");
 }catch(error){
  console.error("D265_STAGE="+stage); console.error("D265_FAIL_CLOSED="+(error?.category||"assertion-or-native-smoke"));process.exitCode=1;
