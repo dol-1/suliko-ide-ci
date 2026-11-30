@@ -101,6 +101,20 @@ const shell=(file,args,category,timeout=180000,cwd=workspace)=>{
 const sleep=ms=>new Promise(f=>setTimeout(f,ms));
 const sha=x=>crypto.createHash("sha256").update(fs.readFileSync(x)).digest("hex");
 function nonlink(p){const s=fs.lstatSync(p);if(s.isSymbolicLink())fail("linked-path");return s;}
+ // D256: read-only diagnostic of D202's actual owner record and executable.
+ // No raw digest/path, no re-binding and no execution on a mismatch.
+ function traceUninstaller(stage){
+  if(!win)return;
+  let status="unavailable";
+  try{
+   const marker=path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256");
+   const uninstaller=path.join(path.dirname(official),"Uninstall bb.exe");
+   if(!nonlink(marker).isFile()||!nonlink(uninstaller).isFile())throw Error("nonregular");
+   const pin=/ uninstaller-sha256=([a-f0-9]{64})$/.exec(fs.readFileSync(marker,"utf8").trim())?.[1];
+   status=!pin?"invalid-marker":sha(uninstaller)===pin?"matches":"mismatch";
+  }catch{}
+  console.log("D256_D202_UNINSTALLER stage="+stage+" status="+status);
+ }
 const pluginData=fs.readFileSync(pinFile,"utf8");
 const digest=/^sha256=([a-f0-9]{64})$/m.exec(pluginData)?.[1];
 if(!digest||!fs.existsSync(archive)||!nonlink(archive).isFile()||sha(archive)!==digest)
@@ -153,6 +167,7 @@ try{
  const userCommand=win?"pwsh":"bash";
  const setupOut=shell(userCommand,installArgs,"d165-end-user-single-setup-call",750000);
  installed=true;
+ traceUninstaller("after-setup");
  if(!setupOut.includes("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS"))
   fail("d165-setup-did-not-report-success");
  if(!nonlink(official).isFile())fail("d165-gui-not-installed");
@@ -248,6 +263,7 @@ try{
     "path-editor-filled","path-navigation-submitted","project-selection-valid","path-go-confirmed","gui-project-added","hello-nav-visible","hello-panel-visible"]).has(x));
   console.log("D174_REAL_WINDOWS_GUI_FINAL_STAGE="+(progress.at(-1)||"not-reported"));
  }
+ traceUninstaller("after-gui");
  if(!result.includes("PASS"))fail("d165-no-genuine-installed-gui-pass");
  console.log("D165_USER_SINGLE_SETUP_REAL_GUI_HELLO_3OS_NATIVE=PASS");
  markD230("hello");
@@ -298,6 +314,7 @@ try{
 
  // Stop only the owned child and prove listeners released before D202 uninstall.
  await stopOwnedRuntime();
+ traceUninstaller("before-uninstall");
  const uninstallArgs=win?["-NoProfile","-NonInteractive","-File",setupScript,"-Uninstall"]:
  [setupScript,"--uninstall"];
  shell(userCommand,uninstallArgs,"d165-single-user-uninstall",180000);
