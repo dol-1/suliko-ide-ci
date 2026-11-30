@@ -6,6 +6,7 @@ concurrency:
 on:
   workflow_call:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'

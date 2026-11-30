@@ -5,6 +5,7 @@ name: D-081 public-only rescue patch regressions
 # D252 exact-head: full 14-way own bilingual docs/SDK/QA/security/native evidence, no release.
 on:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches:
       - 'feat/**'
       - 'fix/**'

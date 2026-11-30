@@ -5,6 +5,7 @@ name: D-152 refuse escaped GitHub runner and concurrency expressions before mirr
 # D252 exact-head: full 14-way own bilingual docs/SDK/QA/security/native evidence, no release.
 on:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
     paths: ['scripts/d165-native-one-command.mjs', 'marketplace/rc/EXPECTED_SHA.candidate', 'marketplace/rc/EXPECTED_SHA', 'scripts/d215-rc-pin.mjs', 'scripts/d215-rc-pin.test.mjs', '.github/workflows/**', 'scripts/d152-workflow-expression-check.mjs', 'scripts/d152-workflow-expression-check.test.mjs', 'scripts/d159-installed-gui-published-native.mjs', 'scripts/d217-affected-workflows.mjs', 'scripts/d217-affected-workflows.test.mjs', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs']
   workflow_dispatch:

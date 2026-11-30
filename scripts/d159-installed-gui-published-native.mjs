@@ -57,16 +57,35 @@ function pathOccupiedNoFollow(target){
  try{fs.lstatSync(target);return true}
  catch(error){if(error?.code==="ENOENT")return false;throw error}
 }
+// D256: prove actual child exit and both owned loopback ports released
+// before invoking the existing SHA-bound user uninstall. No broad process kills.
+async function stopOwnedRuntime(){
+ const alive=()=>server&&server.exitCode===null&&server.signalCode===null;
+ if(alive()&&app){
+  try{execute(process.execPath,[app,"stop","--data-dir",data],"owned-bb-stop",20000)}catch{}
+ }
+ if(alive())server.kill();
+ for(let i=0;i<30&&alive();i++)await wait(500);
+ if(alive())fail("owned-server-not-exited");
+ const ports=[port,daemonPort];
+ function clear(){
+  if(isWin){
+   const code="$p=@("+ports.join(",")+");$r=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $p -contains [int]$_.LocalPort } | Select-Object LocalAddress,LocalPort);ConvertTo-Json -InputObject $r -Compress";
+   const raw=execute("pwsh",["-NoProfile","-NonInteractive","-Command",code],"owned-listener-query",20000);
+   const rows=JSON.parse(raw);return Array.isArray(rows)&&rows.length===0;
+  }
+  const proc=spawnSync(isMac?"lsof":"ss",isMac?["-nP","-iTCP","-sTCP:LISTEN"]:["-ltnH"],{env,encoding:"utf8",timeout:20000,stdio:["ignore","pipe","pipe"]});
+  if(proc.error||!(proc.status===0||(isMac&&proc.status===1&&!proc.stderr?.trim()))||typeof proc.stdout!=="string")fail("owned-listener-query");
+  return !proc.stdout.split(/\r?\n/).some(line=>{
+   const m=isMac?/\bTCP\s+\S+:(\d+)\s+\(LISTEN\)/.exec(line):line.trim().startsWith("LISTEN ")?/:(\d+)$/.exec(line.trim().split(/\s+/)[3]||""):null;
+   return m&&ports.includes(Number(m[1]));
+  });
+ }
+ for(let i=0;i<30;i++){if(clear())return;await wait(500);}
+ fail("owned-listeners-remain");
+}
 async function cleanup(){
- if(app){
-  try{execute(process.execPath,[app,"stop","--data-dir",data],
-       "bb-stop",20000,root)}catch{}
- }
- if(server&&server.exitCode===null){
-  try{server.kill()}catch{}
-  await wait(1500);
-  if(server.exitCode===null)try{server.kill("SIGKILL")}catch{}
- }
+ await stopOwnedRuntime();
  if(installed){
   try{
    if(isWin)execute("pwsh",["-NoProfile","-NonInteractive","-File",
@@ -261,8 +280,10 @@ try{
  console.error("D159_FAIL_CLOSED category="+category);
  process.exitCode=1;
 }finally{
- try{await cleanup()}catch{
-  console.error("D159_CLEANUP_FAILED");
+ try{await cleanup()}catch(error){
+  const allowed=new Set(["owned-server-not-exited","owned-listener-query","owned-listeners-remain","owned-win-uninstall","owned-nonwindows-uninstall","owned-app-remains-after-uninstall","owned-linux-stage-remains-after-uninstall","unexpected-owned-test-directory"]);
+  const code=new Set(["EBUSY","EPERM","EACCES","ENOTEMPTY"]).has(error?.code)?error.code:"other";
+  console.error("D159_CLEANUP_FAILED category="+(allowed.has(error?.category)?error.category:"other")+" errno="+code);
   process.exitCode=1;
  }
 }

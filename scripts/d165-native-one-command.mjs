@@ -49,6 +49,19 @@ const shell=(file,args,category,timeout=180000,cwd=workspace)=>{
     const safeErrno=captured&&new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]).has(captured[2])?captured[2]:"other";
     console.error("D165_SAFE_STAGE="+latest+" D165_SAFE_CAUSE="+safeCode+" D165_SAFE_ERRNO="+safeErrno);
   }
+  if(category==="d165-single-user-uninstall"){
+    const raw=String(o.stderr||"")+"\n"+String(o.stdout||"");
+    const reasons=[
+      ["owned-provision-cleanup",/D165 owned provision cleanup failed|D165_SAFE_PROVISION_CAUSE/],
+      ["uninstaller-sha-refused",/D202 refused changed uninstaller/],
+      ["nsis-exit-or-app-remains",/User-only NSIS uninstall did not finish cleanly/],
+      ["ownership-marker",/Invalid installed-app|Unrecognized ownership marker|Refusing invalid installed-app/],
+      ["cache-hash",/SHA-256 mismatch|verified bytes/],
+      ["locked-or-permission",/access.*denied|being used by another process|EPERM|EBUSY|EACCES/i]
+    ];
+    const reason=reasons.find(([,pattern])=>pattern.test(raw))?.[0]||"unclassified";
+    console.error("D165_SAFE_UNINSTALL_REASON="+reason);
+  }
   if(category==="d198-live-owned-bb-doctor"){
     const text=String(o.stderr||"")+String(o.stdout||"");
     const safe=/D198_SAFE_STAGE=(platform|owned-root|profile|published-cli|port-contract|native-loopback|plugin-list|unclassified)/.exec(text)?.[1]||"report-refused";
@@ -93,6 +106,33 @@ const digest=/^sha256=([a-f0-9]{64})$/m.exec(pluginData)?.[1];
 if(!digest||!fs.existsSync(archive)||!nonlink(archive).isFile()||sha(archive)!==digest)
  fail("same-run-d166-pinned-candidate-mismatch");
 let server=null,app=null,bbPath=null,installed=false,sourceHash="";
+// D256: prove actual child exit and both owned loopback ports released
+// before invoking the existing SHA-bound user uninstall. No broad process kills.
+async function stopOwnedRuntime(){
+ const alive=()=>server&&server.exitCode===null&&server.signalCode===null;
+ if(alive()&&app){
+  try{shell(process.execPath,[app,"stop","--data-dir",data],"owned-bb-stop",20000)}catch{}
+ }
+ if(alive())server.kill();
+ for(let i=0;i<30&&alive();i++)await sleep(500);
+ if(alive())fail("owned-server-not-exited");
+ const ports=[port,daemonPort];
+ function clear(){
+  if(win){
+   const code="$p=@("+ports.join(",")+");$r=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $p -contains [int]$_.LocalPort } | Select-Object LocalAddress,LocalPort);ConvertTo-Json -InputObject $r -Compress";
+   const raw=shell("pwsh",["-NoProfile","-NonInteractive","-Command",code],"owned-listener-query",20000);
+   const rows=JSON.parse(raw);return Array.isArray(rows)&&rows.length===0;
+  }
+  const proc=spawnSync(mac?"lsof":"ss",mac?["-nP","-iTCP","-sTCP:LISTEN"]:["-ltnH"],{env,encoding:"utf8",timeout:20000,stdio:["ignore","pipe","pipe"]});
+  if(proc.error||!(proc.status===0||(mac&&proc.status===1&&!proc.stderr?.trim()))||typeof proc.stdout!=="string")fail("owned-listener-query");
+  return !proc.stdout.split(/\r?\n/).some(line=>{
+   const m=mac?/\bTCP\s+\S+:(\d+)\s+\(LISTEN\)/.exec(line):line.trim().startsWith("LISTEN ")?/:(\d+)$/.exec(line.trim().split(/\s+/)[3]||""):null;
+   return m&&ports.includes(Number(m[1]));
+  });
+ }
+ for(let i=0;i<30;i++){if(clear())return;await sleep(500);}
+ fail("owned-listeners-remain");
+}
 try{
  fs.mkdirSync(home,{mode:0o700});
  fs.mkdirSync(local,{mode:0o700});
@@ -256,9 +296,8 @@ try{
 
 
 
- // Stop the synthetic disposable hosted BB before user-facing uninstall.
- try{shell(process.execPath,[app,"stop","--data-dir",data],"stop-owned-published-bb",20000)}catch{}
- if(server&&server.exitCode===null){try{server.kill()}catch{}await sleep(1600);}
+ // Stop only the owned child and prove listeners released before D202 uninstall.
+ await stopOwnedRuntime();
  const uninstallArgs=win?["-NoProfile","-NonInteractive","-File",setupScript,"-Uninstall"]:
  [setupScript,"--uninstall"];
  shell(userCommand,uninstallArgs,"d165-single-user-uninstall",180000);

@@ -1,6 +1,7 @@
 name: D-162 one genuine native 3OS installed GUI plus published CLI same synthetic data fan-in (CI ONLY)
 on:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'

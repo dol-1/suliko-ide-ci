@@ -5,6 +5,7 @@ name: D-158 pinned CodeQL JS TS source security gate (SARIF not uploaded)
 # D252 exact-head: full 14-way own bilingual docs/SDK/QA/security/native evidence, no release.
 on:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'

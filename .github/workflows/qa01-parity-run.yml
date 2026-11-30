@@ -13,6 +13,7 @@ on:
   schedule:
     - cron: '13 7 * * *' # 1 daily standard free public GitHub Actions main strict 14/14
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['tests/parity/**', 'scripts/qa01-*.mjs', 'scripts/d226-d083-policy.mjs', 'plugins/suliko-hello/**', '.github/workflows/qa01-parity-run.yml', '.github/workflows/d158-codeql-own-source.yml', '.github/workflows/d063-semgrep.yml', '.github/workflows/d063-gitleaks.yml', '.github/workflows/d152-workflow-expression-guard.yml', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs']
 permissions: read-all

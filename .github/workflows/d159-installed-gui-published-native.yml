@@ -1,6 +1,7 @@
 name: D-159 native installed official GUI plus real published CLI same host (NO E1 release)
 on:
   push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'

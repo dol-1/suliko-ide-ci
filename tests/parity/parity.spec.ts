@@ -73,6 +73,7 @@ const test = base.extend<{ appPage: Page }>({
       throw new Error("Packaged Electron path and disposable bb-parity-* data directory are required");
     }
     // AppImage updater/exit may remove its launch path. Preserve the exact
+  // D256: verify each private AppImage copy against the original bytes; no launch retry.
     // packaged artifact for the other strict journeys; each Linux launch gets
     // a private byte-identical disposable copy. Never retry a failed journey.
     let launchDir: string | undefined;
