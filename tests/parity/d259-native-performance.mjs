@@ -1,6 +1,7 @@
 // D259: D250 5x2 matched, fresh synthetic profiles, native official BB 0.49.0.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { spawn,spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
@@ -61,6 +62,9 @@ let installed=false;
 try{
  call("bash",[setup,"--install"],baseEnv,root,350000);installed=true;
  const st=fs.lstatSync(official);assert(st.isFile()&&!st.isSymbolicLink());
+ // Keep the installed verified AppImage intact; each native sample launches a
+ // byte-identical private copy. A desktop self-update must not alter the next sample.
+ const officialDigest=linux?crypto.createHash("sha256").update(fs.readFileSync(official)).digest("hex"):null;
  for(let i=0;i<5;i++)for(const condition of (i%2===0?["stock","suliko"]:["suliko","stock"])){
   const data=path.join(root,condition+"-"+i);fs.mkdirSync(data,{mode:0o700});
   const env={...baseEnv,BB_DATA_DIR:data,BB_SERVER_PORT:String(port),BB_HOST_DAEMON_PORT:String(daemonPort),
@@ -80,11 +84,23 @@ try{
     runBB(["plugin","install",ownHello,"--yes"]);runBB(["plugin","install",ownMock,"--yes"]);
     let ok=false;
     for(let k=0;k<21;k++){try{state(getPlugins(),condition);ok=true;break;}catch{}await wait(1500);}
-    if(!ok)fail("own-state-not-converged");
+    if(!ok){
+     const last=getPlugins(),strict=inspectStrictNativePluginState(last),mock=last.filter(idMock);
+     const categories=new Set(["forbidden-enabled-or-unknown","duplicate-forbidden-stock-plugin","hello-missing","hello-not-active","hello-duplicate"]);
+     console.log("D259_STATE_DIAG "+(categories.has(strict.lastCategory)?strict.lastCategory:"other")+" mock-count="+mock.length+" mock-enabled="+(mock.length===1&&mock[0].enabled===true));
+     fail("own-state-not-converged");
+    }
    }
    state(getPlugins(),condition);snapshot(env);
+   let executable=official;
+   if(linux){
+    executable=path.join(data,path.basename(official));
+    fs.copyFileSync(official,executable,fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(executable,0o700);
+    if(crypto.createHash("sha256").update(fs.readFileSync(executable)).digest("hex")!==officialDigest)fail("sample-appimage-digest-drift");
+   }
    const start=performance.now();
-   app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
+   app=await _electron.launch({executablePath:executable,args:[],env,timeout:60000});
    const page=await app.firstWindow();
    const projects=page.getByRole("button",{name:/projects?/i}).first();
    await projects.waitFor({state:"visible",timeout:60000});
