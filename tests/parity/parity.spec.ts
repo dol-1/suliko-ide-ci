@@ -1,5 +1,8 @@
 import { _electron, chromium, expect, test as base, type Page } from "@playwright/test";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { chmod, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { createHash } from "node:crypto";
 
 // Optional stock BB first-run setup offers an explicit, supported Skip setup
 // action. In a synthetic provider-free CI fixture take that path, never submit
@@ -69,8 +72,28 @@ const test = base.extend<{ appPage: Page }>({
     if (!executablePath || !dataDir || !basename(dataDir).startsWith("bb-parity-")) {
       throw new Error("Packaged Electron path and disposable bb-parity-* data directory are required");
     }
+    // AppImage updater/exit may remove its launch path. Preserve the exact
+    // packaged artifact for the other strict journeys; each Linux launch gets
+    // a private byte-identical disposable copy. Never retry a failed journey.
+    let launchDir: string | undefined;
+    let launchPath = executablePath;
+    try {
+      if (process.platform === "linux" && executablePath.endsWith(".AppImage")) {
+        const temp = process.env.RUNNER_TEMP;
+        if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_REPOSITORY !== "dol-1/suliko-ide-ci" || !temp) {
+          throw new Error("AppImage parity copies require public disposable CI");
+        }
+        launchDir = await mkdtemp(join(temp, "qa01-appimage-"));
+        launchPath = join(launchDir, basename(executablePath));
+        const digest = createHash("sha256").update(await readFile(executablePath)).digest("hex");
+        await copyFile(executablePath, launchPath, constants.COPYFILE_EXCL);
+        await chmod(launchPath, 0o700);
+        if (createHash("sha256").update(await readFile(launchPath)).digest("hex") !== digest) {
+          throw new Error("QA01 AppImage copy digest mismatch");
+        }
+      }
     const electronApp = await _electron.launch({
-      executablePath,
+      executablePath: launchPath,
       args: [],
       env: {
         ...process.env,
@@ -92,6 +115,9 @@ const test = base.extend<{ appPage: Page }>({
       await use(page);
     } finally {
       await electronApp.close();
+    }
+    } finally {
+      if (launchDir) await rm(launchDir, { recursive: true, force: true });
     }
   },
 });
