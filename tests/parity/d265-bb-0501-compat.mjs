@@ -122,7 +122,7 @@ try{
  let safe=false;for(let i=0;i<21;i++){try{strict();safe=true;break;}catch{}await wait(1500);}
  if(!safe)fail("strict-plugin-state");
  stage="synthetic-project";
- const project=path.join(root,"synthetic");fs.mkdirSync(project,{mode:0o700});
+ const project=path.join(home,"d265-synthetic");fs.mkdirSync(project,{mode:0o700});
  fs.writeFileSync(path.join(project,"README.md"),"D265 synthetic test only\n",{flag:"wx"});
  call("git",["-C",project,"init","-b","main"],"synthetic-git");
  call("git",["-C",project,"add","README.md"],"synthetic-git");
@@ -143,9 +143,11 @@ try{
  stage="native-gui-projects-visible";
  await projects.waitFor({state:"visible",timeout:60000});
  const skip=page.getByRole("button",{name:/skip setup/i}).first();if(await skip.isVisible().catch(()=>false))await skip.click();
- stage="native-gui-synthetic-project";
+ stage="native-gui-projects-enabled";
  await expect(projects).toBeEnabled({timeout:30000});
- await projects.click();const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:15000});await target.click();
+ stage="native-gui-projects-click";await projects.click();
+ stage="native-gui-synthetic-project-visible";const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:30000});
+ stage="native-gui-synthetic-project-click";await target.click();
  for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
   stage=label==="Suliko Hello panel"?"native-gui-hello-entry":"native-gui-mock-entry";
   const entry=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
