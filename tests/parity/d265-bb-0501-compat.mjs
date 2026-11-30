@@ -145,7 +145,7 @@ try{
  // advances. Complete the genuine no-credentials flow without toggling plugins,
  // connecting devices, writing settings directly or bypassing a QA assertion.
  const setupNav=page.getByRole("navigation",{name:"Setup steps",exact:true});
- const firstProjects=page.getByRole("button",{name:"Projects",exact:true}).first();
+ const firstProjects=page.getByRole("button",{name:/^Project: /}).first();
  stage="native-gui-setup-or-projects";
  await setupNav.or(firstProjects).first().waitFor({state:"visible",timeout:60000});
  if(await setupNav.isVisible()){
@@ -162,15 +162,19 @@ try{
   }
   await expect(setupNav).toBeHidden({timeout:30000});
  }
- // The actual Projects UI is selected only after the setup navigation is gone.
- const projects=page.getByRole("button",{name:"Projects",exact:true}).first();
- stage="native-gui-projects-visible";
- await projects.waitFor({state:"visible",timeout:60000});
- stage="native-gui-projects-enabled";
- await expect(projects).toBeEnabled({timeout:30000});
- stage="native-gui-projects-click";await projects.click();
- stage="native-gui-synthetic-project-visible";const target=page.getByText(/d265-synthetic/i).first();await target.waitFor({state:"visible",timeout:30000});
+ // Pinned 0.50.1 ProjectSelector.tsx uses a labelled Project: <name> button
+ // and a real command-list project option, not the retired Projects nav button.
+ const projectControl=page.getByRole("button",{name:/^Project: /}).first();
+ stage="native-gui-project-picker-visible";
+ await expect(projectControl).toBeVisible({timeout:60000});
+ await expect(projectControl).toBeEnabled({timeout:30000});
+ stage="native-gui-project-picker-open";await projectControl.click();
+ stage="native-gui-synthetic-project-visible";
+ const target=page.getByRole("option",{name:"d265-synthetic",exact:true});
+ await expect(target).toBeVisible({timeout:30000});
  stage="native-gui-synthetic-project-click";await target.click();
+ stage="native-gui-synthetic-project-selected";
+ await expect(page.getByRole("button",{name:"Project: d265-synthetic",exact:true})).toBeVisible({timeout:30000});
  for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
   stage=label==="Suliko Hello panel"?"native-gui-hello-entry":"native-gui-mock-entry";
   const entry=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
