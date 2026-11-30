@@ -6,6 +6,7 @@ on:
       - '.github/workflows/d258-upgrade-candidate-ci.yml'
       - 'scripts/d258-upgrade-contract*.mjs'
       - 'scripts/d258-native-candidate*.mjs'
+      - 'scripts/d258-ci-native-lifecycle.mjs'
   workflow_dispatch:
 permissions: read-all
 concurrency:
@@ -45,6 +46,11 @@ jobs:
           out="$RUNNER_TEMP/d258-output"
           mkdir -m 700 "$stage" "$out"
           node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          (cd "$stage"; tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/rc1.tar" suliko-hello)
+          gzip -n "$out/rc1.tar"
+          mv "$out/rc1.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+          sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1 > "$out/rc1.sha256"
+          test "$(cat "$out/rc1.sha256")" = 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a
           node - "$stage/suliko-hello/package.json" <<'NODE'
           const fs=require('node:fs'), file=process.argv[2], m=JSON.parse(fs.readFileSync(file,'utf8'));
           if(m.name!=='bb-plugin-suliko-hello'||m.version!=='0.1.0-rc.1')throw Error('D258 wrong staged identity');
@@ -67,6 +73,8 @@ jobs:
     if: always() && github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/feat/d258-upgrade-lifecycle'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.compare.outputs.sha }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -74,6 +82,7 @@ jobs:
           path: ${{ runner.temp }}/d258-compare
           merge-multiple: false
       - name: Require two successful byte-identical test-only packages
+        id: compare
         env:
           BUILD_RESULT: ${{ needs.build.result }}
         shell: bash
@@ -94,4 +103,60 @@ jobs:
           done
           cmp "$a/$n" "$b/$n"
           cmp "$a/candidate.sha256" "$b/candidate.sha256"
-          echo 'D258 test-only candidate bytes verified; upgrade/install/rollback not yet exercised.' >> "$GITHUB_STEP_SUMMARY"
+          old=suliko-hello-v0.1.0-rc.1.tar.gz
+          for d in "$a" "$b"; do
+            test -f "$d/$old" && test ! -L "$d/$old"
+            test -f "$d/rc1.sha256" && test ! -L "$d/rc1.sha256"
+            test "$(cat "$d/rc1.sha256")" = 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a
+            test "$(sha256sum "$d/$old" | cut -d' ' -f1)" = "$(cat "$d/rc1.sha256")"
+          done
+          cmp "$a/$old" "$b/$old"
+          echo "sha=$(cat "$a/candidate.sha256")" >> "$GITHUB_OUTPUT"
+          echo 'D258 independent RC1 and test-only RC2 candidate bytes verified.' >> "$GITHUB_STEP_SUMMARY"
+  native:
+    needs: verify
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/feat/d258-upgrade-lifecycle' && needs.verify.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      D258_VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d258-ci-candidate-a
+          path: ${{ runner.temp }}/d258-native-candidates
+      - name: Native transaction fixture and actual owned RC1 upgrade rollback uninstall
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d258-upgrade-contract.test.mjs scripts/d258-native-candidate.test.mjs
+          node scripts/d258-ci-native-lifecycle.mjs
+  fan-in:
+    needs: [build, verify, native]
+    if: always() && github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/feat/d258-upgrade-lifecycle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BUILD: ${{ needs.build.result }}
+      VERIFY: ${{ needs.verify.result }}
+      NATIVE: ${{ needs.native.result }}
+    steps:
+      - name: Require all independent builds and actual native lifecycle jobs
+        run: |
+          test "$BUILD" = success
+          test "$VERIFY" = success
+          test "$NATIVE" = success
+          echo 'D258 internal test-only 3OS lifecycle verified; not a release or public setup upgrade authorization.' >> "$GITHUB_STEP_SUMMARY"

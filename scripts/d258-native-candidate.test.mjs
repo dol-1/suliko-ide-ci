@@ -9,7 +9,7 @@ import {upgradeOwnedCandidate} from "./d258-native-candidate.mjs";
 const digest=b=>crypto.createHash("sha256").update(b).digest("hex");
 const manifest=version=>({name:"bb-plugin-suliko-hello",version,engines:{bb:">=0.49.0 <0.49.1"},devDependencies:{"@get-bb/plugin-sdk":"0.6.132"}});
 function fixture(t){
- const base=fs.mkdtempSync(path.join(os.tmpdir(),"d258-native-"));
+ const base=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),"d258-native-"));
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const setupRoot=path.join(base,"UserSetup"),data=path.join(base,"UserData"),old=path.join(setupRoot,"candidate","suliko-hello"),stage=path.join(base,"stage","suliko-hello");
  for(const p of [old,stage,data,path.join(setupRoot,"cli")])fs.mkdirSync(p,{recursive:true});

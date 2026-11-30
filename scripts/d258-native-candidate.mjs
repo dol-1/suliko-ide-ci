@@ -96,6 +96,7 @@ export async function upgradeOwnedCandidate({setupRoot,archive,requestedSha,revi
    verify:async()=>snapshot(old)===newTree&&await live.verify(plan)===true,
    commit:async()=>{if(snapshot(backup)!==oldTree||bytes(owner,500).toString("utf8")!==oldRecord)return false;writeMarker(record(plan.newSha));return bytes(owner,500).toString("utf8")===record(plan.newSha);},
    restore:async()=>{
+    if(await live.proveOffline()!==true)return false;
     if(fs.existsSync(old)){tree(old);fs.renameSync(old,rejected);}
     if(snapshot(backup)!==oldTree)return false;
     fs.cpSync(backup,old,{recursive:true,force:false,errorOnExist:true});
