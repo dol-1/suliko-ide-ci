@@ -1,7 +1,8 @@
 name: D-161 native Linux official installed AppImage plus published CLI same synthetic data (CI ONLY)
 on:
   push:
-    branches: [feat/d161-native-linux-same-runtime, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d161-linux-installed-gui-published.yml'
       - 'scripts/d159-installed-gui-published-native.mjs'
