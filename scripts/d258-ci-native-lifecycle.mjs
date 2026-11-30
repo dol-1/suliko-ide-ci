@@ -79,8 +79,12 @@ async function activate(version,reload){
   // Only the started owned child and isolated data directory are stopped.
   let stopOk=true;try{command(process.execPath,[app,"stop","--data-dir",data],"owned-stop",20000);}catch{stopOk=false;}
   for(let i=0;i<30&&child.exitCode===null&&child.signalCode===null;i++)await sleep(500);
-  if(child.exitCode===null&&child.signalCode===null){child.kill();stopOk=false;}
-  if(!await waitFree()||child.exitCode===null&&child.signalCode===null||!stopOk)fail("offline-not-proved");
+  const exitedBeforeSignal=child.exitCode!==null||child.signalCode!==null;
+  if(!exitedBeforeSignal){child.kill();stopOk=false;}
+  const portsFree=await waitFree(),exited=child.exitCode!==null||child.signalCode!==null;
+  // Emit only bounded synthetic booleans, not process output, paths or IDs.
+  console.log("D258_OFFLINE stop-command="+(stopOk?"pass":"fail")+" exited-before-signal="+exitedBeforeSignal+" child-exited="+exited+" ports-free="+portsFree);
+  if(!portsFree||!exited||!stopOk)fail("offline-not-proved");
  }
  return true;
 }
