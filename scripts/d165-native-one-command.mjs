@@ -254,6 +254,7 @@ try{
  const gui=path.join(workspace,"tests","parity",win?"d174-windows-gui-no-cli-project.mjs":
   mac?"d135-macos-official-installed-hello.mjs":"d134-linux-installed-appimage.mjs");
  traceUninstaller("before-gui");
+ const guiBinaryBefore=win?sha(official):null;
  const result=linux?shell("xvfb-run",["-a",process.execPath,gui],"d165-actual-electron-hello",180000):
  shell(process.execPath,[gui],"d165-actual-electron-hello",180000);
  if(win){
@@ -269,6 +270,7 @@ try{
   console.log("D174_REAL_WINDOWS_GUI_FINAL_STAGE="+(progress.at(-1)||"not-reported"));
  }
  traceUninstaller("after-gui");
+ if(win&&sha(official)!==guiBinaryBefore)fail("pinned-official-gui-binary-changed");
  if(!result.includes("PASS"))fail("d165-no-genuine-installed-gui-pass");
  console.log("D165_USER_SINGLE_SETUP_REAL_GUI_HELLO_3OS_NATIVE=PASS");
  markD230("hello");

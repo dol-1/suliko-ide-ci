@@ -5,6 +5,7 @@ import { _electron, expect } from "@playwright/test";
 import { basename, resolve, isAbsolute, sep } from "node:path";
 import { readFileSync, lstatSync, mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 const e=process.env,bin=e.D129_OFFICIAL_EXE,tmp=e.RUNNER_TEMP,data=e.BB_DATA_DIR;
 const fail=()=>{throw Error("D174_FAIL_CLOSED native Windows GUI/SEC02");};
 if(e.CI!=="true"||e.GITHUB_ACTIONS!=="true"||e.GITHUB_REPOSITORY!=="dol-1/suliko-ide-ci"||
@@ -19,12 +20,21 @@ const profile=readFileSync(resolve(e.GITHUB_WORKSPACE,"config","hardened",".env.
 if(!/^BB_SERVER_BIND_HOST=127\.0\.0\.1$/m.test(profile)||
  !/^BB_TELEMETRY=false$/m.test(profile))fail();
 console.log("D174_WINDOWS_GUI_SEC02_PINNED_FILE_PROFILE=PASS");
-const app=await _electron.launch({executablePath:resolve(bin),args:[],timeout:60000,env:{
+// The pinned 0.49.0 packaged desktop automatically downloads newer releases
+// and installs them on quit (upstream 7b26cae7 desktop-auto-update.ts).
+// CI must test the installed pinned binary, not mutate it mid-journey.
+// Chromium's loopback bypass still permits the real isolated BB server.
+// This non-forwarding proxy has no network destination, credentials or data logs.
+const proxy=createServer(socket=>socket.destroy());
+await new Promise((ok,no)=>{proxy.once("error",no);proxy.listen(0,"127.0.0.1",ok);});
+const proxyPort=proxy.address().port;
+let app=null;
+try{
+ app=await _electron.launch({executablePath:resolve(bin),args:["--proxy-server=http://127.0.0.1:"+proxyPort],timeout:60000,env:{
  ...e,BB_DATA_DIR:data,BB_SERVER_BIND_HOST:"127.0.0.1",BB_TELEMETRY:"false",
  BB_SERVER_PORT:"38895",BB_HOST_DAEMON_PORT:"38896",
  BB_DESKTOP_APP_URL:"http://127.0.0.1:38895",BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1"
 }});
-try{
  const page=await app.firstWindow();
  await page.waitForLoadState("domcontentloaded");
  console.log("D174_GUI_SAFE_STAGE=app-window-ready");
@@ -118,4 +128,7 @@ try{
  if(app.process().exitCode!==null||page.isClosed())fail();
  await expect(panel).toBeVisible();
  console.log("D174_WINDOWS_REAL_GUI_HELLO_LIVENESS_15S=PASS");
-}finally{await app.close();}
+}finally{
+ try{if(app)await app.close();}
+ finally{await new Promise((ok,no)=>proxy.close(err=>err?no(err):ok()));}
+}
