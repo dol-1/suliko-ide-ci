@@ -103,6 +103,7 @@ const sha=x=>crypto.createHash("sha256").update(fs.readFileSync(x)).digest("hex"
 function nonlink(p){const s=fs.lstatSync(p);if(s.isSymbolicLink())fail("linked-path");return s;}
  // D256: read-only diagnostic of D202's actual owner record and executable.
  // No raw digest/path, no re-binding and no execution on a mismatch.
+ let initialUninstallerPin=null,initialUninstallerHash=null;
  function traceUninstaller(stage){
   if(!win)return;
   let status="unavailable";
@@ -111,7 +112,10 @@ function nonlink(p){const s=fs.lstatSync(p);if(s.isSymbolicLink())fail("linked-p
    const uninstaller=path.join(path.dirname(official),"Uninstall bb.exe");
    if(!nonlink(marker).isFile()||!nonlink(uninstaller).isFile())throw Error("nonregular");
    const pin=/ uninstaller-sha256=([a-f0-9]{64})$/.exec(fs.readFileSync(marker,"utf8").trim())?.[1];
-   status=!pin?"invalid-marker":sha(uninstaller)===pin?"matches":"mismatch";
+   const actual=sha(uninstaller);
+    status=!pin?"invalid-marker":actual===pin?"matches":"mismatch";
+    if(stage==="after-setup"&&status==="matches"){initialUninstallerPin=pin;initialUninstallerHash=actual;}
+    if(initialUninstallerPin!==null)console.log("D256_D202_DIGEST_ORIGIN stage="+stage+" marker="+(pin===initialUninstallerPin?"unchanged":"changed")+" executable="+(actual===initialUninstallerHash?"unchanged":"changed"));
   }catch{}
   console.log("D256_D202_UNINSTALLER stage="+stage+" status="+status);
  }
@@ -249,6 +253,7 @@ try{
  else{env.D134_OFFICIAL_APPIMAGE=official;env.D134_BB_WEB_URL="http://127.0.0.1:"+port+"/";}
  const gui=path.join(workspace,"tests","parity",win?"d174-windows-gui-no-cli-project.mjs":
   mac?"d135-macos-official-installed-hello.mjs":"d134-linux-installed-appimage.mjs");
+ traceUninstaller("before-gui");
  const result=linux?shell("xvfb-run",["-a",process.execPath,gui],"d165-actual-electron-hello",180000):
  shell(process.execPath,[gui],"d165-actual-electron-hello",180000);
  if(win){
