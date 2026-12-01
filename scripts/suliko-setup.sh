@@ -19,13 +19,14 @@ if [[ $# -gt 0 ]]; then
     --dry-run) mode="dry-run"; shift ;;
     --download-verified) mode="download-verified"; shift ;;
     --install) mode="install"; shift ;;
+    --upgrade) mode="upgrade"; shift ;;
     --uninstall) mode="uninstall"; shift ;;
     --verify-file) mode="verify-file"; shift; [[ $# -gt 0 ]] || { usage; exit 2; }; verify_path="$1"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
 fi
-if [[ "$mode" = install ]]; then
+if [[ "$mode" = install || "$mode" = upgrade ]]; then
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --plugin-sha) [[ -z "$plugin_sha" && $# -ge 2 ]] || { usage; exit 2; }; plugin_sha="$2"; shift 2 ;;
@@ -35,6 +36,12 @@ if [[ "$mode" = install ]]; then
   done
 fi
 [[ $# -eq 0 ]] || { usage; exit 2; }
+if [[ "$mode" = upgrade ]]; then
+  # No approved production upgrade digest. Only the same-run synthetic CI fixture.
+  [[ "${CI:-}" = true && "${GITHUB_ACTIONS:-}" = true && "${GITHUB_REPOSITORY:-}" = dol-1/suliko-ide-ci && "${GITHUB_REF:-}" = refs/heads/feat/d258-upgrade-lifecycle && "$plugin_sha" =~ ^[a-f0-9]{64}$ && "$candidate_file" = /* ]] ||
+    { printf '%s\n' 'D258 upgrade unavailable outside the disposable test-only CI fixture' >&2; exit 2; }
+  exec node "$(cd -- "$(dirname -- "$0")" && pwd)/d258-ci-native-lifecycle.mjs" --setup-upgrade --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
+fi
 if [[ -n "$plugin_sha" || -n "$candidate_file" ]]; then
   [[ "$mode" = install && "$plugin_sha" =~ ^[a-f0-9]{64}$ && "$candidate_file" = /* ]] ||
     { printf '%s\n' 'D165 fail closed: explicit SHA256 and absolute candidate path required' >&2; exit 2; }

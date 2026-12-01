@@ -7,6 +7,8 @@ on:
       - 'scripts/d258-upgrade-contract*.mjs'
       - 'scripts/d258-native-candidate*.mjs'
       - 'scripts/d258-ci-native-lifecycle.mjs'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-setup.ps1'
   workflow_dispatch:
 permissions: read-all
 concurrency:
