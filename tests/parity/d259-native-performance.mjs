@@ -146,9 +146,22 @@ try{
     const privateTree=path.join(data,"desktop-copy");copyVerifiedTree(path.dirname(official),privateTree);
     executable=path.join(privateTree,"bb.exe");
    }
+   // Windows stock-0 failed before the first window on the sample-specific
+   // HOME/APPDATA change (job 143058742571); prior shared synthetic home
+   // reached the first native sample. Keep the server profile isolated, use
+   // the installed synthetic Windows shell environment for Electron, and
+   // explicitly require a fresh actual Electron userData directory.
+   const desktopProfile=path.join(data,"electron-profile");
+   if(win)fs.mkdirSync(desktopProfile,{mode:0o700});
+   const desktopEnv=win?{...env,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roaming}:env;
+   const desktopArgs=win?["--user-data-dir="+desktopProfile]:[];
    const start=performance.now();
-   app=await _electron.launch({executablePath:executable,args:[],env,timeout:60000});
+   app=await _electron.launch({executablePath:executable,args:desktopArgs,env:desktopEnv,timeout:60000});
    const page=await app.firstWindow();
+   if(win){
+    const actual=await app.evaluate(({app})=>app.getPath("userData"));
+    if(typeof actual!=="string"||fs.realpathSync(actual)!==fs.realpathSync(desktopProfile))fail("windows-electron-profile-not-isolated");
+   }
    const projects=page.getByRole("button",{name:/projects?/i}).first();
    await projects.waitFor({state:"visible",timeout:60000});
    const skip=page.getByRole("button",{name:/skip setup/i}).first();
