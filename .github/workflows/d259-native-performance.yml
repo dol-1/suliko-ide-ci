@@ -1,4 +1,4 @@
-name: D259 D250 native 5x2 desktop startup RSS Linux macOS (NO release)
+name: D259 D250 native 5x2 desktop startup RSS Linux macOS Windows (NO release)
 on:
   push:
     branches: [test/d259-native-performance-linux-macos]
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     env:
