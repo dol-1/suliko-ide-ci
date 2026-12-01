@@ -56,7 +56,8 @@ try{
   call("hdiutil",["detach","-quiet",mount],"mac-detach",60000);mounted=false;
   official=path.join(dest,"Contents","MacOS","bb");
  }else{
-  // No admin/elevation. Unknown/new unsigned installers are not executed.
+  // CI-only #95 Claude 4356574282: pinned official 0.50.1 NotSigned is
+  // an upstream caveat, not signing success. No admin or production change.
   const target=path.join(root,"InstalledBB");
   if(/[\s"]/.test(target))fail("windows-ambiguous-install-path");
   stage="windows-authenticode";
@@ -65,18 +66,22 @@ try{
   const signature=call("pwsh",["-NoProfile","-NonInteractive","-File",signatureScript,download],"windows-signature-query",60000).trim();
   const knownSignature=new Set(["Valid","UnknownError","NotSigned","HashMismatch","NotTrusted","NotSupportedFileFormat","Incompatible"]);
   console.log("D265_WINDOWS_SIGNATURE="+(knownSignature.has(signature)?signature:"other"));
-  if(signature!=="Valid")fail("windows-signature-not-valid");
+  if(signature==="NotSigned")console.log("D265_WINDOWS_SIGNATURE_CAVEAT=upstream-unsigned-pinned-test-only");
+  else if(signature!=="Valid")fail("windows-signature-not-valid");
   stage="windows-install";
   const ps="$ErrorActionPreference='Stop';"+
    "$p=$env:RUNNER_TEMP;"+
-   "$installer=$args[0]; $target=$args[1];"+
-   "if ((Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'Valid') { throw 'D265 signature not Valid' };"+
+   "$installer=$args[0]; $target=$args[1]; $expected=$args[2];"+
+   "if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant() -ne $expected) { throw 'D265 pinned asset mismatch' };"+
+   "$sig=(Get-AuthenticodeSignature -LiteralPath $installer).Status.ToString();"+
+   "if ($sig -ne 'Valid' -and $sig -ne 'NotSigned') { throw 'D265 unexpected signature' };"+
+   "if ($sig -eq 'NotSigned' -and $expected -ne '9165806819498f565956a8b99854adcd2a240b0a200c0b25f3072ab05ef4a075') { throw 'D265 unsigned asset not pinned' };"+
    "if (Test-Path -LiteralPath $target) { throw 'D265 occupied target' };"+
    "$proc=Start-Process -FilePath $installer -ArgumentList @('/S',('/D='+$target)) -Wait -PassThru;"+
    "if ($proc.ExitCode -ne 0) { throw 'D265 installer failed' }";
   // Invoke fixed PowerShell source via a runner-owned file; paths passed as arguments.
   const psFile=path.join(root,"install.ps1");fs.writeFileSync(psFile,ps,{flag:"wx",mode:0o600});
-  call("pwsh",["-NoProfile","-NonInteractive","-File",psFile,download,target],"windows-signature-or-install",350000);
+  call("pwsh",["-NoProfile","-NonInteractive","-File",psFile,download,target,digest],"windows-signature-or-install",350000);
   official=path.join(target,"bb.exe");
  }
  const ost=fs.lstatSync(official);if(!ost.isFile()||ost.isSymbolicLink())fail("official-launcher-missing");
