@@ -125,7 +125,13 @@ try{
   if(!inspectStrictNativePluginState(rows).safe||mock.length!==1||mock[0].enabled!==true)fail("strict-plugin-state");
  }
  let safe=false;for(let i=0;i<21;i++){try{strict();safe=true;break;}catch{}await wait(1500);}
- if(!safe)fail("strict-plugin-state");
+ if(!safe){
+  const observed=plugins(),report=inspectStrictNativePluginState(observed),mock=observed.filter(x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id));
+  // Only known plugin IDs and classifier-controlled categories; never log raw rows.
+  console.log("D265_PLUGIN_DIAG hello-present="+report.helloPresent+" hello-active="+report.helloActive+" mock-count="+mock.length+" mock-enabled="+(mock.length===1&&mock[0].enabled===true));
+  for(const offender of report.forbiddenOffenders)console.log("D265_PLUGIN_DIAG "+offender.category);
+  fail("strict-plugin-state");
+ }
  stage="synthetic-project";
  const project=path.join(home,"d265-synthetic");fs.mkdirSync(project,{mode:0o700});
  fs.writeFileSync(path.join(project,"README.md"),"D265 synthetic test only\n",{flag:"wx"});
@@ -197,6 +203,9 @@ try{
    await expect(menu).toHaveCount(1,{timeout:15000});
    const hidden=menu.getByRole("menuitem",{name:pattern});
    stage=label==="Suliko Hello panel"?"native-gui-hello-menu-entry":"native-gui-mock-menu-entry";
+   // Distinguish an absent/renamed entry from an invisible or disabled one.
+   // Report only counts and matches for the two known plugin names.
+   console.log("D265_MENU_DIAG items="+await menu.getByRole("menuitem").count()+" hello-menu="+await menu.getByRole("menuitem",{name:/suliko hello/i}).count()+" mock-menu="+await menu.getByRole("menuitem",{name:/suliko remote/i}).count());
    await expect(hidden).toBeVisible({timeout:15000});await expect(hidden).toBeEnabled();await hidden.click();
   }
   stage=label==="Suliko Hello panel"?"native-gui-hello-panel":"native-gui-mock-panel";
