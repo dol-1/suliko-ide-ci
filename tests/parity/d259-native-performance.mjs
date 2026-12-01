@@ -87,7 +87,10 @@ try{
  const officialDigest=linux?crypto.createHash("sha256").update(fs.readFileSync(official)).digest("hex"):null;
  for(let i=0;i<5;i++)for(const condition of (i%2===0?["stock","suliko"]:["suliko","stock"])){
   const data=path.join(root,condition+"-"+i);fs.mkdirSync(data,{mode:0o700});
-  const env={...baseEnv,BB_DATA_DIR:data,BB_SERVER_PORT:String(port),BB_HOST_DAEMON_PORT:String(daemonPort),
+  // Isolate desktop preferences, updater caches and plugin state per sample.
+  const sampleHome=path.join(data,"home"),sampleLocal=path.join(sampleHome,"LocalAppData"),sampleRoaming=path.join(sampleHome,"RoamingAppData");
+  for(const d of [sampleHome,sampleLocal,sampleRoaming])fs.mkdirSync(d,{mode:0o700});
+  const env={...baseEnv,HOME:sampleHome,USERPROFILE:sampleHome,LOCALAPPDATA:sampleLocal,APPDATA:sampleRoaming,BB_DATA_DIR:data,BB_SERVER_PORT:String(port),BB_HOST_DAEMON_PORT:String(daemonPort),
    BB_DESKTOP_APP_URL:"http://127.0.0.1:"+port,BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1"};
   const runBB=args=>call(process.execPath,[bb,...args],env,root,90000);
   const getPlugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
@@ -98,16 +101,36 @@ try{
    let rows;
    for(let k=0;k<60;k++){if(server.exitCode!==null)fail("server-exited");try{rows=getPlugins();if(Array.isArray(rows))break;}catch{}await wait(1000);}
    if(!Array.isArray(rows))fail("server-not-ready");
+   // Read-only settle: require two identical allowlisted stock observations
+   // before performing the existing one-time disable/install operations.
+   function trace(list){
+    return JSON.stringify([...FORBIDDEN_IDS].map(id=>{
+     const matches=list.filter(x=>x?.id===id);
+     if(matches.length>1)fail("duplicate-stock");
+     if(!matches.length)return [id,"absent"];
+     const x=matches[0],status=["disabled","running","needs-configuration","error"].includes(x.status)?x.status:"other";
+     return [id,x.enabled===true?"true":x.enabled===false?"false":"other",status];
+    }));
+   }
    if(condition==="suliko"){
+    let last=trace(rows),stable=false;
+    for(let k=0;k<21;k++){await wait(1500);const next=getPlugins(),t=trace(next);rows=next;if(t===last){stable=true;break;}last=t;}
+    if(!stable)fail("stock-state-not-stable-before-provision");
     for(const id of FORBIDDEN_IDS){const matching=rows.filter(x=>x.id===id);if(matching.length>1)fail("duplicate-stock");
      if(matching.length===1&&(matching[0].enabled!==false||matching[0].status!=="disabled"))runBB(["plugin","disable",id]);}
     runBB(["plugin","install",ownHello,"--yes"]);runBB(["plugin","install",ownMock,"--yes"]);
-    let ok=false;
-    for(let k=0;k<21;k++){try{state(getPlugins(),condition);ok=true;break;}catch{}await wait(1500);}
+    let ok=false,successive=0;
+    for(let k=0;k<21;k++){
+     const observed=getPlugins();
+     // Duplicate identities are terminal, not retried.
+     trace(observed);if(observed.filter(idHello).length>1||observed.filter(idMock).length>1)fail("duplicate-own");
+     try{state(observed,condition);successive++;if(successive>=2){ok=true;break;}}catch{successive=0;}
+     await wait(1500);
+    }
     if(!ok){
      const last=getPlugins(),strict=inspectStrictNativePluginState(last),mock=last.filter(idMock);
-     const categories=new Set(["forbidden-enabled-or-unknown","duplicate-forbidden-stock-plugin","hello-missing","hello-not-active","hello-duplicate"]);
-     console.log("D259_STATE_DIAG "+(categories.has(strict.lastCategory)?strict.lastCategory:"other")+" mock-count="+mock.length+" mock-enabled="+(mock.length===1&&mock[0].enabled===true));
+     // trace() emits fixed IDs and enumerated booleans/status only.
+     console.log("D259_STATE_DIAG "+trace(last)+" hello-present="+strict.helloPresent+" hello-active="+strict.helloActive+" mock-count="+mock.length+" mock-enabled="+(mock.length===1&&mock[0].enabled===true));
      fail("own-state-not-converged");
     }
    }
@@ -144,7 +167,10 @@ try{
    if(app)await app.close();
    if(server){
      const alive=()=>server.exitCode===null&&server.signalCode===null;
-     if(alive()){try{call(process.execPath,[serverBin,"stop","--data-dir",data],env,root,20000);}catch{console.log("D259_STOP_COMMAND_NONZERO");}}
+     if(alive()){
+      const stopped=await new Promise(resolve=>{const stopper=spawn(process.execPath,[serverBin,"stop","--data-dir",data],{env,cwd:root,stdio:"ignore",windowsHide:true});let timedOut=false;const timer=setTimeout(()=>{timedOut=true;stopper.kill();},35000);stopper.once("error",()=>{clearTimeout(timer);resolve(false);});stopper.once("close",(code,signal)=>{clearTimeout(timer);resolve(!timedOut&&code===0&&signal===null);});});
+      if(!stopped)console.log("D259_STOP_COMMAND_NONZERO");
+     }
      if(alive())server.kill();
      for(let k=0;k<20&&alive();k++)await wait(500);
      if(alive())fail("server-cleanup-unverified");
@@ -169,5 +195,5 @@ try{
  fs.writeFileSync(path.join(e.RUNNER_TEMP,"d259-perf.json"),JSON.stringify(report,null,2)+"\n",{flag:"wx",mode:0o600});
  console.log("D259_RAW_5x2_REPORT_WRITTEN; no threshold or beta inference.");
 }finally{
- if(installed)call(setupExe,[...setupArgs,win?"-Uninstall":"--uninstall"],baseEnv,root,180000);
+ if(installed){try{call(setupExe,[...setupArgs,win?"-Uninstall":"--uninstall"],baseEnv,root,180000);}catch(err){console.error("D259_OWNED_SETUP_UNINSTALL_FAILED");process.exitCode=1;}}
 }
