@@ -77,14 +77,24 @@ async function activate(version,reload){
   if(!verified||!preserved())fail("live-verify");
  }finally{
   // Only the started owned child and isolated data directory are stopped.
-  let stopOk=true;try{command(process.execPath,[app,"stop","--data-dir",data],"owned-stop",20000);}catch{stopOk=false;}
+  // Run the pinned stop command asynchronously: spawnSync blocks the parent
+  // event loop from observing/reaping its own launcher exit while stop verifies it.
+  // Retain exit status AND both listener/child checks; never accept a failed stop.
+  const stopOk=await new Promise(resolve=>{
+   const stopper=spawn(process.execPath,[app,"stop","--data-dir",data],{env,cwd:root,stdio:"ignore",windowsHide:true});
+   let timedOut=false;
+   const timer=setTimeout(()=>{timedOut=true;stopper.kill();},35000);
+   stopper.once("error",()=>{clearTimeout(timer);resolve(false);});
+   stopper.once("close",(code,signal)=>{clearTimeout(timer);resolve(!timedOut&&code===0&&signal===null);});
+  });
+  let stopPassed=stopOk;
   for(let i=0;i<30&&child.exitCode===null&&child.signalCode===null;i++)await sleep(500);
   const exitedBeforeSignal=child.exitCode!==null||child.signalCode!==null;
-  if(!exitedBeforeSignal){child.kill();stopOk=false;}
+  if(!exitedBeforeSignal){child.kill();stopPassed=false;}
   const portsFree=await waitFree(),exited=child.exitCode!==null||child.signalCode!==null;
   // Emit only bounded synthetic booleans, not process output, paths or IDs.
-  console.log("D258_OFFLINE stop-command="+(stopOk?"pass":"fail")+" exited-before-signal="+exitedBeforeSignal+" child-exited="+exited+" ports-free="+portsFree);
-  if(!portsFree||!exited||!stopOk)fail("offline-not-proved");
+  console.log("D258_OFFLINE stop-command="+(stopPassed?"pass":"fail")+" exited-before-signal="+exitedBeforeSignal+" child-exited="+exited+" ports-free="+portsFree);
+  if(!portsFree||!exited||!stopPassed)fail("offline-not-proved");
  }
  return true;
 }
