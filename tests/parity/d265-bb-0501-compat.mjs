@@ -182,8 +182,23 @@ try{
  await expect(page.getByRole("button",{name:"Project: d265-synthetic",exact:true})).toBeVisible({timeout:30000});
  for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
   stage=label==="Suliko Hello panel"?"native-gui-hello-entry":"native-gui-mock-entry";
+  // Upstream 0.50.1 navigation provider may place registered nav panels in
+  // its real More menu (Rail.tsx / TopList.tsx / ItemMenus.tsx at a08e1165).
+  // Require the actual user-facing entry, never directly navigate to a panel.
   const entry=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
-  await expect(entry).toBeVisible({timeout:45000});await entry.click();
+  if(await entry.waitFor({state:"visible",timeout:15000}).then(()=>true,()=>false)){
+   await entry.click();
+  }else{
+   const more=page.getByRole("button",{name:/^More(?:,.*)?$/}).filter({visible:true});
+   stage=label==="Suliko Hello panel"?"native-gui-hello-more":"native-gui-mock-more";
+   await expect(more).toHaveCount(1,{timeout:15000});
+   await more.click();
+   const menu=page.getByTestId("sidebar-navigation-more-menu").or(page.getByTestId("nav-rail-more-menu")).filter({visible:true});
+   await expect(menu).toHaveCount(1,{timeout:15000});
+   const hidden=menu.getByRole("menuitem",{name:pattern});
+   stage=label==="Suliko Hello panel"?"native-gui-hello-menu-entry":"native-gui-mock-menu-entry";
+   await expect(hidden).toBeVisible({timeout:15000});await expect(hidden).toBeEnabled();await hidden.click();
+  }
   stage=label==="Suliko Hello panel"?"native-gui-hello-panel":"native-gui-mock-panel";
   await expect(page.getByLabel(label)).toBeVisible({timeout:20000});
  }
