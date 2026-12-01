@@ -140,6 +140,15 @@ jobs:
         with:
           name: d258-ci-candidate-a
           path: ${{ runner.temp }}/d258-native-candidates
+      - name: Parse actual PowerShell setup wrapper before native lifecycle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE 'scripts/suliko-setup.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw 'D258 PowerShell setup parse failed' }
+          Write-Output 'D258_POWERSHELL_SETUP_PARSE=PASS'
       - name: Native transaction fixture and actual owned RC1 upgrade rollback uninstall
         shell: bash
         run: |
