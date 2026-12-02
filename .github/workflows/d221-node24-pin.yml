@@ -1,7 +1,8 @@
 name: D-221 pin own native and reproducible CI actions on Node24 (NO release)
 on:
   push:
-    branches: [feat/d202-uninstall-after-d230, feat/d230-first15-after-d226, fix/d226-premerge-after-d227, feat/d221-node24-after-d223, main]
+    # D267 use ordinary shared refs; preserve paths, main and actual Node24 tests.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d230-first15-metrics.mjs'
