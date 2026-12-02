@@ -137,8 +137,12 @@ mac_install_user() {
   trap - EXIT
   printf '%s\n' 'D141 signed official macOS BB app installed current-user only, code-signature and Gatekeeper PASS; SEC02/Hello/RC not provisioned by setup.'
 }
+d273_refusal() {
+  printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' >&2
+}
 mac_uninstall_user() {
-  mac_user_root_check
+  local check_only="${1:-}"
+  mac_user_root_check || return
   local app="$mac_app" owner="$mac_owner"
   if [[ -e "$owner" || -L "$owner" ]]; then
     [[ -f "$owner" && ! -L "$owner" && "$(cat "$owner")" = "$mac_record" ]] ||
@@ -147,8 +151,10 @@ mac_uninstall_user() {
       { printf '%s\n' 'Refusing modified/nonregular owned app path' >&2; return 1; }
     codesign --verify --deep --strict "$app" >/dev/null 2>&1 ||
       { printf '%s\n' 'Refusing to remove tampered signed app bundle' >&2; return 1; }
-    rm -rf -- "$app"
-    rm -f -- "$owner"
+    if [[ "$check_only" != "--check-only" ]]; then
+      rm -rf -- "$app"
+      rm -f -- "$owner"
+    fi
   elif [[ -e "$app" || -L "$app" ]]; then
     printf '%s\n' 'Untracked macOS app preserved; never adopt a foreign installation.'
   fi
@@ -208,7 +214,19 @@ case "$mode" in
     printf '%s\n' 'It was NOT executed or installed.'
     ;;
   uninstall)
-    ensure_managed_cache_path
+    # D273: refuse invalid native/cache ownership before provision cleanup.
+    ensure_managed_cache_path || { d273_refusal; exit 1; }
+    if [[ -e "$marker" || -L "$marker" ]]; then
+      [[ -f "$marker" && ! -L "$marker" && "$(cat "$marker")" == "$marker_record" ]] || { d273_refusal; exit 1; }
+      if [[ -e "$destination" || -L "$destination" ]]; then
+        check_file "$destination" >/dev/null || { d273_refusal; exit 1; }
+      fi
+    fi
+    if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then
+      mac_uninstall_user --check-only || { d273_refusal; exit 1; }
+    elif [[ "$(uname -s)" = "Linux" ]]; then
+      bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --check-remove-stage >/dev/null || { d273_refusal; exit 1; }
+    fi
     d165_root="$HOME/.local/share/suliko-ide/UserSetup"
     if [[ -d "$d165_root" && ! -L "$d165_root" ]]; then
       [[ "$(node --version 2>/dev/null)" = "v22.19.0" ]] ||

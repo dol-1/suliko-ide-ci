@@ -93,7 +93,38 @@ function Assert-Hash([string]$Path) {
   if ($got -cne $sha) { throw 'SHA-256 mismatch; file rejected' }
   Write-Output 'Official release SHA-256 verified'
 }
+function Write-D273Refusal {
+  [Console]::Error.WriteLine('D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.')
+  [Console]::Error.WriteLine('D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.')
+}
 if ($Uninstall) {
+  # D273 read-only native/cache preflight before D165 cleanup or NSIS execution.
+  try {
+    Assert-ManagedInstallPath
+    Assert-ManagedCachePath
+    if (Test-Path -LiteralPath $installedMarker -PathType Leaf) {
+      $ownerUninstallerHash = Assert-OwnInstalledMarker
+      $uninstaller = Join-Path $installTarget 'Uninstall bb.exe'
+      $installedExe = Join-Path $installTarget 'bb.exe'
+      foreach ($file in @($uninstaller, $installedExe)) {
+        $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Refusing invalid installed-app executable path' }
+      }
+      # D202: verify owned uninstaller digest before executing any installed payload.
+      $currentUninstallerHash = (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($currentUninstallerHash -cne $ownerUninstallerHash) { throw 'D202 refused changed uninstaller executable; no execution or deletion' }
+    }
+    $markerItem = Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($null -ne $markerItem) {
+      if ($markerItem.PSIsContainer -or ($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Refusing nonregular ownership marker'
+      }
+      $record = [IO.File]::ReadAllText($marker).TrimEnd([char[]]@("`r","`n"))
+      if ($record -cne $markerRecord) { throw 'Unrecognized ownership marker; preserving cache' }
+      # For matching records, refuse changed/missing/corrupted/redirected payloads.
+      Assert-Hash $dest | Out-Null
+    }
+  } catch { Write-D273Refusal; throw }
   $d165root = Join-Path $env:LOCALAPPDATA 'SulikoIDE\UserSetup'
   if (Test-Path -LiteralPath $d165root -PathType Container) {
     if ((& node --version) -cne 'v22.19.0') { throw 'Cannot safely uninstall tracked D165 provision without pinned Node' }
