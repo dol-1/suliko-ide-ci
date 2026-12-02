@@ -6,7 +6,8 @@ concurrency:
 on:
   workflow_call:
   push:
-    branches: [feat/d202-uninstall-after-d230, feat/d141-windows-one-command-stage]
+    # D256 shared feature refs; preserve original main eligibility and paths.
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/e1-windows-one-command.yml'
