@@ -9,6 +9,7 @@ concurrency:
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    # D256 exact-head full fan-in: this workflow's own file remains a push path.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['.github/workflows/d085-release-dry-run.yml', 'scripts/d089-attestation-subject.mjs', 'scripts/d089-attestation-subject.test.mjs', 'CHANGELOG.md', '.changeset/**', 'marketplace/marketplace.beta-preview.json', 'plugins/**', 'tests/parity/**', 'scripts/qa01-*.mjs', '.github/workflows/d129-windows-installed-desktop-hello.yml', '.github/workflows/d091-linux-installed-profile-hello.yml', '.github/workflows/d091-macos-installed-profile-hello.yml', '.github/workflows/qa01-parity-run.yml', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs']
   workflow_dispatch:

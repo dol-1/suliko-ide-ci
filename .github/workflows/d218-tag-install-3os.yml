@@ -2,6 +2,7 @@ name: D-218 pinned rc.1 tag literal KA EN install and uninstall native 3OS (NO r
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    # D256 exact-head full fan-in: this workflow's own file remains a push path.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'

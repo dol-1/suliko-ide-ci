@@ -9,6 +9,7 @@ concurrency:
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    # D256 exact-head full fan-in: this workflow's own file remains a push path.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
