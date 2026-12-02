@@ -236,7 +236,7 @@ try{
  // absence separately from null, and never print raw plugin metadata or URLs.
  for(const [name,ids] of [["hello",["suliko-hello","bb-plugin-suliko-hello"]],["mock",["suliko-remote-mock","bb-plugin-suliko-remote-mock"]]]){
   const rows=plugins().filter(x=>ids.includes(x?.id)),row=rows.length===1?rows[0]:null;
-  const status=["running","needs-configuration","degraded","disabled","starting","error"].includes(row?.status)?row.status:"unknown";
+  const status=["running","needs-configuration","degraded","disabled","starting","error","incompatible","missing"].includes(row?.status)?row.status:"unknown";
   const bundle=row?.app?.bundle,shape=bundle===null?"null":bundle&&typeof bundle==="object"?"object":"not-reported";
   const compatible=bundle?.compatible===true?"true":bundle?.compatible===false?"false":"unknown";
   console.log("D265_CANDIDATE_DIAG "+name+" count="+rows.length+" status="+status+" bundle="+shape+" compatible="+compatible);
