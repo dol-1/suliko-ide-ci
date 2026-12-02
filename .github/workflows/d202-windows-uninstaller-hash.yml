@@ -1,7 +1,7 @@
 name: D-202 Windows synthetic NSIS uninstall marker digest guard (NO release)
 on:
   push:
-    branches: [feat/d202-uninstall-after-d230, main]
+    branches: [feat/d202-uninstall-after-d230, main, feat/d273-actionable-uninstall-refusal]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/suliko-setup.ps1'

@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d202-uninstall-after-d230, feat/d084-windows-user-nsis-install]
+    branches: [feat/d202-uninstall-after-d230, feat/d084-windows-user-nsis-install, feat/d273-actionable-uninstall-refusal]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d084-windows-user-nsis-install.yml'

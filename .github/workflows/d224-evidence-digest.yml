@@ -1,7 +1,7 @@
 name: D-224 daily exact-main evidence artifact, no external comments
 on:
   push:
-    branches: [feat/d229-main-completeness-after-d210, fix/d224-exact-main-artifact-after-merge, main]
+    branches: [feat/d229-main-completeness-after-d210, fix/d224-exact-main-artifact-after-merge, main, feat/d273-actionable-uninstall-refusal]
     paths:
       - '.github/workflows/d224-evidence-digest.yml'
       - 'scripts/d224-main-evidence.mjs'

@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [main, feat/d102-macos-user-staging-preview, feat/d105-e1-staging-main-regression, fix/d108-macos-preview-quarantine-current-main, fix/d114-macos-euid-path-injection-guard]
+    branches: [main, feat/d102-macos-user-staging-preview, feat/d105-e1-staging-main-regression, fix/d108-macos-preview-quarantine-current-main, fix/d114-macos-euid-path-injection-guard, feat/d273-actionable-uninstall-refusal]
     paths:
       - 'scripts/suliko-macos-preview.sh'
       - 'scripts/suliko-setup.sh'
