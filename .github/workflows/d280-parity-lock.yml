@@ -37,9 +37,12 @@ jobs:
           const p=JSON.parse(fs.readFileSync('package.json'));
           assert.deepEqual(p.devDependencies,{'@playwright/test':'1.56.0','@types/node':'22.20.5',typescript:'5.9.3'});
           
+          p.devDependencies['@axe-core/playwright']='4.14.0';
           fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
           NODE
           node -e "const fs=require('fs'),c=require('crypto');if(c.createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')!=='ba9f6167444a667e21057926d6a41a8c2d04d9b400cc786e05c21ecabf33563e')throw Error('reviewed artifact digest mismatch')"
+          cp package-lock.json reviewed-base-lock.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --package-lock=true
           node --input-type=module - <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
@@ -48,15 +51,22 @@ jobs:
           assert.equal(lock.lockfileVersion,3);
           assert.deepEqual(lock.packages[''].devDependencies,p.devDependencies);
           const entries=Object.entries(lock.packages).filter(([k])=>k);
-          assert(entries.length>=5);
+          assert(entries.length>=9);
+          const base=JSON.parse(fs.readFileSync('reviewed-base-lock.json'));
+          for(const [k,v] of Object.entries(base.packages))if(k){
+            const n=lock.packages[k];
+            assert(n&&n.version===v.version&&n.integrity===v.integrity&&n.resolved===v.resolved,'reviewed dependency changed: '+k);
+          }
+          assert.equal(lock.packages['node_modules/@axe-core/playwright'].version,'4.14.0');
           for(const [,x] of entries) assert(/^sha512-[A-Za-z0-9+/]+=*$/.test(x.integrity)&&x.resolved.startsWith('https://registry.npmjs.org/'));
           console.log('D280_PARITY_LOCK_SHA256='+crypto.createHash('sha256').update(raw).digest('hex'));
           NODE
           npm ci --ignore-scripts --no-audit --no-fund
           node -e "if(require('@playwright/test/package.json').version!=='1.56.0')throw Error('Playwright pin mismatch')"
+          node -e "const fs=require('fs'),path=require('path');let d=path.dirname(require.resolve('@axe-core/playwright'));for(;;){const f=path.join(d,'package.json');if(fs.existsSync(f)){const p=JSON.parse(fs.readFileSync(f));if(p.name==='@axe-core/playwright'){if(p.version!=='4.14.0'||p.license!=='MPL-2.0')throw Error('Axe pin/license mismatch');break}}const next=path.dirname(d);if(next===d)throw Error('Axe package metadata missing');d=next}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: d280-parity-lock-candidate
+          name: d280-axe-lock-candidate
           path: |
             ${{ runner.temp }}/d280-parity/package.json
             ${{ runner.temp }}/d280-parity/package-lock.json
