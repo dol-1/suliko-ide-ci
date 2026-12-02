@@ -63,8 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           cd tests/parity
-          npm install --include=dev --no-audit --no-fund
-          npx playwright install chromium
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/playwright install chromium
           command -v xvfb-run
       - name: Disposable server with reviewed Suliko Hello fixture
         shell: bash

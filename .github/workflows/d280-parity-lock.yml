@@ -4,6 +4,8 @@ on:
     branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/d280-parity-lock.yml'
+      - 'tests/parity/package.json'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 concurrency:
@@ -27,17 +29,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/d280-parity"
-          cp tests/parity/package.json "$RUNNER_TEMP/d280-parity/"
+          cp tests/parity/package.json tests/parity/package-lock.json "$RUNNER_TEMP/d280-parity/"
           cd "$RUNNER_TEMP/d280-parity"
           node --input-type=module - <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
           const p=JSON.parse(fs.readFileSync('package.json'));
-          assert.deepEqual(p.devDependencies,{'@playwright/test':'^1.56.0','@types/node':'^22.20.5',typescript:'^5.9.3'});
-          for(const k of Object.keys(p.devDependencies)) p.devDependencies[k]=p.devDependencies[k].slice(1);
+          assert.deepEqual(p.devDependencies,{'@playwright/test':'1.56.0','@types/node':'22.20.5',typescript:'5.9.3'});
+          
           fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
           NODE
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --package-lock=true --save-exact
+          node -e "const fs=require('fs'),c=require('crypto');if(c.createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')!=='ba9f6167444a667e21057926d6a41a8c2d04d9b400cc786e05c21ecabf33563e')throw Error('reviewed artifact digest mismatch')"
           node --input-type=module - <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
