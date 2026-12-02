@@ -1,0 +1,48 @@
+name: D268 weekly read-only D229 workflow ledger (NO release)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 6 * * 1'
+  push:
+    branches: [feat/d268-workflow-ledger]
+    paths:
+      - '.github/workflows/d268-weekly-ledger.yml'
+      - 'scripts/d268-weekly-ledger.mjs'
+      - 'scripts/d268-d257-baseline.json'
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: d268-ledger-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ledger:
+    if: github.repository == 'dol-1/suliko-ide-ci' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/d268-workflow-ledger')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 02544da33f784cc73e4daba09170ece3d30f8cd8
+          path: historical
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Generate read-only ledger with historical parser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/d268-weekly-ledger.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: d268-weekly-ledger
+          path: ${{ runner.temp }}/d268-ledger/
+          if-no-files-found: error
+          retention-days: 90
