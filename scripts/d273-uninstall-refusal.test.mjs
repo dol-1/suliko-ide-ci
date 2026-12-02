@@ -52,7 +52,9 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  const r=spawnSync(cmd,args,{env:{...e,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roam},encoding:"utf8",timeout:60000,windowsHide:true});
  assert(!r.error&&r.signal===null&&typeof r.status==="number"&&r.status!==0);
  const output=r.stdout+"\n"+r.stderr;
- assert(output.includes("D273 uninstall refused:")&&output.includes("D273 დეინსტალაციაზე უარი:"),"fixed bilingual refusal missing");
+ const en=output.includes("D273 uninstall refused:"),ka=output.includes("D273 დეინსტალაციაზე უარი:");
+ console.log("D273_MESSAGE_DIAG "+scenario+" en="+en+" ka="+ka+" path-refusal="+output.includes("Refusing linked/non-directory Suliko installation path")+" d202-refusal="+output.includes("D202 refused changed uninstaller executable")+" marker-refusal="+output.includes("ownership marker")+" unsupported-path="+output.includes("NSIS target path has unsupported whitespace/quote"));
+ assert(en&&ka,"fixed bilingual refusal missing");
  assert.deepEqual(snapshot(home),before,"refusal changed files");
  console.log("D273_NATIVE_"+scenario.toUpperCase()+"_REFUSAL_NO_FILE_CHANGE=PASS");
 }

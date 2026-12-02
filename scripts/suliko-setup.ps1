@@ -94,8 +94,12 @@ function Assert-Hash([string]$Path) {
   Write-Output 'Official release SHA-256 verified'
 }
 function Write-D273Refusal {
-  [Console]::Error.WriteLine('D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.')
-  [Console]::Error.WriteLine('D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.')
+  # Encode the fixed bilingual text explicitly even when the host stderr codepage is not UTF-8.
+  $message = 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' + [Environment]::NewLine + 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' + [Environment]::NewLine
+  $bytes = [Text.Encoding]::UTF8.GetBytes($message)
+  $stderr = [Console]::OpenStandardError()
+  $stderr.Write($bytes, 0, $bytes.Length)
+  $stderr.Flush()
 }
 if ($Uninstall) {
   # D273 read-only native/cache preflight before D165 cleanup or NSIS execution.
