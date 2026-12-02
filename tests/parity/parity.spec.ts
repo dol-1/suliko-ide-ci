@@ -1,4 +1,4 @@
-// D256 full fan-in: exercise this unchanged strict QA journey with the shared ref policy.
+// D256 full fan-in: retain unchanged strict QA journeys alongside native cleanup and SDK gates.
 import { _electron, chromium, expect, test as base, type Page } from "@playwright/test";
 import { basename, join } from "node:path";
 import { chmod, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";

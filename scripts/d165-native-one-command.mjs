@@ -1,4 +1,4 @@
-// D256 full fan-in: verify native teardown and SHA-bound uninstall at the same source head.
+// D256 full fan-in: verify native teardown and SHA-bound uninstall with SDK evidence at the same head.
 // D165 genuine native public GitHub runner: ONE end-user setup entry,
 // installed GUI+published CLI same own BB data+candidate digest, real Hello GUI,
 // strict SEC02, loopback, protected prior BB user files, and owned uninstall.

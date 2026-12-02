@@ -5,7 +5,7 @@ name: D-252 own KA EN docs and UI canonical glossary lint
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
-    # D256 exact-head full fan-in: this workflow's own file remains a push path.
+    # D256 exact-head full fan-in includes native teardown and SDK evidence; this workflow retains its own push path.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'docs/terms/d252-ka-en-glossary.json'

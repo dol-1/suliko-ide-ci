@@ -29,7 +29,14 @@ let app="",bb="",official="",server=null,installed=false;
 function execute(executable,args,category,timeout=180000,cwd=workspace){
  const out=spawnSync(executable,args,{env,cwd,encoding:"utf8",timeout,
    windowsHide:true,maxBuffer:2_000_000,stdio:["ignore","pipe","pipe"]});
- if(out.error||out.status!==0)fail(category);
+ if(out.error||out.status!==0){
+  if(category==="owned-win-uninstall"){
+   const text=String(out.stdout||"")+"\n"+String(out.stderr||"");
+   const categories=[["owned-provision-cleanup",/D165 owned provision cleanup failed|D165_SAFE_PROVISION_CAUSE/],["uninstaller-sha-refused",/D202 refused changed uninstaller/],["nsis-exit-or-app-remains",/User-only NSIS uninstall did not finish cleanly/],["ownership-marker",/Invalid installed-app|Unrecognized ownership marker|Refusing invalid installed-app/],["locked-or-permission",/access.*denied|being used by another process|EPERM|EBUSY|EACCES/i]];
+   console.error("D159_SAFE_UNINSTALL_REASON="+(categories.find(([,p])=>p.test(text))?.[0]||"unclassified"));
+  }
+  fail(category);
+ }
  return out.stdout;
 }
 function npm(args,timeout=150000){
