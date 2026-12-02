@@ -10,10 +10,15 @@ assert(path.isAbsolute(e.RUNNER_TEMP)&&path.isAbsolute(e.GITHUB_WORKSPACE));
 const root=fs.mkdtempSync(path.join(e.RUNNER_TEMP,"d273-"));
 const put=(f,bytes)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,bytes,{flag:"wx"});};
 function snapshot(dir,base=dir){
- return fs.readdirSync(dir).sort().flatMap(n=>{
-  const f=path.join(dir,n),st=fs.lstatSync(f),rel=path.relative(base,f);
-  assert(!st.isSymbolicLink());
-  return st.isDirectory()?[[rel,"dir"],...snapshot(f,base)]:[[rel,crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")]];
+ return fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).flatMap(entry=>{
+  const f=path.join(dir,entry.name),rel=path.relative(base,f);
+  if(entry.isDirectory())return [[rel,"dir"],...snapshot(f,base)];
+  assert(entry.isFile(),"unexpected nonregular fixture entry");
+  const fd=fs.openSync(f,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+  try{
+   assert(fs.fstatSync(fd).isFile(),"unexpected nonregular open fixture");
+   return [[rel,crypto.createHash("sha256").update(fs.readFileSync(fd)).digest("hex")]];
+  }finally{fs.closeSync(fd);}
  });
 }
 for(const scenario of (win?["marker","payload","marker-directory"]:["marker","payload","native-marker","native-payload"])){
@@ -47,9 +52,15 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
    put(path.join(cache,".suliko-managed-"+asset+".sha256"),scenario==="marker"?"invalid marker":"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha);
   }
  }
+ // PowerShell 7 creates its own StartupProfileData-NonInteractive under
+ // USERPROFILE/AppData/Local even with -NoProfile. Keep that runtime-only
+ // profile outside the measured fixture; LOCALAPPDATA and APPDATA remain
+ // inside it, as do all Suliko, foreign BB and UserData sentinels.
+ const profile=win?path.join(root,"pwsh-profile-"+scenario):home;
+ if(win)fs.mkdirSync(profile);
  const before=snapshot(home);
  const cmd=win?"pwsh":"bash",args=win?["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"]:[path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.sh"),"--uninstall"];
- const r=spawnSync(cmd,args,{env:{...e,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roam},encoding:"utf8",timeout:60000,windowsHide:true});
+ const r=spawnSync(cmd,args,{env:{...e,HOME:home,USERPROFILE:profile,LOCALAPPDATA:local,APPDATA:roam},encoding:"utf8",timeout:60000,windowsHide:true});
  assert(!r.error&&r.signal===null&&typeof r.status==="number"&&r.status!==0);
  const output=r.stdout+"\n"+r.stderr;
  const en=output.includes("D273 uninstall refused:"),ka=output.includes("D273 დეინსტალაციაზე უარი:");
