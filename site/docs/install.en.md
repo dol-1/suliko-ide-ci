@@ -71,3 +71,7 @@ pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Uninstall
 ```
 
 The D218 regression compares these exact KA/EN commands with the immutable tag's own `scripts/d165-native-one-command.mjs` argv, then actually runs the tag's installer and safe uninstall on all three native runners; the result is NOT a published signed installer, access to Remote, or pilot invitation.
+
+## Uninstall: integrity refusal
+
+Known limitation: BB may update its packaged executable after installation. If ownership or integrity checks fail, Suliko refuses automatic uninstall. Keep the original marker, stop cleanup, back up UserData and consult support to verify which individual Suliko-owned files may be removed manually. Do not change the marker, force execution, remove foreign BB installations, or delete UserData. No automatic recovery is approved.

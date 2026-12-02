@@ -11,3 +11,5 @@ Canonical immutable tag: `suliko-hello/v0.1.0-rc.1` at `1c7470934ab694ce69ac92e7
 **Known limitations:** official Windows package **NotSigned** (digest is not publisher signature); BB CLI on Windows runs in **WSL2**, while desktop GUI is native; Remote remains a **mock**, not authenticated live service. This is **not a public beta** or permission to install on personal devices; no GitHub release object or user invitation.
 
 [ქართული](changelog.ka.md) · [Installation](install.en.md) · [RC1 notes](release.en.md)
+
+**Unreleased known limitation (D273):** Known limitation: BB may update its packaged executable after installation. If ownership or integrity checks fail, Suliko refuses automatic uninstall. Keep the original marker, stop cleanup, back up UserData and consult support to verify which individual Suliko-owned files may be removed manually. Do not change the marker, force execution, remove foreign BB installations, or delete UserData. No automatic recovery is approved.

@@ -11,3 +11,9 @@ English: tagged proprietary Suliko-owned plugin/config work includes Hello, SEC0
 ## After rc.1 — unreleased main only
 
 Later main-only source changes include D197 pinned dependency installation, D198 doctor, D203/D204 live GitHub Pages, D215 exact source-SHA-versus-artifact-SHA contract and marketplace SVG icon fix, D217 affected workflow inventory and D218 exact tagged source 3OS docs-as-test. The D202 Windows uninstaller hash protection is separately **draft / unmerged**; none of these proposals change that immutable rc.1 tag or replace its reviewed digest. See [D218 reviewed exact-source GH run 43879289994](https://github.com/dol-1/suliko-ide-ci/actions/runs/43879289994); D218 feature CI is not an actual user installation. No publicly downloadable release has been approved.
+
+## Unreleased D273 — known limitation / ცნობილი შეზღუდვა
+
+Known limitation: BB may update its packaged executable after installation. If ownership or integrity checks fail, Suliko refuses automatic uninstall. Keep the original marker, stop cleanup, back up UserData and consult support to verify which individual Suliko-owned files may be removed manually. Do not change the marker, force execution, remove foreign BB installations, or delete UserData. No automatic recovery is approved.
+
+ცნობილი შეზღუდვა: ინსტალაციის შემდეგ BB-მა შესაძლოა თავისი გამშვები ფაილი განაახლოს. მფლობელობის ან მთლიანობის შემოწმების ჩავარდნისას Suliko ავტომატურ დეინსტალაციაზე უარს ამბობს. შეინახეთ თავდაპირველი ჩანაწერი, შეწყვიტეთ გასუფთავება, შექმენით UserData-ს სარეზერვო ასლი და დახმარების გზით გადაამოწმეთ, რომელი კონკრეტული Suliko-ს კუთვნილი ფაილის წაშლა შეიძლება ხელით. არ შეცვალოთ ჩანაწერი, არ გაუშვათ იძულებით და არ წაშალოთ უცხო BB ან UserData. ავტომატური აღდგენა ჯერ დამტკიცებული არ არის.
