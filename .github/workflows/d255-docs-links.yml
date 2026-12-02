@@ -31,6 +31,14 @@ jobs:
         run: node --test scripts/d255-docs-links.test.mjs
       - name: Validate all own public KA EN docs local links without network
         run: node scripts/d255-docs-links.mjs --internal
+      - name: Retain own public static audit even when red
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: d255-static-link-audit
+          path: ${{ runner.temp }}/d255-link-audit.json
+          retention-days: 1
+          if-no-files-found: ignore
   weekly-external:
     if: github.repository == 'dol-1/suliko-ide-ci' && github.event_name == 'schedule'
     needs: local-links

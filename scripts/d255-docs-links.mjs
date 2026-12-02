@@ -2,6 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 const docsRoot='site/docs',allowedHosts=new Set(['github.com','gitlab.com','dol-1.github.io']);
+// Exact official references already present in both reviewed public trust pages.
+const reviewedApple=new Set(['https://support.apple.com/en-us/102445','https://developer.apple.com/developer-id/']);
+// Existing pilot link: static validation only; never schedule a request to a signup form.
+const staticPilot='https://github.com/dol-1/suliko-ide-ci/issues/new?template=pilot-signup.yml';
+const externalAllowed=u=>allowedHosts.has(u.hostname)||reviewedApple.has(u.origin+u.pathname);
 export const pages=[
  '','index.ka/','install.en/','install.ka/','troubleshooting.en/','troubleshooting.ka/',
  'pilot.en/','pilot.ka/','windows-trust.en/','windows-trust.ka/'
@@ -24,7 +29,8 @@ export function evaluateDocs(files){
    if(/^https:\/\//i.test(link)){
     try{
      const url=new URL(link);
-     if(!allowedHosts.has(url.hostname)||url.username||url.password||url.search||url.port||url.pathname.length>650)
+     if(url.href===staticPilot)continue;
+     if(!externalAllowed(url)||url.username||url.password||url.search||url.port||url.pathname.length>650)
        unreviewed.push(name+': unreviewed external URL');
      else external.add(url.origin+url.pathname);
     }catch{unreviewed.push(name+': malformed https link')}
@@ -45,7 +51,7 @@ export async function checkExternal(urls,{fetchImpl=fetch}={}){
  const results=[];
  for(const raw of urls){
   const u=new URL(raw);
-  if(u.protocol!=='https:'||!allowedHosts.has(u.hostname)||u.username||u.password||u.search||u.port)
+  if(u.protocol!=='https:'||!externalAllowed(u)||u.username||u.password||u.search||u.port||u.hash)
    throw Error('D255_EXTERNAL_NOT_ALLOWLISTED');
   let status=0;
   try {
