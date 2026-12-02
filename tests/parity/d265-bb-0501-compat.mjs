@@ -111,6 +111,24 @@ try{
  let rows=null;
  for(let i=0;i<60;i++){if(server.exitCode!==null)fail("server-exited");try{rows=plugins();if(Array.isArray(rows))break;}catch{}await wait(1000);}
  if(!Array.isArray(rows))fail("server-not-ready");
+ // Match D259's bounded read-only stability check before the one-time
+ // disable operations; do not retry mutations or accept a running forbidden plugin.
+ function stockTrace(list){
+  if(!Array.isArray(list))fail("plugin-list-shape");
+  return JSON.stringify([...FORBIDDEN_IDS].map(id=>{
+   const matches=list.filter(x=>x?.id===id);
+   if(matches.length>1)fail("duplicate-stock-plugin");
+   if(!matches.length)return [id,"absent"];
+   const x=matches[0],status=["disabled","running","needs-configuration","error"].includes(x.status)?x.status:"other";
+   return [id,x.enabled===true?"true":x.enabled===false?"false":"other",status];
+  }));
+ }
+ let stable=false,last=stockTrace(rows);
+ for(let i=0;i<21;i++){
+  await wait(1500);const observed=plugins(),next=stockTrace(observed);rows=observed;
+  if(next===last){stable=true;break;}last=next;
+ }
+ if(!stable)fail("stock-state-not-stable-before-provision");
  for(const id of FORBIDDEN_IDS){const matches=rows.filter(x=>x.id===id);if(matches.length>1)fail("duplicate-stock-plugin");
   if(matches.length===1&&(matches[0].enabled!==false||matches[0].status!=="disabled"))runBB(["plugin","disable",id]);}
  // Test the actual unchanged manifests. Engine rejection is a real incompatibility.
@@ -124,7 +142,16 @@ try{
   const rows=plugins(),mock=rows.filter(x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id));
   if(!inspectStrictNativePluginState(rows).safe||mock.length!==1||mock[0].enabled!==true)fail("strict-plugin-state");
  }
- let safe=false;for(let i=0;i<21;i++){try{strict();safe=true;break;}catch{}await wait(1500);}
+ let safe=false,consecutive=0;
+ for(let i=0;i<21;i++){
+  const observed=plugins();stockTrace(observed);
+  const hello=observed.filter(x=>["suliko-hello","bb-plugin-suliko-hello"].includes(x?.id));
+  const mock=observed.filter(x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id));
+  if(hello.length>1||mock.length>1)fail("duplicate-own-plugin");
+  if(inspectStrictNativePluginState(observed).safe&&mock.length===1&&mock[0].enabled===true){if(++consecutive>=2){safe=true;break;}}
+  else consecutive=0;
+  await wait(1500);
+ }
  if(!safe){
   const observed=plugins(),report=inspectStrictNativePluginState(observed),mock=observed.filter(x=>["suliko-remote-mock","bb-plugin-suliko-remote-mock"].includes(x?.id));
   // Only known plugin IDs and classifier-controlled categories; never log raw rows.
@@ -151,6 +178,20 @@ try{
  app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
  stage="native-gui-first-window";
  const page=await app.firstWindow();
+ // Pinned upstream plugin-frontend.ts:147-188,887-906 reports
+ // compatibility/load/registration failures. Capture only fixed categories
+ // for our two known IDs, never arbitrary console text or page errors.
+ const seenFrontend=new Set();
+ page.on("console",message=>{
+  if(!["warning","error"].includes(message.type()))return;
+  const text=message.text();
+  const id=/\[plugin:(?:bb-plugin-)?(suliko-hello|suliko-remote-mock)\]/.exec(text)?.[1];
+  if(!id)return;
+  const category=text.includes("incompatible major")?"sdk-major-incompatible":text.includes("frontend bundle failed to load")?"bundle-load-failed":text.includes("frontend registration failed")?"registration-failed":null;
+  if(category&&!seenFrontend.has(id+":"+category)){
+   seenFrontend.add(id+":"+category);console.log("D265_FRONTEND_DIAG "+id+" "+category);
+  }
+ });
  // BB 0.50.1 upstream a08e1165: onboarding-model.ts and OnboardingViews.tsx.
  // Setup steps nav contains a disabled "Projects" button until the agent step
  // advances. Complete the genuine no-credentials flow without toggling plugins,
