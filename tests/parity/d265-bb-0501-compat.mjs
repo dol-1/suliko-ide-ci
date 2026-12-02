@@ -177,21 +177,25 @@ try{
  stage="native-gui-launch";
  app=await _electron.launch({executablePath:official,args:[],env,timeout:60000});
  stage="native-gui-first-window";
- const page=await app.firstWindow();
  // Pinned upstream plugin-frontend.ts:147-188,887-906 reports
  // compatibility/load/registration failures. Capture only fixed categories
  // for our two known IDs, never arbitrary console text or page errors.
  const seenFrontend=new Set();
- page.on("console",message=>{
+ app.context().on("console",message=>{
   if(!["warning","error"].includes(message.type()))return;
   const text=message.text();
   const id=/\[plugin:(?:bb-plugin-)?(suliko-hello|suliko-remote-mock)\]/.exec(text)?.[1];
-  if(!id)return;
+  if(!id){
+   const globalCategory=text.startsWith("plugin runtime load failed:")?"runtime-load-failed":text.startsWith("plugin frontend boot failed:")?"boot-failed":text.startsWith("plugin frontend reconcile failed:")?"reconcile-failed":null;
+   if(globalCategory&&!seenFrontend.has(globalCategory)){seenFrontend.add(globalCategory);console.log("D265_FRONTEND_DIAG "+globalCategory);}
+   return;
+  }
   const category=text.includes("incompatible major")?"sdk-major-incompatible":text.includes("frontend bundle failed to load")?"bundle-load-failed":text.includes("frontend registration failed")?"registration-failed":null;
   if(category&&!seenFrontend.has(id+":"+category)){
    seenFrontend.add(id+":"+category);console.log("D265_FRONTEND_DIAG "+id+" "+category);
   }
  });
+ const page=await app.firstWindow();
  // BB 0.50.1 upstream a08e1165: onboarding-model.ts and OnboardingViews.tsx.
  // Setup steps nav contains a disabled "Projects" button until the agent step
  // advances. Complete the genuine no-credentials flow without toggling plugins,
@@ -227,6 +231,16 @@ try{
  stage="native-gui-synthetic-project-click";await target.click();
  stage="native-gui-synthetic-project-selected";
  await expect(page.getByRole("button",{name:"Project: d265-synthetic",exact:true})).toBeVisible({timeout:30000});
+ // Upstream plugin-frontend.ts:313-322 requires a running/needs-configuration/degraded
+ // plugin with a non-null app.bundle. CLI JSON may omit bundle details; classify
+ // absence separately from null, and never print raw plugin metadata or URLs.
+ for(const [name,ids] of [["hello",["suliko-hello","bb-plugin-suliko-hello"]],["mock",["suliko-remote-mock","bb-plugin-suliko-remote-mock"]]]){
+  const rows=plugins().filter(x=>ids.includes(x?.id)),row=rows.length===1?rows[0]:null;
+  const status=["running","needs-configuration","degraded","disabled","starting","error"].includes(row?.status)?row.status:"unknown";
+  const bundle=row?.app?.bundle,shape=bundle===null?"null":bundle&&typeof bundle==="object"?"object":"not-reported";
+  const compatible=bundle?.compatible===true?"true":bundle?.compatible===false?"false":"unknown";
+  console.log("D265_CANDIDATE_DIAG "+name+" count="+rows.length+" status="+status+" bundle="+shape+" compatible="+compatible);
+ }
  for(const [pattern,label] of [[/suliko hello/i,"Suliko Hello panel"],[/suliko remote/i,"Suliko Remote panel"]]){
   stage=label==="Suliko Hello panel"?"native-gui-hello-entry":"native-gui-mock-entry";
   // Upstream 0.50.1 navigation provider may place registered nav panels in
