@@ -8,18 +8,27 @@ const require=createRequire(import.meta.url);
 const axeBrowserPath=(()=>{try{return require.resolve("axe-core/axe.min.js");}catch{return require.resolve("axe-core");}})();
 import { basename, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, copyFileSync, chmodSync, lstatSync, readFileSync, constants } from "node:fs";
 const bin=process.env.BB_DESKTOP_BINARY, tmp=process.env.RUNNER_TEMP, data=process.env.BB_DATA_DIR;
 if(process.env.CI!=="true"||!bin||!tmp||data!==join(tmp,"d066-desktop-data")||
    !basename(bin).endsWith(".AppImage")||process.env.BB_TELEMETRY!=="false")
   throw Error("D066 refused non-disposable desktop fixture");
 const screenshots=join(tmp,"d088-desktop-own-panels");
 mkdirSync(screenshots,{recursive:true,mode:0o700});
+const source=resolve(bin),sourceStat=lstatSync(source);
+if(!sourceStat.isFile()||sourceStat.isSymbolicLink())throw Error("D249 invalid stock AppImage");
+const hash=p=>createHash("sha256").update(readFileSync(p)).digest("hex");
+const sourceDigest=hash(source);
 for(const [lang,helloLabel,remoteLabel] of [
   ["en","Suliko Hello panel","Suliko Remote panel"],
   ["ka-GE","სულიკო ჰელოს პანელი","სულიკო Remote პანელი"]
 ]){
-  const electron=await _electron.launch({executablePath:resolve(bin),args:[],env:{
+  // Each locale uses a fresh byte-identical disposable AppImage, never the shared source.
+  const launchDir=mkdtempSync(join(tmp,"d249-locale-"));
+  const executablePath=join(launchDir,basename(source));
+  copyFileSync(source,executablePath,constants.COPYFILE_EXCL);chmodSync(executablePath,0o700);
+  if(hash(executablePath)!==sourceDigest)throw Error("D249 AppImage digest drift");
+  const electron=await _electron.launch({executablePath,args:[],env:{
     ...process.env,BB_DATA_DIR:data,BB_SERVER_BIND_HOST:"127.0.0.1",
     BB_SERVER_PORT:"38888",BB_HOST_DAEMON_PORT:"38890",
     BB_DESKTOP_APP_URL:"http://127.0.0.1:38888",
