@@ -1,3 +1,4 @@
+// D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 // D159/D161: native Windows/macOS/Linux *public CI only* official installed GUI + real
 // published bb-app CLI in the SAME synthetic BB_DATA_DIR. Not user setup/release.
 import fs from "node:fs";

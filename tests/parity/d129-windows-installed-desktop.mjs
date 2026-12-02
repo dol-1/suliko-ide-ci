@@ -1,3 +1,4 @@
+// D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 // D129: real official signed-status NotSigned, SHA256-pinned user NSIS executable.
 // Only disposable public Windows-2022 CI; no local owners, real user data,
 // provider keys, network to Remote, terminal commands, or BB source changes.

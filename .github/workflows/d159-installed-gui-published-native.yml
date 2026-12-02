@@ -1,3 +1,4 @@
+# D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 name: D-159 native installed official GUI plus real published CLI same host (NO E1 release)
 on:
   push:
