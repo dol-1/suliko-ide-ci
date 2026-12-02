@@ -11,6 +11,8 @@ on:
     branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
+      - 'scripts/d246-stock-state-readiness.ps1'
+      - 'scripts/d246-stock-state-readiness.test.ps1'
       - '.github/workflows/e1-windows-one-command.yml'
       - 'tests/parity/d129-windows-installed-desktop.mjs'
       - 'scripts/suliko-setup.ps1'
@@ -74,6 +76,9 @@ jobs:
           $ErrorActionPreference='Stop'
           npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
           if ($LASTEXITCODE -ne 0) { throw 'D129 pinned Playwright test dependency missing' }
+      - name: D246 pure strict state negative fixtures
+        shell: pwsh
+        run: ./scripts/d246-stock-state-readiness.test.ps1
       - name: Official fixed-SHA NSIS per-user install + real installed own Hello panel and cleanup
         shell: pwsh
         run: |
@@ -131,6 +136,8 @@ jobs:
                 if ($null -ne $parsed.plugins) { $ready = $true; break }
               }
               if (-not $ready) { throw 'D126 stock CLI not ready' }
+              . ./scripts/d246-stock-state-readiness.ps1
+              Write-Host ('D246_PRE_DISABLE ' + (Get-D246PublicSnapshotTrace -Snapshot $parsed))
               foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
@@ -145,43 +152,14 @@ jobs:
               }
               & node $bbCli plugin install ./plugins/suliko-hello --yes *> $null
               if ($LASTEXITCODE -ne 0) { throw 'D126 own plugin install failed' }
-              # D157: disabled state must be observed from the *real* stock
-              # CLI. Bounded consistency retries tolerate asynchronous plugin
-              # persistence without accepting missing/unsafe status or skips.
-              $stateAccepted = $false
-              $lastSafeState = 'unavailable'
-              for ($stateAttempt=0; $stateAttempt -lt 10; $stateAttempt++) {
+              # D246 proven strict read-only convergence; no mutation retries.
+              . ./scripts/d246-stock-state-readiness.ps1
+              $readLiveState = {
                 $json = & node $bbCli plugin list --json 2>$null
-                if ($LASTEXITCODE -ne 0) { $lastSafeState = 'cli-unavailable'; Start-Sleep -Seconds 1; continue }
-                try { $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop }
-                catch { $lastSafeState = 'invalid-json'; Start-Sleep -Seconds 1; continue }
-                if ($null -eq $parsed.plugins) { $lastSafeState = 'no-plugins'; Start-Sleep -Seconds 1; continue }
-                $allDisabled = $true
-                foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
-                  $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
-                  if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
-                  if ($found.Count -eq 1 -and ($found[0].enabled -ne $false -or $found[0].status -cne 'disabled')) {
-                    $allDisabled = $false
-                    $safeEnabled = if ($found[0].enabled -eq $true) { 'true' } elseif ($found[0].enabled -eq $false) { 'false' } else { 'other' }
-                    $safeStatus = switch -CaseSensitive ([string]$found[0].status) {
-                      'disabled' { 'disabled' }
-                      'enabled' { 'enabled' }
-                      'installed' { 'installed' }
-                      default { 'other' }
-                    }
-                    $lastSafeState = "forbidden-$id-enabled-$safeEnabled-status-$safeStatus"
-                  }
-                }
-                $hello = @($parsed.plugins | Where-Object { $_.id -ceq 'suliko-hello' })
-                if ($hello.Count -gt 1) { throw 'D126 duplicate own Hello ID' }
-                if ($allDisabled -and $hello.Count -eq 1 -and $hello[0].enabled -eq $true) { $stateAccepted = $true; break }
-                if ($hello.Count -ne 1 -or $hello[0].enabled -ne $true) { $lastSafeState = 'hello-not-enabled' }
-                Start-Sleep -Seconds 1
+                if ($LASTEXITCODE -ne 0) { return $null }
+                try { return ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop } catch { return $null }
               }
-              if (-not $stateAccepted) {
-                Write-Output "D126_STRICT_SEC02_NOT_CONFIRMED category=$lastSafeState"
-                throw 'D126 unsafe stock plugin state'
-              }
+              $parsed = Wait-D246StockPluginState -Read $readLiveState -MaxAttempts 21 -DelayMilliseconds 1500
               $profile = Get-Content -LiteralPath 'config/hardened/.env.hardened'
               if ('BB_SERVER_BIND_HOST=127.0.0.1' -cnotin $profile -or 'BB_TELEMETRY=false' -cnotin $profile) { throw 'D126 SEC02 contract drift' }
               Write-Output 'D129_REAL_CLI_SEC02_HELLO_ENABLED=PASS; official UI check next'

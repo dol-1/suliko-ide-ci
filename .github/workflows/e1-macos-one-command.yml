@@ -1,11 +1,11 @@
 name: D-141 macOS one-command official signed DMG user-app Hello GUI + source CLI SEC02 (PARTIAL)
 concurrency:
-  group: e1-user-macos-${{ github.ref }}
+  group: e1-user-macos-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 on:
   workflow_call:
   push:
-    branches: [feat/d141-macos-one-command-user]
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/e1-macos-one-command.yml'
       - 'scripts/verify-hardened.sh'

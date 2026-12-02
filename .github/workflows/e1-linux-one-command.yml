@@ -1,11 +1,11 @@
 name: D-141 Linux one-command official AppImage installed Hello GUI + stock CLI SEC02 (PARTIAL)
 concurrency:
-  group: e1-user-linux-${{ github.ref }}
+  group: e1-user-linux-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 on:
   workflow_call:
   push:
-    branches: [feat/d141-linux-one-command-stage]
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/e1-linux-one-command.yml'
       - 'scripts/suliko-setup.sh'
