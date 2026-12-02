@@ -16,7 +16,7 @@ function snapshot(dir,base=dir){
   return st.isDirectory()?[[rel,"dir"],...snapshot(f,base)]:[[rel,crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")]];
  });
 }
-for(const scenario of ["marker","payload"]){
+for(const scenario of (win?["marker","payload","marker-directory"]:["marker","payload","native-marker","native-payload"])){
  const home=path.join(root,scenario),local=path.join(home,"Local"),roam=path.join(home,"Roaming");
  fs.mkdirSync(local,{recursive:true});fs.mkdirSync(roam);
  const sub=win?path.join(local,"SulikoIDE"):path.join(home,".local","share","suliko-ide");
@@ -27,13 +27,25 @@ for(const scenario of ["marker","payload"]){
   const target=path.join(sub,"InstalledBB"),asset="bb-0.49.0-x64.exe",sha="201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f";
   put(path.join(target,"bb.exe"),"synthetic not executable");
   put(path.join(target,"Uninstall bb.exe"),"synthetic not executable");
-  put(path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256"),scenario==="marker"?"invalid marker":"SULIKO-IDE-USER-NSIS-v2 "+asset+" "+sha+" uninstaller-sha256="+"0".repeat(64));
+  const marker=path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256");
+  if(scenario==="marker-directory")fs.mkdirSync(marker);else put(marker,scenario==="marker"?"invalid marker":"SULIKO-IDE-USER-NSIS-v2 "+asset+" "+sha+" uninstaller-sha256="+"0".repeat(64));
  }else{
   const asset=mac?"bb-0.49.0-arm64.dmg":"bb-0.49.0-x86_64.AppImage";
   const sha=mac?"5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17":"8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770";
-  const cache=path.join(home,".cache","suliko-ide");
-  put(path.join(cache,asset),"synthetic changed bytes");
-  put(path.join(cache,".suliko-managed-"+asset+".sha256"),scenario==="marker"?"invalid marker":"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha);
+  if(scenario.startsWith("native-")){
+   if(mac){
+    const app=path.join(home,"Applications","bb.app","Contents","MacOS","bb");
+    put(app,"synthetic unsigned payload");fs.chmodSync(app,0o700);
+    put(path.join(home,"Applications",".suliko-owned-bb-0.49.0-arm64.sha256"),scenario==="native-marker"?"invalid marker":"SULIKO-IDE-MAC-USER-APP-v1 "+asset+" "+sha);
+   }else{
+    put(path.join(sub,asset),"synthetic changed stage bytes");
+    put(path.join(sub,".suliko-owned-stage-"+asset+".sha256"),scenario==="native-marker"?"invalid marker":"SULIKO-IDE-STAGE-v1 "+asset+" "+sha);
+   }
+  }else{
+   const cache=path.join(home,".cache","suliko-ide");
+   put(path.join(cache,asset),"synthetic changed bytes");
+   put(path.join(cache,".suliko-managed-"+asset+".sha256"),scenario==="marker"?"invalid marker":"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha);
+  }
  }
  const before=snapshot(home);
  const cmd=win?"pwsh":"bash",args=win?["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"]:[path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.sh"),"--uninstall"];

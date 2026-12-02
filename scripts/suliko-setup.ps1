@@ -102,7 +102,7 @@ if ($Uninstall) {
   try {
     Assert-ManagedInstallPath
     Assert-ManagedCachePath
-    if (Test-Path -LiteralPath $installedMarker -PathType Leaf) {
+    if ($null -ne (Get-Item -LiteralPath $installedMarker -Force -ErrorAction SilentlyContinue)) {
       $ownerUninstallerHash = Assert-OwnInstalledMarker
       $uninstaller = Join-Path $installTarget 'Uninstall bb.exe'
       $installedExe = Join-Path $installTarget 'bb.exe'
@@ -133,7 +133,7 @@ if ($Uninstall) {
   }
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
-  if (Test-Path -LiteralPath $installedMarker -PathType Leaf) {
+  if ($null -ne (Get-Item -LiteralPath $installedMarker -Force -ErrorAction SilentlyContinue)) {
     $ownerUninstallerHash = Assert-OwnInstalledMarker
     $uninstaller = Join-Path $installTarget 'Uninstall bb.exe'
     $installedExe = Join-Path $installTarget 'bb.exe'
