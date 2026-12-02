@@ -1,0 +1,38 @@
+name: D270 actual mounted Remote MOCK polling-backoff (NO Remote)
+on:
+  push:
+    branches: [test/d270-polling-backoff]
+    paths:
+      - '.github/workflows/d270-polling-backoff.yml'
+      - 'plugins/suliko-remote-panel/d270-polling-backoff.test.tsx'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d270-polling-backoff-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mock:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Frozen own mock tests (no network or token from panel)
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          cd plugins/suliko-remote-panel
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run typecheck
+          pnpm exec vitest run --config vitest.config.ts d270-polling-backoff.test.tsx
