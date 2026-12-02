@@ -1,3 +1,4 @@
+import {verifyInstalledRemoteMockStates} from './d270-installed-remote-states.mjs';
 import {openOwnPanelByKeyboard,verifyOwnPanelKeyboard} from './d249-keyboard-own-panels.mjs';
 // E9 packaged Desktop isolated Linux smoke. No Remote service, user data, tokens or approvals.
 import { _electron, expect } from "@playwright/test";
@@ -56,6 +57,7 @@ for(const [lang,helloLabel,remoteLabel] of [
       await expect(panel).toHaveAttribute("aria-label",label,{timeout:15000});
       await verifyOwnPanelKeyboard(page,panel,{kind:id});
       if(id==="remote"){
+        await verifyInstalledRemoteMockStates(panel,lang);
         const link=panel.getByRole("link",{name:/approval|თანხმობის/i}).first();
         await link.waitFor({state:"visible",timeout:12000});
         if(!/^https:\/\/remote\.example\.invalid\/approvals\/[a-zA-Z0-9_-]+$/.test(await link.getAttribute("href")??""))

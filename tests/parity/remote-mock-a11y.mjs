@@ -1,3 +1,4 @@
+import {verifyInstalledRemoteMockStates} from './d270-installed-remote-states.mjs';
 import {openOwnPanelByKeyboard,verifyOwnPanelKeyboard} from './d249-keyboard-own-panels.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -40,6 +41,7 @@ try {
       const actual=await panel.getAttribute("aria-label");
       if(actual!==panelLabel)throw Error("Wrong Remote MOCK panel locale label: "+lang);
       await verifyOwnPanelKeyboard(page,panel,{kind:'remote'});
+      await verifyInstalledRemoteMockStates(panel,lang);
       const link=panel.getByRole("link",{name:/approval|თანხმობის/i}).first();
       await link.waitFor({state:"visible",timeout:10000});
       const href=await link.getAttribute("href");
