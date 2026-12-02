@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { spawn,spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
+import { createServer } from "node:net";
 import { _electron, expect } from "@playwright/test";
 import { FORBIDDEN_IDS, inspectStrictNativePluginState } from "../../scripts/d163-strict-native-plugin-state.mjs";
 import { verifyNativeLoopback } from "../../scripts/d164-native-listener-guard.mjs";
@@ -24,7 +25,14 @@ const fail=cat=>{throw Object.assign(new Error("D259"),{category:cat})};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function call(exe,args,env=baseEnv,cwd=root,timeout=120000){
  const r=spawnSync(exe,args,{env,cwd,timeout,encoding:"utf8",stdio:["ignore","pipe","pipe"],maxBuffer:2_000_000});
- if(r.error||r.status!==0)fail("command-failed");
+ if(r.error||r.status!==0){
+  if(args.includes("-Uninstall")){
+   const raw=String(r.stdout||"")+"\n"+String(r.stderr||"");
+   const categories=[["owned-provision-cleanup",/D165 owned provision cleanup failed|D165_SAFE_PROVISION_CAUSE/],["uninstaller-sha-refused",/D202 refused changed uninstaller/],["nsis-exit-or-app-remains",/User-only NSIS uninstall did not finish cleanly/],["ownership-marker",/Invalid installed-app|Unrecognized ownership marker|Refusing invalid installed-app/],["locked-or-permission",/access.*denied|being used by another process|EPERM|EBUSY|EACCES/i]];
+   console.error("D259_SAFE_UNINSTALL_REASON="+(categories.find(([,p])=>p.test(raw))?.[0]||"unclassified"));
+  }
+  fail("command-failed");
+ }
  return r.stdout;
 }
 const lock=path.join(workspace,"scripts/d197-bb-cli-lock");
@@ -94,7 +102,7 @@ try{
    BB_DESKTOP_APP_URL:"http://127.0.0.1:"+port,BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1"};
   const runBB=args=>call(process.execPath,[bb,...args],env,root,90000);
   const getPlugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
-  let server=null,app=null;
+  let server=null,app=null,proxy=null;
   try{
    server=spawn(process.execPath,[serverBin,"start","--data-dir",data,"--server-bind-host","127.0.0.1",
     "--server-port",String(port),"--host-daemon-port",String(daemonPort),"--no-in-app-updates"],{env,cwd:root,stdio:"ignore"});
@@ -154,7 +162,14 @@ try{
    const desktopProfile=path.join(data,"electron-profile");
    if(win)fs.mkdirSync(desktopProfile,{mode:0o700});
    const desktopEnv=win?{...env,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roaming}:env;
-   const desktopArgs=win?["--user-data-dir="+desktopProfile]:[];
+   // Same CI-only non-forwarding loopback proxy as D165; both conditions use it.
+   // It isolates updater traffic, never modifies the installed ownership marker.
+   let desktopArgs=[];
+   if(win){
+    proxy=createServer(socket=>socket.destroy());
+    await new Promise((ok,no)=>{proxy.once("error",no);proxy.listen(0,"127.0.0.1",ok);});
+    desktopArgs=["--user-data-dir="+desktopProfile,"--proxy-server=http://127.0.0.1:"+proxy.address().port];
+   }
    const start=performance.now();
    app=await _electron.launch({executablePath:executable,args:desktopArgs,env:desktopEnv,timeout:60000});
    const page=await app.firstWindow();
@@ -177,7 +192,9 @@ try{
    samples[condition].push({startup_seconds:seconds,rss_mib:rss});
    console.log("D259_SAMPLE_COMPLETE "+condition+" "+(i+1));
   }finally{
-   if(app)await app.close();
+   try{if(app)await app.close();}finally{
+    if(proxy?.listening)await new Promise((ok,no)=>proxy.close(err=>err?no(err):ok()));
+   }
    if(server){
      const alive=()=>server.exitCode===null&&server.signalCode===null;
      if(alive()){
