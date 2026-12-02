@@ -1,0 +1,288 @@
+{
+  "source_run": 46306529274,
+  "source_sha": "02544da33f784cc73e4daba09170ece3d30f8cd8",
+  "cutoff": "2026-11-22",
+  "snapshot_end": "2026-11-29T20:27:32Z",
+  "rows": [
+    {
+      "file": "d058-linux-stage.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d058-portable-stage.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d058-preflight.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d059-doctor.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d059-live-ci.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d060-loopback-mock.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d062-docs.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d063-dependabot-lint.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d063-gitleaks.yml",
+      "recent_runs": 15
+    },
+    {
+      "file": "d063-osv.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d063-policy-lint.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d063-scorecard.yml",
+      "recent_runs": 3
+    },
+    {
+      "file": "d063-semgrep.yml",
+      "recent_runs": 4
+    },
+    {
+      "file": "d064-compat-watch.yml",
+      "recent_runs": 8
+    },
+    {
+      "file": "d064-sdk-matrix.yml",
+      "recent_runs": 8
+    },
+    {
+      "file": "d065-attested-preview.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d065-bundle-preflight.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d065-dual-clean-repro.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d065-preview.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d065-syft-spdx.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d066-desktop-panels-axe.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d066-hello-web-axe.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d066-remote-mock-web-axe.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d066-soak.yml",
+      "recent_runs": 2
+    },
+    {
+      "file": "d066-web-visual.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d067-pilot-metrics.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d081-ports.yml",
+      "recent_runs": 3
+    },
+    {
+      "file": "d083-policy-check.yml",
+      "recent_runs": 3
+    },
+    {
+      "file": "d084-e1-portable-stage.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d085-release-dry-run.yml",
+      "recent_runs": 2
+    },
+    {
+      "file": "d088-remote-state-matrix.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d091-linux-installed-profile-hello.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d091-macos-installed-profile-hello.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d099-linux-staging-preview.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d102-macos-staging-preview.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d128-e3-same-run-mock.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d129-windows-installed-desktop-hello.yml",
+      "recent_runs": 2
+    },
+    {
+      "file": "d152-workflow-expression-guard.yml",
+      "recent_runs": 3
+    },
+    {
+      "file": "d157-e1-same-run-gate.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d158-codeql-own-source.yml",
+      "recent_runs": 3
+    },
+    {
+      "file": "d159-installed-gui-published-native.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d161-linux-installed-gui-published.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d162-native-3os-same-run.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d165-e1-one-command-3os.yml",
+      "recent_runs": 2
+    },
+    {
+      "file": "d166-rc-candidate.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d169-fastcheck-property.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d173-sdk-0144.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d181-owner-pack-lint.yml",
+      "recent_runs": 1
+    },
+    {
+      "file": "d190-docs-as-test-3os.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d196-pilot-replies.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d202-windows-uninstaller-hash.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d205-tag-d166-dispatch.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d217-affected-workflows.yml",
+      "recent_runs": 15
+    },
+    {
+      "file": "d218-tag-install-3os.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d219-share-link-readiness.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d221-node24-pin.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "d224-evidence-digest.yml",
+      "recent_runs": 8
+    },
+    {
+      "file": "e1-npm-native-2os.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "e1-npm-native-sec02-2os.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "e1-setup-3os.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "ops01-restore.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "pilot-signup-lint.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "qa01-parity-run.yml",
+      "recent_runs": 9
+    },
+    {
+      "file": "qa01.yml",
+      "recent_runs": 2
+    },
+    {
+      "file": "sec02.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "sec03-ipc-run.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "spike01-build.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "spike02-packaged.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "spike04-marketplace-rc.yml",
+      "recent_runs": 0
+    },
+    {
+      "file": "spike04.yml",
+      "recent_runs": 0
+    }
+  ]
+}
