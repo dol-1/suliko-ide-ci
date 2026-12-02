@@ -14,7 +14,7 @@ permissions:
   contents: read
 concurrency:
   group: d268-ledger-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   ledger:
     if: github.repository == 'dol-1/suliko-ide-ci' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/d268-weekly-ledger-stacked')
