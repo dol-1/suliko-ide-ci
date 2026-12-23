@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d228-pinned-upstream-matrix-categories, feat/d064-real-sdk-matrix, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d228-pinned-upstream-matrix-categories, feat/d064-real-sdk-matrix, main]
     paths:
       - .github/workflows/d064-sdk-matrix.yml
       - scripts/d228-sdk-matrix-result.mjs
