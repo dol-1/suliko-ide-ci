@@ -96,12 +96,12 @@ jobs:
           $target = Join-Path $sulikoRoot 'InstalledBB'
           $script:foreign = $null
           $rows = [Collections.Generic.List[object]]::new()
-          function Clean([string]$s) {
+          function Hide-Profile([string]$s) {
             if ([string]::IsNullOrEmpty($s)) { return 'none' }
             return ($s -replace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%')
           }
           function Add-Row([string]$step, [string]$fact, [string]$value) {
-            $rows.Add([pscustomobject]@{ Step = $step; Fact = $fact; Value = (Clean $value) })
+            $rows.Add([pscustomobject]@{ Step = $step; Fact = $fact; Value = (Hide-Profile $value) })
           }
           function Get-Digest([string]$dir) {
             if ([string]::IsNullOrEmpty($dir) -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return 'ABSENT' }
@@ -242,10 +242,10 @@ jobs:
               Start-Sleep -Seconds 5
               $post = @($roots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force -ErrorAction SilentlyContinue } | ForEach-Object FullName)
               $created = @($post | Where-Object { $pre -notcontains $_ })
-              Add-Row '0-user-install' 'new top-level folders after install+launch' (($created | ForEach-Object { Clean $_ }) -join ', ')
+              Add-Row '0-user-install' 'new top-level folders after install+launch' (($created | ForEach-Object { Hide-Profile $_ }) -join ', ')
               $candidates = @((Join-Path $env:APPDATA 'bb'), (Join-Path $env:USERPROFILE '.bb')) + @($created | Where-Object { (Split-Path $_ -Leaf) -match '(^|[^a-z])bb([^a-z]|$)' })
               foreach ($dir in ($candidates | Sort-Object -Unique)) {
-                $label = (Clean $dir)
+                $label = (Hide-Profile $dir)
                 Add-Row '0-user-install' "data folder existed before sentinel: $label" ([string](Test-Path -LiteralPath $dir))
                 Add-Sentinel "data $label" $dir
                 $dataDirs[$label] = $dir
