@@ -1,4 +1,4 @@
-# Suliko E1: official Windows x64 BB 0.49.0 verified preflight + explicit user-only experimental install.
+﻿# Suliko E1: official Windows x64 BB 0.49.0 verified preflight + explicit user-only experimental install.
 # No service elevation, no BYO provider keys, no production claim; full E1/RC remains unapproved.
 [CmdletBinding()]
 param(
@@ -12,6 +12,10 @@ param(
   [string]$CandidateFile,
   [string]$VerifyFile
 )
+# Windows PowerShell 5.1 reads this file only because of its UTF-8 BOM; keep the BOM.
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'Suliko setup needs PowerShell 7 (pwsh). Nothing was changed. / Suliko-ს დაყენების სკრიპტს სჭირდება PowerShell 7 (pwsh). არაფერი შეცვლილა.'
+}
 $ErrorActionPreference = 'Stop'
 if ($Help) {
   if ($DryRun -or $DownloadVerified -or $Install -or $Uninstall -or $AllowUnsignedVerified -or
@@ -94,17 +98,18 @@ function Write-D273Incomplete {
   $setup = @('the Suliko plugin setup (UserSetup)', 'Suliko-ს პლაგინების საქაღალდე (UserSetup)')
   $partly = @(', possibly only in part', ', შესაძლოა მხოლოდ ნაწილობრივ')
   if ($setupPresent -and -not $setupLeft) { $removed += ,$setup }
-  elseif ($setupStarted -and -not (Test-OwnSetup)) { $removed += ,@(($setup[0] + $partly[0]), ($setup[1] + $partly[1])) }
+  elseif ($setupStarted) { $removed += ,@(($setup[0] + $partly[0]), ($setup[1] + $partly[1])) }
   elseif ($setupLeft) { $kept += ,$setup }
   $app = @('the BB app (InstalledBB)', 'BB აპი (InstalledBB)')
   # $process exists only after BB's uninstaller was started.
-  if ($null -ne $process -and $appGone) { $removed += ,$app }
+  if ($null -ne $process -and -not (Test-Path -LiteralPath $installTarget)) { $removed += ,$app }
+  elseif ($null -ne $process -and $appGone) { $removed += ,@(($app[0] + $partly[0]), ($app[1] + $partly[1])) }
   elseif ($null -ne $process) { $kept += ,@(($app[0] + $partly[0]), ($app[1] + $partly[1])) }
   elseif (-not $appGone) { $kept += ,$app }
   $installer = @('the downloaded BB installer', 'BB-ის ჩამოტვირთული ინსტალერი')
   if ($null -ne (Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue)) { $kept += ,$installer }
   elseif ($installerPresent) { $removed += ,$installer }
-  $kept += ,@('BB user data (UserData) and any foreign BB', 'BB-ის მონაცემები (UserData) და უცხო BB')
+  $kept += ,@('BB user data (UserData)', 'BB-ის მონაცემები (UserData)')
   if ($removed.Count -eq 0) {
     if ($null -eq $process) { Write-D273Refusal; return }
     $removed += ,@('nothing that could be confirmed', 'დადასტურებულად არაფერი')
@@ -211,6 +216,7 @@ if ($Uninstall) {
     $deleting = $true; $setupStarted = $true
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --uninstall
     if ($LASTEXITCODE -ne 0) { throw 'D165 owned provision cleanup failed' }
+    $setupStarted = $false
   }
   $deleting = $true
   Assert-ManagedInstallPath

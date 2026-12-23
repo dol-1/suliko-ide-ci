@@ -181,7 +181,7 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
  {
   // The app is gone but its marker remains: a rerun would be refused, so do not advise one.
   const h=make("app-gone-but-failed"),r=incomplete("app-gone-but-failed",h,"app-gone-but-failed",
-   ["Already removed: the Suliko plugin setup (UserSetup); the BB app (InstalledBB). Preserved: BB user data (UserData) and any foreign BB.","A new run would be refused"],["ხელახალ გაშვებაზე უარს მიიღებთ"]);
+   ["Already removed: the Suliko plugin setup (UserSetup); the BB app (InstalledBB), possibly only in part. Preserved: BB user data (UserData).","A new run would be refused"],["ხელახალ გაშვებაზე უარს მიიღებთ"]);
   assert(!r.output.includes(rerun));
  }
  {
@@ -191,6 +191,33 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   assert(!r.output.includes(rerun)&&fs.existsSync(path.join(h.target,"bb.exe")));
   fs.renameSync(h.setup,path.join(h.home,"foreign-bb","trashed"));
   removed("setup-half-trashed",h);
+ }
+ {
+  // H-01: only a part of cli is gone, as when BB still holds a file open. The folder
+  // still passes the ownership check, but it must not be called untouched.
+  fs.appendFileSync(hook,`if(mode==="setup-part"&&process.argv.includes("--uninstall")){
+ fs.rmSync(path.join(process.env.LOCALAPPDATA,"SulikoIDE","UserSetup","cli","node_modules","owned.txt"));
+ process.exit(1);
+}
+`);
+  const h=make("setup-part");
+  incomplete("setup-part",h,"setup-part",["Already removed: the Suliko plugin setup (UserSetup), possibly only in part. Preserved: the BB app (InstalledBB); BB user data (UserData).",rerun],["უკვე წაშლილია: Suliko-ს პლაგინების საქაღალდე (UserSetup), შესაძლოა მხოლოდ ნაწილობრივ."]);
+  assert(fs.existsSync(path.join(h.setup,".suliko-owned-v1"))&&fs.existsSync(path.join(h.target,"bb.exe")));
+  removed("setup-part-rerun",h);
+  // An unmarked setup folder is not Suliko's: preserved whole, never "partly removed".
+  const u=make("setup-unmarked");fs.unlinkSync(path.join(u.setup,".suliko-owned-v1"));
+  incomplete("setup-unmarked",u,"app-fails",["Already removed: nothing that could be confirmed. Preserved: the Suliko plugin setup (UserSetup); the BB app (InstalledBB), possibly only in part"],[]);
+ }
+ {
+  // H-04: Windows PowerShell 5.1 needs the BOM to read the Georgian text at all. It
+  // must stop with the version message, not with parse errors.
+  const setup=path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),h=make("powershell-5"),before=snapshot(h.home);
+  assert.equal(fs.readFileSync(setup).subarray(0,3).toString("hex"),"efbbbf","suliko-setup.ps1: UTF-8 BOM missing");
+  const r=spawnSync("powershell",["-NoProfile","-NonInteractive","-File",setup,"-Uninstall"],{env:{...e,USERPROFILE:h.profile,LOCALAPPDATA:h.local},encoding:"utf8",timeout:120000,windowsHide:true});
+  const flat=(r.stdout+r.stderr).replace(/\x1b\[[0-9;]*m|[\s|]/g,"");
+  assert(!r.error&&r.status!==0&&flat.includes("SulikosetupneedsPowerShell7")&&!flat.includes("ParserError"),"Windows PowerShell 5.1: clear version message missing: "+(r.error??r.stdout+r.stderr));
+  assert.deepEqual(snapshot(h.home),before,"Windows PowerShell 5.1: files changed");
+  console.log("D273_WIN_POWERSHELL_5_CLEAR_STOP=PASS");
  }
 }
 // D292 macOS removal rule. Each case has a valid Suliko marker, an owned plugin
