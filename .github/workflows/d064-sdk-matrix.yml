@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d228-pinned-upstream-matrix-categories, feat/d064-real-sdk-matrix, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d228-pinned-upstream-matrix-categories, feat/d064-real-sdk-matrix, main]
     paths:
       - .github/workflows/d064-sdk-matrix.yml
       - scripts/d228-sdk-matrix-result.mjs
@@ -76,7 +77,18 @@ jobs:
             # Build and pack the SDK from its *actual checked SHA* in an isolated clone.
             git clone --depth 1 --filter=blob:none --branch main https://github.com/get-bb/bb.git "$RUNNER_TEMP/d064/upstream"
             test "$(git -C "$RUNNER_TEMP/d064/upstream" rev-parse HEAD)" = "$UPSTREAM_MAIN_SHA" || { echo 'Upstream main advanced mid-run; fail closed' >&2; exit 1; }
-            ( cd "$RUNNER_TEMP/d064/upstream"
+            # Corepack on Node 22.19.0 cannot start upstream's pnpm (12.x ships no bin/pnpm.cjs).
+            # Install the exact version upstream declares into a throwaway prefix, used only below.
+            UPSTREAM_PM="$(node -p 'String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).packageManager)' "$RUNNER_TEMP/d064/upstream/package.json")"
+            [[ "$UPSTREAM_PM" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Upstream packageManager missing or not exact pnpm@X.Y.Z; fail closed' >&2; exit 1; }
+            npm install --prefix "$RUNNER_TEMP/d064/upstream-pnpm" --ignore-scripts --no-audit --no-fund "$UPSTREAM_PM"
+            # pnpm 12 without its install script leaves a shebang-less placeholder that turbo cannot
+            # spawn, so prefer the native binary from the platform package. Older pnpm uses .bin.
+            UPSTREAM_PM_BIN="$RUNNER_TEMP/d064/upstream-pnpm/node_modules/@pnpm/exe.linux-x64"
+            test -x "$UPSTREAM_PM_BIN/pnpm" || UPSTREAM_PM_BIN="$RUNNER_TEMP/d064/upstream-pnpm/node_modules/.bin"
+            ( export PATH="$UPSTREAM_PM_BIN:$PATH"
+              cd "$RUNNER_TEMP/d064/upstream"
+              test "$(pnpm --version)" = "${UPSTREAM_PM#pnpm@}" || { echo 'Upstream pnpm version mismatch; fail closed' >&2; exit 1; }
               pnpm install --frozen-lockfile
               pnpm exec turbo run build --filter='@get-bb/plugin-sdk...'
               cd packages/plugin-sdk
