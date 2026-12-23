@@ -131,7 +131,7 @@ function launcherText(){
 function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
 if(args.mode==="dry-run"){
  console.log("D165_PREVIEW_ONLY exact reviewed candidate source + one-entry published CLI setup requires --plugin-sha and --candidate-file; no writes.");
-}else if(args.mode==="uninstall"){
+}else if(args.mode==="uninstall"||args.mode==="check-uninstall"){
  checkParents();
  if(!fs.existsSync(root)){console.log("D165_NO_MANAGED_PROVISION_TO_REMOVE; BB user data untouched.");}
  else{
@@ -147,12 +147,15 @@ if(args.mode==="dry-run"){
    for(const f of [prefix,candidateRoot]){
     if(!isManaged(f))fail("foreign-subtree-preserved");
    }
-   // Nothing under UserData is deleted; this is deliberately user-owned.
-   for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true});
-   fs.unlinkSync(launch);
-   fs.unlinkSync(marker);
-   fs.rmdirSync(root);
-   console.log("D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED; USER_BB_DATA_PRESERVED");
+   if(args.mode==="check-uninstall")console.log("D292_OWNED_PROVISION_REMOVABLE; nothing deleted.");
+   else{
+    // Nothing under UserData is deleted; this is deliberately user-owned.
+    for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true});
+    fs.unlinkSync(launch);
+    fs.unlinkSync(marker);
+    fs.rmdirSync(root);
+    console.log("D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED; USER_BB_DATA_PRESERVED");
+   }
   }
  }
 }else{

@@ -8,6 +8,8 @@ on:
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
       - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d165-setup-args.mjs'
   workflow_dispatch:
 permissions: read-all
 concurrency:
@@ -35,7 +37,7 @@ jobs:
   macos-official-identity:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       BB_TELEMETRY: 'false'
       BB_SERVER_BIND_HOST: '127.0.0.1'
@@ -91,3 +93,13 @@ jobs:
           }
           observe ISOLATED 38930 --proxy-server=http://127.0.0.1:9
           observe REACHABLE 38940
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Genuine official app is removed; re-signed or tampered copies are refused
+        if: ${{ !cancelled() }}
+        env:
+          D292_OFFICIAL: '1'
+        run: node scripts/d273-uninstall-refusal.test.mjs

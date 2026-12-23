@@ -140,24 +140,110 @@ mac_install_user() {
 d273_refusal() {
   printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' >&2
 }
-mac_uninstall_user() {
-  local check_only="${1:-}"
-  mac_user_root_check || return
-  local app="$mac_app" owner="$mac_owner"
-  if [[ -e "$owner" || -L "$owner" ]]; then
-    [[ -f "$owner" && ! -L "$owner" && "$(cat "$owner")" = "$mac_record" ]] ||
+# D292 macOS removal rule: exact Suliko marker + pinned Developer ID Team +
+# pinned bundle identifier + valid signature. A complete self-update by the same
+# publisher satisfies it; ad-hoc, unsigned and foreign-signed bundles never do.
+# Bundle identifier: appId in upstream electron-builder config at the pinned tag.
+# Team ID: must be read from the SHA-pinned official app's own signature (D273
+# workflow, job macos-official-identity). Until then it stays EMPTY and every
+# tracked macOS app removal is refused with nothing deleted.
+mac_team_id=''
+mac_requirement="identifier \"dev.bb.desktop\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$mac_team_id\""
+mac_app_shape_ok() {
+  [[ -d "$1" && ! -L "$1" && -x "$1/Contents/MacOS/bb" && ! -L "$1/Contents/MacOS/bb" ]] ||
+    { printf '%s\n' 'Refusing modified/nonregular owned app path' >&2; return 1; }
+}
+mac_app_identity_ok() {
+  [[ "$mac_team_id" =~ ^[A-Z0-9]{10}$ ]] ||
+    { printf '%s\n' 'Refusing to remove app bundle: the BB publisher Team ID is not pinned in this build' >&2; return 1; }
+  codesign --verify --deep --strict -R "=$mac_requirement" "$1" >/dev/null 2>&1 ||
+    { printf '%s\n' 'Refusing to remove app bundle: signature is invalid or is not the pinned BB publisher and bundle identifier' >&2; return 1; }
+}
+mac_tracked=0
+mac_owner_check() {
+  mac_user_root_check || return 1
+  mac_tracked=0
+  if [[ -e "$mac_owner" || -L "$mac_owner" ]]; then
+    [[ -f "$mac_owner" && ! -L "$mac_owner" && "$(cat "$mac_owner")" = "$mac_record" ]] ||
       { printf '%s\n' 'Refusing unexpected macOS app ownership marker' >&2; return 1; }
-    [[ -d "$app" && ! -L "$app" && -x "$app/Contents/MacOS/bb" && ! -L "$app/Contents/MacOS/bb" ]] ||
-      { printf '%s\n' 'Refusing modified/nonregular owned app path' >&2; return 1; }
-    codesign --verify --deep --strict "$app" >/dev/null 2>&1 ||
-      { printf '%s\n' 'Refusing to remove tampered signed app bundle' >&2; return 1; }
-    if [[ "$check_only" != "--check-only" ]]; then
-      rm -rf -- "$app"
-      rm -f -- "$owner"
-    fi
-  elif [[ -e "$app" || -L "$app" ]]; then
+    mac_app_shape_ok "$mac_app" || return 1
+    mac_tracked=1
+  fi
+}
+mac_uninstall_check() {
+  mac_owner_check || return 1
+  if [[ "$mac_tracked" = 1 ]]; then
+    mac_app_identity_ok "$mac_app" || return 1
+  elif [[ -e "$mac_app" || -L "$mac_app" ]]; then
     printf '%s\n' 'Untracked macOS app preserved; never adopt a foreign installation.'
   fi
+}
+mac_aside=""
+mac_deleting=0
+# Put a claimed but undeleted app back. Never overwrites whatever appeared meanwhile.
+mac_restore_aside() {
+  [[ -n "$mac_aside" && "$mac_deleting" = 0 ]] || return 0
+  if [[ -e "$mac_aside/bb.app" || -L "$mac_aside/bb.app" ]]; then
+    if [[ -e "$mac_app" || -L "$mac_app" ]] || ! mv -- "$mac_aside/bb.app" "$mac_app"; then
+      printf 'App could not be moved back; it is kept, not deleted, at: %s\nაპი უკან ვერ დაბრუნდა; ის არ წაშლილა და ინახება აქ: %s\n' "$mac_aside/bb.app" "$mac_aside/bb.app" >&2
+      mac_aside=""
+      return 1
+    fi
+  fi
+  rmdir -- "$mac_aside" 2>/dev/null || true
+  mac_aside=""
+}
+# Claim by same-directory rename, verify the renamed bundle, delete only that
+# bundle. BB's own updater can replace the original path at any moment.
+mac_uninstall_remove() {
+  mac_owner_check || return 1
+  [[ "$mac_tracked" = 1 ]] || return 0
+  trap mac_restore_aside EXIT
+  trap 'd273_stop 129' HUP
+  trap 'd273_stop 130' INT
+  trap 'd273_stop 143' TERM
+  mac_aside="$(mktemp -d "$HOME/Applications/.suliko-uninstall.XXXXXXXX")" || { mac_aside=""; return 1; }
+  if ! mv -- "$mac_app" "$mac_aside/bb.app" ||
+     ! mac_app_shape_ok "$mac_aside/bb.app" ||
+     ! mac_app_identity_ok "$mac_aside/bb.app"; then
+    mac_restore_aside || true
+    return 1
+  fi
+  mac_deleting=1
+  rm -rf -- "$mac_aside/bb.app" || return 1
+  note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'
+  rmdir -- "$mac_aside" 2>/dev/null || true
+  mac_aside=""
+  if [[ -e "$mac_app" || -L "$mac_app" ]]; then
+    printf '%s\n' 'Another bb.app appeared during uninstall; it was preserved' >&2
+    return 1
+  fi
+  rm -f -- "$mac_owner" || return 1
+}
+d273_removed_en="" d273_removed_ka="" d273_kept_en="" d273_kept_ka=""
+note_removed() { d273_removed_en="${d273_removed_en:+$d273_removed_en; }$1"; d273_removed_ka="${d273_removed_ka:+$d273_removed_ka; }$2"; }
+note_kept() { d273_kept_en="${d273_kept_en:+$d273_kept_en; }$1"; d273_kept_ka="${d273_kept_ka:+$d273_kept_ka; }$2"; }
+# A step after the ownership check stopped. If nothing was deleted this is a
+# plain refusal; otherwise say exactly what is gone and what is still there.
+d273_stop() {
+  local code="${1:-1}"
+  trap '' HUP INT TERM
+  if [[ "$mac_deleting" = 0 ]]; then mac_restore_aside || true; fi
+  local stage="$HOME/.local/share/suliko-ide/$asset"
+  if [[ "$mac_deleting" = 1 && -n "$mac_aside" ]]; then
+    if [[ -e "$mac_aside/bb.app" ]]; then note_removed "part of the BB app; the rest is in $mac_aside" "BB აპის ნაწილი; დანარჩენი არის საქაღალდეში $mac_aside"
+    else note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'; fi
+  fi
+  if [[ "$d165_started" = 1 ]]; then note_removed 'the Suliko plugin setup (UserSetup), possibly only in part' 'Suliko-ს პლაგინების საქაღალდე (UserSetup), შესაძლოა მხოლოდ ნაწილობრივ'; fi
+  if [[ -z "$d273_removed_en" ]]; then d273_refusal; exit "$code"; fi
+  if [[ "$asset" = *.dmg && ( -e "$mac_app" || -L "$mac_app" ) ]]; then note_kept 'bb.app in ~/Applications' 'bb.app საქაღალდეში ~/Applications'; fi
+  if [[ "$asset" = *.AppImage && ( -e "$stage" || -L "$stage" ) ]]; then note_kept 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
+  if [[ "$d165_started" = 0 && -d "$d165_root" ]]; then note_kept 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
+  if [[ -e "$destination" || -L "$destination" ]]; then note_kept 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
+  note_kept 'BB user data (UserData) and any foreign BB' 'BB-ის მონაცემები (UserData) და უცხო BB'
+  printf 'D273 uninstall incomplete: a later step could not be verified or finished, so removal stopped. Already removed: %s. Preserved: %s. Do not change the remaining Suliko marker files. Quit BB completely, wait a minute and run the same uninstall command again; if it is refused again, use support.\n' "$d273_removed_en" "$d273_kept_en" >&2
+  printf 'D273 დეინსტალაცია ბოლომდე ვერ შესრულდა: ერთ-ერთი შემდეგი ნაბიჯი ვერ დადასტურდა ან ვერ დასრულდა, ამიტომ წაშლა შეჩერდა. უკვე წაშლილია: %s. შენარჩუნებულია: %s. Suliko-ს დარჩენილი ჩანაწერები არ შეცვალოთ. სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე ბრძანება ხელახლა გაუშვით; თუ კვლავ უარს მიიღებთ, მიმართეთ დახმარებას.\n' "$d273_removed_ka" "$d273_kept_ka" >&2
+  exit "$code"
 }
 
 case "$mode" in
@@ -214,7 +300,10 @@ case "$mode" in
     printf '%s\n' 'It was NOT executed or installed.'
     ;;
   uninstall)
-    # D273: refuse invalid native/cache ownership before provision cleanup.
+    # D292 phase 1: every ownership decision for every tracked item. No deletion.
+    script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
+    d165_root="$HOME/.local/share/suliko-ide/UserSetup"
+    d165_present=0 d165_started=0 linux_staged=0
     ensure_managed_cache_path || { d273_refusal; exit 1; }
     if [[ -e "$marker" || -L "$marker" ]]; then
       [[ -f "$marker" && ! -L "$marker" && "$(cat "$marker")" == "$marker_record" ]] || { d273_refusal; exit 1; }
@@ -222,33 +311,44 @@ case "$mode" in
         check_file "$destination" >/dev/null || { d273_refusal; exit 1; }
       fi
     fi
-    if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then
-      mac_uninstall_user --check-only || { d273_refusal; exit 1; }
-    elif [[ "$(uname -s)" = "Linux" ]]; then
-      bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --check-remove-stage >/dev/null || { d273_refusal; exit 1; }
-    fi
-    d165_root="$HOME/.local/share/suliko-ide/UserSetup"
     if [[ -d "$d165_root" && ! -L "$d165_root" ]]; then
+      d165_present=1
       [[ "$(node --version 2>/dev/null)" = "v22.19.0" ]] ||
-        { printf '%s\n' 'D165 cannot safely uninstall owned plugin: reviewed Node unavailable' >&2; exit 2; }
-      node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --uninstall
+        { printf '%s\n' 'D165 cannot safely uninstall owned plugin: reviewed Node unavailable' >&2; d273_refusal; exit 2; }
+      node "$script_dir/d165-user-provision.mjs" --check-uninstall >/dev/null || { d273_refusal; exit 1; }
     fi
-    if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then
-      mac_uninstall_user
+    if [[ "$asset" = *.dmg ]]; then
+      mac_uninstall_check || { d273_refusal; exit 1; }
+    else
+      bash "$script_dir/suliko-stage-linux.sh" --check-remove-stage >/dev/null || { d273_refusal; exit 1; }
     fi
-    if [[ "$(uname -s)" = "Linux" ]]; then
-      bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --remove-stage >/dev/null
+    # Phase 2: deletion. The macOS app is decided and removed first, because BB's
+    # updater can still change it; any later stop reports what is already gone.
+    if [[ "$asset" = *.dmg ]]; then
+      mac_uninstall_remove || d273_stop
+    fi
+    if [[ "$d165_present" = 1 ]]; then
+      d165_started=1
+      node "$script_dir/d165-user-provision.mjs" --uninstall || d273_stop
+      # An unmarked setup folder is preserved by the helper; do not claim it is gone.
+      d165_started=0
+      if [[ ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
+    fi
+    if [[ "$asset" = *.AppImage ]]; then
+      if [[ -e "$HOME/.local/share/suliko-ide/$asset" ]]; then linux_staged=1; fi
+      bash "$script_dir/suliko-stage-linux.sh" --remove-stage >/dev/null || d273_stop
+      if [[ "$linux_staged" = 1 ]]; then note_removed 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
     fi
     # A matching marker is required: filename alone never establishes ownership.
     if [[ -e "$marker" || -L "$marker" ]]; then
       [[ -f "$marker" && ! -L "$marker" && "$(cat "$marker")" == "$marker_record" ]] ||
-        { printf '%s\n' 'Invalid ownership marker; refusing removal' >&2; exit 1; }
+        { printf '%s\n' 'Invalid ownership marker; refusing removal' >&2; d273_stop; }
       if [[ -e "$destination" || -L "$destination" ]]; then
         check_file "$destination" >/dev/null ||
-          { printf '%s\n' 'Managed installer changed; refusing removal' >&2; exit 1; }
-        rm -f -- "$destination"
+          { printf '%s\n' 'Managed installer changed; refusing removal' >&2; d273_stop; }
+        rm -f -- "$destination" || d273_stop
       fi
-      rm -f -- "$marker"
+      rm -f -- "$marker" || d273_stop
     fi
     if [[ -d "$cache" && ! -L "$cache" ]]; then rmdir "$cache" 2>/dev/null || true; fi
     printf '%s\n' 'Suliko tracked cache cleanup finished; untracked files and BB data untouched.'
