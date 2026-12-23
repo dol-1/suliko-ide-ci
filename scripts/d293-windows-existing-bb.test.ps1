@@ -11,8 +11,12 @@ $sha = '201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f'
 $softKey = "Software\$appId"
 $uninstKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId"
 $views = @(@('CurrentUser','Registry64'), @('LocalMachine','Registry64'), @('LocalMachine','Registry32'))
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'bb.lnk'
+$menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'bb.lnk'
+foreach ($link in $desktopLink, $menuLink) { if (-not [IO.Path]::IsPathRooted($link) -or (Test-Path -LiteralPath $link)) { throw 'D293 runner not clean: BB shortcut folder missing or bb.lnk present' } }
 function Open-Base([string]$hive, [string]$view) { [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view) }
 function Clear-Fake {
+  foreach ($link in $desktopLink, $menuLink) { [IO.File]::Delete($link) }
   foreach ($v in $views) { $b = Open-Base $v[0] $v[1]; foreach ($k in @($softKey, $uninstKey)) { $b.DeleteSubKeyTree($k, $false) }; $b.Dispose() }
 }
 function Set-Fake([string]$hive, [string]$view, [string]$location, [string]$uninstall) {
@@ -38,7 +42,13 @@ function Get-State([string]$dir) {
     $digest = if ($i.PSIsContainer) { 'dir' } else { (Get-FileHash -LiteralPath $i.FullName -Algorithm SHA256).Hash }
     $lines.Add("$($i.FullName)|$digest")
   }
+  foreach ($link in $desktopLink, $menuLink) { if (Test-Path -LiteralPath $link) { $lines.Add("$link|$((Get-FileHash -LiteralPath $link -Algorithm SHA256).Hash)") } }
   return ($lines -join "`n")
+}
+function Set-Link([string]$link, [string]$opens) {
+  $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+  $shortcut.TargetPath = $opens
+  $shortcut.Save()
 }
 foreach ($v in $views) {
   $b = Open-Base $v[0] $v[1]
@@ -76,6 +86,9 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
   if ($mode -ceq 'Install') { [IO.File]::WriteAllText((Join-Path $root 'Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256'), 'not a Suliko record') }
   # owned = marker + witness; owned-replaced / owned-forged = witness missing / different;
   # owned-recreated = witness intact, uninstaller deleted and written again with the same bytes;
+  # owned-overwritten = the same, but written again in place: file ID kept, named stream lost;
+  # owned-touched = only attributes and permissions of both programs changed: still Suliko's copy;
+  # owned-other-stream = named stream of one program holds another value;
   # owned-gone = marker only, program folder removed.
   if ($marker.StartsWith('owned')) {
     New-Item -ItemType Directory -Path $target | Out-Null
@@ -86,9 +99,24 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
     $record = "SULIKO-IDE-USER-NSIS-v2 bb-0.49.0-x64.exe $sha uninstaller-sha256=$h`n"
     [IO.File]::WriteAllText((Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256'), $record)
     $witness = Join-Path $target '.suliko-installed-copy'
-    if ($marker -cin 'owned', 'owned-recreated') {
-      [IO.File]::WriteAllText($witness, "$($record.TrimEnd()) bb=$(Get-Id (Join-Path $target 'bb.exe')) uninstaller=$(Get-Id $u)`n")
+    if ($marker -cin 'owned', 'owned-recreated', 'owned-overwritten', 'owned-touched', 'owned-other-stream') {
+      $copy = [guid]::NewGuid().ToString('n')
+      foreach ($file in (Join-Path $target 'bb.exe'), $u) { [IO.File]::WriteAllText("${file}:suliko-installed-copy", $copy) }
+      [IO.File]::WriteAllText($witness, "$($record.TrimEnd()) bb=$(Get-Id (Join-Path $target 'bb.exe')) uninstaller=$(Get-Id $u) copy=$copy`n")
     }
+    if ($marker -ceq 'owned-overwritten') {
+      $id = Get-Id $u
+      [IO.File]::WriteAllText($u, 'synthetic suliko uninstaller')
+      if ((Get-Id $u) -cne $id) { throw 'D293 fixture: overwrite in place changed the file ID' }
+    }
+    if ($marker -ceq 'owned-touched') {
+      foreach ($file in (Join-Path $target 'bb.exe'), $u) {
+        [IO.File]::SetAttributes($file, 'ReadOnly'); [IO.File]::SetAttributes($file, 'Normal')
+        & icacls $file /grant '*S-1-5-32-545:(R)' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'D293 fixture: icacls failed' }
+      }
+    }
+    if ($marker -ceq 'owned-other-stream') { [IO.File]::WriteAllText("$(Join-Path $target 'bb.exe'):suliko-installed-copy", [guid]::NewGuid().ToString('n')) }
     if ($marker -ceq 'owned-recreated') { [IO.File]::Delete($u); [IO.File]::WriteAllText($u, 'synthetic suliko uninstaller') }
     if ($marker -ceq 'owned-gone') { Remove-Item -LiteralPath $target -Recurse -Force }
     if ($marker -ceq 'owned-forged') { [IO.File]::WriteAllText($witness, 'not a Suliko record') }
@@ -125,6 +153,7 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
       if (-not $flat.Contains("D293${word}refused:")) { $problems += 'no-english-text' }
       $ka = if ($mode -ceq 'Install') { 'D293 ინსტალაციაზე უარი:' } else { 'D293 დეინსტალაციაზე უარი:' }
       if (-not $flat.Contains(($ka -replace '\s', ''))) { $problems += 'no-georgian-text' }
+      if (-not $flat.Contains('Sulikosupport') -or -not $flat.Contains('მხარდაჭერას')) { $problems += 'no-support-route' }
       if (-not $flat.Contains("category=$($expect -replace '^late:', ''))")) { $problems += 'wrong-category' }
       if ($expect.StartsWith('late:') -and -not $flat.Contains('pluginsetupmayalreadyhavebeenremoved')) { $problems += 'not-the-second-check' }
     }
@@ -151,6 +180,12 @@ $ownOnlyLocation = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t '' }
 $splitUninstall = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t "`"$u\Uninstall bb.exe`" /currentuser" }
 $splitLocation = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u "`"$t\Uninstall bb.exe`" /currentuser" }
 $emptyKeys = { param($t, $u) $b = Open-Base 'CurrentUser' 'Registry64'; $b.CreateSubKey($softKey).Dispose(); $b.CreateSubKey($uninstKey).Dispose(); $b.Dispose() }
+$userDesktopLink = { param($t, $u) Set-Link $desktopLink "$u\bb.exe" }
+$userMenuLink = { param($t, $u) Set-Link $menuLink "$u\bb.exe" }
+$brokenLink = { param($t, $u) [IO.File]::WriteAllText($desktopLink, 'not a shortcut') }
+$ownStaleLinks = { param($t, $u) Set-Link $desktopLink "$t\bb.exe"; Set-Link $menuLink "$t\bb.exe" }
+$ownWithLinks = { param($t, $u) & $own $t $u; & $ownStaleLinks $t $u }
+$ownUserLink = { param($t, $u) & $ownWithLinks $t $u; Set-Link $desktopLink "$u\bb.exe" }
 $next = 'pass:Unowned cache asset refused'
 
 Test-Case 'install-no-registration' 'Install' 'none' $noReg $next
@@ -166,10 +201,21 @@ Test-Case 'install-own-plus-all-users' 'Install' 'owned' $ownPlusMachine 'regist
 Test-Case 'install-sibling-prefix-path' 'Install' 'owned' $sibling 'registered-elsewhere'
 Test-Case 'install-own-target-no-marker' 'Install' 'none' $own 'ownership-record-missing'
 Test-Case 'install-own-target-incomplete' 'Install' 'owned' $ownOnlyLocation 'registration-incomplete'
+Test-Case 'install-user-desktop-shortcut' 'Install' 'none' $userDesktopLink 'shortcut-not-suliko'
+Test-Case 'install-user-menu-shortcut' 'Install' 'none' $userMenuLink 'shortcut-not-suliko'
+Test-Case 'install-unreadable-shortcut' 'Install' 'none' $brokenLink 'shortcut-not-suliko'
+Test-Case 'install-own-stale-shortcuts' 'Install' 'none' $ownStaleLinks $next
+# A stop without a D293 text of its own still names the support route.
+Test-Case 'install-other-stop-names-support' 'Install' 'none' $noReg 'pass:contact Suliko support.'
 Test-Case 'uninstall-own-target' 'Uninstall' 'owned' $own 'pass:Start-Process'
 Test-Case 'uninstall-copy-replaced' 'Uninstall' 'owned-replaced' $own 'copy-replaced'
 Test-Case 'uninstall-copy-forged' 'Uninstall' 'owned-forged' $own 'copy-replaced'
 Test-Case 'uninstall-uninstaller-recreated' 'Uninstall' 'owned-recreated' $own 'copy-replaced'
+Test-Case 'uninstall-uninstaller-overwritten' 'Uninstall' 'owned-overwritten' $own 'copy-replaced'
+Test-Case 'uninstall-other-stream-value' 'Uninstall' 'owned-other-stream' $own 'copy-replaced'
+Test-Case 'uninstall-metadata-touched' 'Uninstall' 'owned-touched' $own 'pass:Start-Process'
+Test-Case 'uninstall-own-shortcuts' 'Uninstall' 'owned' $ownWithLinks 'pass:Start-Process'
+Test-Case 'uninstall-user-shortcut' 'Uninstall' 'owned' $ownUserLink 'shortcut-not-suliko'
 Test-Case 'uninstall-no-registration' 'Uninstall' 'owned' $noReg 'registration-missing'
 Test-Case 'uninstall-bb-already-gone' 'Uninstall' 'owned-gone' $noReg 'done:BB was already removed'
 Test-Case 'uninstall-gone-but-user-bb-registered' 'Uninstall' 'owned-gone' $user 'registered-elsewhere'
@@ -181,6 +227,12 @@ if ([regex]::Matches($source, [regex]::Escape($line)).Count -ne 1) { throw 'D293
 $mutant = Join-Path $env:RUNNER_TEMP 'd293-mutant-uninstall.ps1'
 [IO.File]::WriteAllText($mutant, $source.Replace($line, ''))
 Test-Case 'mutant-without-second-uninstall-check' 'Uninstall' 'owned' $own 'late:registered-elsewhere' $mutant $true
+# Mutation: without the named-stream check an overwritten copy must reach BB's uninstaller.
+$line = "if ((Get-CopyStream (Join-Path `$installTarget `$name)) -cne `$value) { return 'copy-replaced' }"
+if ([regex]::Matches($source, [regex]::Escape($line)).Count -ne 1) { throw 'D293 named-stream check not found exactly once' }
+$mutant = Join-Path $env:RUNNER_TEMP 'd293-mutant-stream.ps1'
+[IO.File]::WriteAllText($mutant, $source.Replace($line, ''))
+Test-Case 'mutant-without-stream-check' 'Uninstall' 'owned-overwritten' $own 'copy-replaced' $mutant $true
 Test-Case 'uninstall-own-incomplete' 'Uninstall' 'owned' $ownOnlyLocation 'registration-incomplete'
 Test-Case 'uninstall-repointed' 'Uninstall' 'owned' $user 'registered-elsewhere'
 Test-Case 'uninstall-foreign-uninstall-string' 'Uninstall' 'owned' $splitUninstall 'registered-elsewhere'

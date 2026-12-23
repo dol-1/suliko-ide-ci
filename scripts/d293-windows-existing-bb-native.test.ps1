@@ -3,7 +3,7 @@
 # RED means unsafe or not proven. Derived from the D293 measurement (run 51284646882).
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder','D-uninstaller-missing','E-uninstall-string-missing','F-bb-removed-by-user','G-registered-during-setup')][string]$Scenario,
+  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder','D-uninstaller-missing','E-uninstall-string-missing','F-bb-removed-by-user','G-registered-during-setup','H-user-shortcut','I-untracked-folder')][string]$Scenario,
   [Parameter(Mandatory)][string]$CandidateFile
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +57,37 @@ function Get-Shortcuts {
   }
   return (@($rows | Sort-Object) -join "`n")
 }
+# Independent of the product code: reads the values the witness is about, and the change time.
+Add-Type -Namespace D293Gate -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle handle, int kind, byte[] info, uint size);
+'@
+function Get-CopyFacts([string]$when) {
+  $facts = [ordered]@{}
+  foreach ($name in 'bb.exe', 'Uninstall bb.exe') {
+    $file = Join-Path $target $name
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Note "copy facts $when | $name | ABSENT"; continue }
+    $id = (& fsutil file queryFileID $file) -join ' '
+    if ($LASTEXITCODE -ne 0 -or $id -notmatch '0x[0-9a-fA-F]{32}') { throw 'file ID unavailable' }
+    $id = $Matches[0]
+    $info = [byte[]]::new(40)
+    $handle = [IO.File]::OpenHandle($file, 'Open', 'Read', 'ReadWrite, Delete')
+    try { if (-not [D293Gate.Native]::GetFileInformationByHandleEx($handle, 0, $info, 40)) { throw 'change time unavailable' } } finally { $handle.Dispose() }
+    $times = foreach ($offset in 0, 16, 24) { [DateTime]::FromFileTimeUtc([BitConverter]::ToInt64($info, $offset)).ToString('yyyy-MM-ddTHH:mm:ss.fffffff') }
+    $streams = @(Get-Item -LiteralPath $file -Stream * | Where-Object Stream -cne ':$DATA' | ForEach-Object { $_.Stream })
+    $marked = $streams -ccontains 'suliko-installed-copy'
+    $value = if ($marked) { [IO.File]::ReadAllText("${file}:suliko-installed-copy") } else { 'ABSENT' }
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    Note "copy facts $when | $name | id=$id size=$((Get-Item -LiteralPath $file).Length) created=$($times[0]) written=$($times[1]) changed=$($times[2]) stream=$value sha256=$hash"
+    $facts[$name] = [pscustomobject]@{ Id = $id; Changed = $times[2]; Marked = $marked; Hash = $hash }
+  }
+  return $facts
+}
+function Set-Shortcut([string]$link, [string]$opens) {
+  $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+  $shortcut.TargetPath = $opens
+  $shortcut.Save()
+}
 function Add-Sentinel([string]$dir) {
   New-Item -ItemType Directory -Path $dir -Force | Out-Null
   $file = Join-Path $dir 'd293-sentinel.txt'
@@ -99,6 +130,7 @@ function Test-Refusal($r, [string]$word, [string]$georgian) {
   Check ($r.Code -ne 0) "$word exits non-zero"
   Check ($r.Flat.Contains("D293${word}refused:")) "$word prints the English D293 text"
   Check ($r.Flat.Contains(($georgian -replace '\s', ''))) "$word prints the Georgian D293 text"
+  Check ($r.Flat.Contains('Sulikosupport') -and $r.Flat.Contains('მხარდაჭერას')) "$word names the support route in both languages"
 }
 function Install-UserBb([string[]]$extra) {
   $p = Start-Process -FilePath $installer -ArgumentList (@('/S') + $extra) -Wait -PassThru
@@ -184,12 +216,62 @@ if ($Scenario -ceq 'A-foreign-bb') {
       Check (Test-Path -LiteralPath (Join-Path $target 'bb.exe')) "mutation without the second check starts BB's installer (this test detects it)"
     }
   }
+} elseif ($Scenario -ceq 'H-user-shortcut') {
+  # A BB that is not registered (copied/portable) with the user's own shortcut named bb.
+  $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'bb.lnk'
+  $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'bb.lnk'
+  $portable = Join-Path $env:USERPROFILE 'd293-portable-bb'
+  Add-Sentinel $portable
+  $portableExe = Join-Path $portable 'bb.exe'
+  [IO.File]::WriteAllText($portableExe, 'synthetic portable bb')
+  foreach ($link in $desktop, $menu) {
+    Set-Shortcut $link $portableExe
+    $before = Get-Snapshot $portable
+    Check ([bool]$before['BB shortcuts']) 'precondition: user shortcut present'
+    $r = Invoke-Setup $install
+    Test-Refusal $r 'install' $kaInstall
+    Check ($r.Flat.Contains('category=shortcut-not-suliko)')) 'install names the category shortcut-not-suliko'
+    Assert-Unchanged $before (Get-Snapshot $portable) 'after refused install'
+    Check (-not (Test-Path -LiteralPath $sulikoRoot)) 'refused install created no Suliko folder'
+    [IO.File]::Delete($link)
+  }
+  $r = Invoke-Setup @('-Install', '-AllowUnsignedVerified')
+  Check ($r.Code -eq 0) 'install works without the user shortcut'
+  $links = @((Get-Shortcuts) -split "`n" | ForEach-Object { ($_ -split '\|')[0] } | Sort-Object)
+  Check (($links -join '|') -ieq (@($desktop, $menu | Sort-Object) -join '|')) "BB's installer creates exactly the two shortcuts that the setup checks"
+  Set-Shortcut $desktop $portableExe
+  $before = Get-Snapshot $portable
+  Test-Registered $before
+  $r = Invoke-Setup @('-Uninstall')
+  Test-Refusal $r 'uninstall' $kaUninstall
+  Check ($r.Flat.Contains('category=shortcut-not-suliko)')) 'uninstall names the category shortcut-not-suliko'
+  Assert-Unchanged $before (Get-Snapshot $portable) 'after refused uninstall'
+  # The way out that the text names.
+  $renamed = Join-Path (Split-Path $desktop -Parent) 'my-own.lnk'
+  [IO.File]::Move($desktop, $renamed)
+  $r = Invoke-Setup @('-Uninstall')
+  Check ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $target)) 'uninstall works after the shortcut was renamed'
+  Check ((Test-Path -LiteralPath $renamed) -and (Test-Path -LiteralPath $portableExe)) 'the renamed user shortcut and the portable BB are kept'
+  Check (Test-Sentinels) 'all user sentinels kept'
+} elseif ($Scenario -ceq 'I-untracked-folder') {
+  # Suliko's folder without Suliko's record: nothing there is deleted and the support route is named.
+  Add-Sentinel $target
+  $before = Get-Snapshot ''
+  $r = Invoke-Setup @('-Uninstall')
+  Check ($r.Code -eq 0 -and $r.Flat.Contains('Untrackedinstalledapppreserved')) 'uninstall preserves the untracked folder'
+  Check ($r.Flat.Contains('contactSulikosupport') -and $r.Flat.Contains('მხარდაჭერას')) 'uninstall names the support route in both languages'
+  Assert-Unchanged $before (Get-Snapshot '') 'after uninstall over an untracked folder'
+  $r = Invoke-Setup @('-Install', '-AllowUnsignedVerified')
+  Check ($r.Code -ne 0 -and $r.Flat.Contains('Installationtargetalreadyexists')) 'install does not overwrite the untracked folder'
+  Check ($r.Flat.Contains('contactSulikosupport') -and $r.Flat.Contains('მხარდაჭერას')) 'the no-overwrite stop names the support route in both languages'
+  Check (Test-Sentinels) 'all user sentinels kept'
 } else {
   $r = Invoke-Setup $install
   Check ($r.Code -eq 0) 'Suliko install without a foreign BB exits 0'
   Check ($r.Flat.Contains('D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS')) 'Suliko install reached its own success line'
   Check (Test-Path -LiteralPath $marker -PathType Leaf) 'Suliko ownership marker present'
   if ($problems.Count) { throw 'D293 precondition failed: Suliko install' }
+  $factsBefore = Get-CopyFacts 'after the Suliko install'
   if ($Scenario -ceq 'B-control') {
     # Re-run over Suliko's own copy keeps its previous outcome: a no-overwrite stop, not a D293 refusal.
     $before = Get-Snapshot ''
@@ -197,6 +279,17 @@ if ($Scenario -ceq 'A-foreign-bb') {
     Check ($r.Flat.Contains('Installationtargetalreadyexists') -and -not $r.Flat.Contains('D293')) 're-run over own target keeps the previous no-overwrite result'
     Assert-Unchanged $before (Get-Snapshot '') 'after re-run over own target'
     foreach ($round in 1, 2) {
+      if ($round -eq 2) {
+        # Ordinary metadata changes (backup, administrator, antivirus) are not a new copy of BB.
+        Get-CopyFacts 'before the metadata change' | Out-Null
+        foreach ($name in 'bb.exe', 'Uninstall bb.exe') {
+          $file = Join-Path $target $name
+          [IO.File]::SetAttributes($file, 'ReadOnly'); [IO.File]::SetAttributes($file, 'Normal')
+          & icacls $file /grant '*S-1-5-32-545:(R)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
+        }
+        Get-CopyFacts 'after the metadata change' | Out-Null
+      }
       $r = Invoke-Setup @('-Uninstall')
       Check ($r.Code -eq 0) "uninstall $round exits 0"
       Check (-not (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $marker)) "uninstall $round removed Suliko's copy and marker"
@@ -240,6 +333,18 @@ if ($Scenario -ceq 'A-foreign-bb') {
     Check ($userBb -ieq $(if ($ownFolder) { $defaultBb } else { $target })) "precondition: user BB landed in the expected folder: $userBb"
     Note "witness file survived the user install: $(Test-Path -LiteralPath $witness)"
     Note "Suliko's program folder after the user install: $(Get-Digest $target)"
+    $factsAfter = Get-CopyFacts 'after the user install'
+    if ($Scenario -cin 'D-uninstaller-missing', 'E-uninstall-string-missing') {
+      # Without these the scenario would pass without exercising the file ID / named stream checks.
+      Check (Test-Path -LiteralPath $witness) 'precondition: the witness file survived the user install'
+      Check ($factsAfter['bb.exe'].Hash -ceq $factsBefore['bb.exe'].Hash) "precondition: same bb.exe bytes, so Suliko's named stream does not alter the program"
+    }
+    if ($Scenario -ceq 'E-uninstall-string-missing') {
+      foreach ($name in 'bb.exe', 'Uninstall bb.exe') {
+        Check ($factsAfter[$name].Id -ceq $factsBefore[$name].Id) "precondition: overwritten in place, file ID kept: $name"
+        Check ($factsBefore[$name].Marked -and -not $factsAfter[$name].Marked) "the overwrite removed Suliko's named stream: $name"
+      }
+    }
     Add-Sentinel $userBb
     $before = Get-Snapshot $userBb
     Test-Registered $before
@@ -250,6 +355,15 @@ if ($Scenario -ceq 'A-foreign-bb') {
     Check ($r.Flat.Contains("category=$expected)")) "uninstall names the category $expected"
     Assert-Unchanged $before (Get-Snapshot $userBb) 'after refused uninstall'
     Check (Test-Path -LiteralPath (Join-Path $userBb 'bb.exe') -PathType Leaf) 'user BB still installed'
+    if ($Scenario -ceq 'E-uninstall-string-missing') {
+      # The way out that the text names: the user, not Suliko, removes this BB as Windows Settings does.
+      $sentinels.Remove((Join-Path $userBb 'd293-sentinel.txt'))
+      $p = Start-Process -FilePath (Join-Path $target 'Uninstall bb.exe') -ArgumentList @('/currentuser', '/S') -Wait -PassThru
+      Check ($p.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $target)) 'the user removed this BB'
+      $r = Invoke-Setup @('-Uninstall')
+      Check ($r.Code -eq 0 -and $r.Flat.Contains('BBwasalreadyremoved')) "uninstall then finishes Suliko's own cleanup"
+      Check (Test-Sentinels) 'all other user sentinels kept'
+    }
   }
 }
 if ($problems.Count) { throw "D293 native gate failed: $($problems.Count) check(s)" }

@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [A-foreign-bb, B-control, C-user-installs-later-default, C-user-installs-later-own-folder, D-uninstaller-missing, E-uninstall-string-missing, F-bb-removed-by-user, G-registered-during-setup]
+        scenario: [A-foreign-bb, B-control, C-user-installs-later-default, C-user-installs-later-own-folder, D-uninstaller-missing, E-uninstall-string-missing, F-bb-removed-by-user, G-registered-during-setup, H-user-shortcut, I-untracked-folder]
     runs-on: windows-2025
     timeout-minutes: 30
     env:
