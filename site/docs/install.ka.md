@@ -65,6 +65,8 @@ bash scripts/suliko-setup.sh --uninstall
 
 Windows 2025 — მხოლოდ იზოლირებულ არადმინისტრატორულ CI-ში, ხელმოუწერელი Windows ინსტალერის ზუსტი SHA-256-ის კონტროლით (SmartScreen-ის გვერდის ავლის გარეშე):
 
+**გაფრთხილება, რომელიც `v0.1.0-rc.1`-საც ეხება: Windows-ზე ამ ინსტალაციამ შეიძლება წაშალოს BB, რომელიც უკვე გაქვთ.** BB-ის ინსტალატორი, რომელსაც Suliko უშვებს, ჯერ თქვენი Windows-ის მომხმარებლისთვის რეგისტრირებულ BB-ს შლის, სადაც არ უნდა იყოს ის. მასთან ერთად იკარგება ფაილები, რომლებიც BB-ის ამ საქაღალდეში შეინახეთ. [შემოწმებულ შემთხვევაში](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) პროგრამის საქაღალდის გარეთ არსებული BB-ის მონაცემები შენარჩუნდა. ინსტალაცია არ გაუშვათ კომპიუტერზე, რომელზეც საკუთარი BB გაქვთ. ეს ცნობილი ღია პრობლემაა (D293).
+
 ```powershell
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a -CandidateFile $env:D218_CANDIDATE_PATH
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Uninstall

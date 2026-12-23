@@ -65,6 +65,8 @@ bash scripts/suliko-setup.sh --uninstall
 
 Windows 2025 (execute only in isolated non-admin public runner against verified **NotSigned** official BB; never bypass SmartScreen on personal devices):
 
+**Warning, also for `v0.1.0-rc.1`: on Windows, this install can remove a BB that you already have.** BB's own installer, which Suliko runs, first uninstalls the BB registered for your Windows user, wherever it is. Files that you stored inside that BB folder are lost with it. In the [measured case](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) BB's data outside the program folder was kept. Do not run the install on a computer that has your own BB. This is a known open problem (D293).
+
 ```powershell
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a -CandidateFile $env:D218_CANDIDATE_PATH
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Uninstall
