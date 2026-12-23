@@ -113,6 +113,7 @@ function assertRefusedUntouched(name,h,extra,status=1){
  assert(r.refused&&!r.partial,name+": bilingual refusal missing");
  assert.deepEqual(snapshot(h.home),before,name+": refusal changed files");
  console.log("D292_"+name.toUpperCase()+"_REFUSED_NO_FILE_CHANGE=PASS");
+ return r;
 }
 function assertRemoved(name,h,extra){
  const r=uninstall(h,extra);
@@ -123,7 +124,9 @@ function assertRemoved(name,h,extra){
  console.log("D292_"+name.toUpperCase()+"_REMOVED_USER_DATA_PRESERVED=PASS");
 }
 if(!win){
- assert(requirement?.includes('subject.OU] = "'+team+'"'),"pinned requirement missing");
+ // R-04: every clause matters. Without the Apple anchor a self-made certificate
+ // with a copied OU would pass; the two OIDs separate Developer ID from others.
+ assert.equal(requirement,'identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "'+team+'"',"pinned requirement text changed");
  if(!pinnedTeam){
   // Team ID not proven yet: the real script must refuse even the right shape.
   // The remaining logic runs on a copy that differs only in a synthetic Team ID.
@@ -147,6 +150,7 @@ if [[ "$n" = 2 ]]; then
  case "\${D292_SECOND:-}" in
   invalid) exit 1;;
   term) kill -TERM "$PPID"; exit 1;;
+  kill) kill -KILL "$PPID"; exit 1;;
   respawn) mkdir -p "$HOME/Applications/bb.app"; echo successor >"$HOME/Applications/bb.app/new";;
  esac
 fi
@@ -155,7 +159,14 @@ read -r team id <"$app/SIGNER"
 [[ -z "$req" ]] && exit 0
 [[ "$req" = "="* && "$req" = *"identifier \\"$id\\""* && "$req" = *"subject.OU] = \\"$team\\""* ]]
 `);
- tool("node",`[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
+ // The app folder is the only target these two failures apply to.
+ tool("rm",`case "\${D292_RM_FAIL:-} $*" in
+ whole*.suliko-uninstall.*) exit 1;;
+ part*.suliko-uninstall.*) for a in "$@"; do last="$a"; done; /bin/rm -f -- "$last/SIGNER"; exit 1;;
+esac
+exec /bin/rm "$@"
+`);
+ tool("node",`[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/cli"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
  const good=team+" dev.bb.desktop";
  const make=(name,signer,extra={})=>{
   const h=macHome("stub-"+name);
@@ -185,10 +196,16 @@ read -r team id <"$app/SIGNER"
   const [h,extra]=make("foreign-setup-file",good);put(path.join(h.sub,"UserSetup","user-file.txt"),"user");
   assertRefusedUntouched("stub-foreign-setup-file",h,extra);
  }
- if(!pinnedTeam){
-  const copy=script;script=path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.sh");
-  assertRefusedUntouched("stub-unpinned-build",...make("unpinned-build",good));
-  script=copy;
+ {
+  // Empty pin: refused by the pin guard itself, also after a real value is set.
+  const saved=script,dir=path.join(root,"blank-pin","scripts");
+  fs.cpSync(path.join(e.GITHUB_WORKSPACE,"scripts"),dir,{recursive:true});
+  script=path.join(dir,"suliko-setup.sh");
+  fs.writeFileSync(script,source.replace(/^mac_team_id='[A-Z0-9]*'$/m,"mac_team_id=''"));
+  assert(/^mac_team_id=''$/m.test(fs.readFileSync(script,"utf8")));
+  const r=assertRefusedUntouched("stub-unpinned-build",...make("unpinned-build",good));
+  assert(r.output.includes("Team ID is not pinned")&&r.output.includes("Team ID მითითებული არ არის"),"empty pin: reason missing");
+  script=saved;
  }
  // G-01: the verdict changes between the check and the removal.
  assertRefusedUntouched("stub-late-invalid",...make("late-invalid",good,{D292_SECOND:"invalid"}));
@@ -209,6 +226,60 @@ read -r team id <"$app/SIGNER"
   assert(!fs.existsSync(h.app)&&fs.existsSync(path.join(h.sub,"UserData","sentinel")));
   console.log("D292_STUB_LATE_SETUP_"+(mode==="1"?"FAILURE":"INTERRUPT")+"_PARTIAL_REPORTED=PASS");
  }
+ const rerun="run the same uninstall command again",aside=h=>fs.readdirSync(path.dirname(h.app)).filter(x=>x.startsWith(".suliko-uninstall."));
+ {
+  // R-01 a: the user already moved bb.app to the Trash. Not a dead end.
+  const [h,extra]=make("app-gone",good);fs.rmSync(h.app,{recursive:true});
+  assertRemoved("stub-app-gone",h,extra);
+ }
+ {
+  // R-01 b: SIGKILL after the rename leaves the whole app in a hidden folder.
+  const [h,extra]=make("sigkill",good,{D292_SECOND:"kill"});
+  assert.equal(spawnSync("bash",[script,"--uninstall"],{env:{...e,HOME:h.home,...extra},timeout:120000}).signal,"SIGKILL");
+  assert.equal(aside(h).length,1);
+  const left=path.join(path.dirname(h.app),aside(h)[0]);
+  assert(!fs.existsSync(h.app)&&fs.existsSync(path.join(left,"bb.app","SIGNER")));
+  const r=assertRefusedUntouched("stub-leftover-folder",h,extra);
+  assert(r.output.split(left).length===3&&r.output.includes("to the Trash")&&r.output.includes("სანაგვეში"),"leftover: KA/EN path and step missing");
+  fs.renameSync(left,path.join(h.home,"foreign-bb","trashed"));
+  assertRemoved("stub-leftover-trashed",h,extra);
+ }
+ {
+  // R-01 c: rm fails before deleting anything: the whole app goes back.
+  const [h,extra]=make("rm-failed-whole",good,{D292_RM_FAIL:"whole"});
+  assertRefusedUntouched("stub-rm-failed-whole",h,extra);
+  // rm fails half way: the rest is kept and named, with a step that can work.
+  const [p,more]=make("rm-failed-part",good,{D292_RM_FAIL:"part"}),r=uninstall(p,more);
+  assert(r.status===1&&r.partial&&!r.refused,"partial rm: message missing");
+  const left=path.join(path.dirname(p.app),aside(p)[0]);
+  assert(fs.existsSync(path.join(left,"bb.app","Contents","MacOS","bb"))&&fs.existsSync(path.join(p.sub,"UserSetup",".suliko-owned-v1")));
+  assert(r.output.includes("then run the uninstall again: "+left)&&!r.output.includes(rerun),"partial rm: advice cannot work");
+  console.log("D292_STUB_PARTIAL_RM_REPORTED=PASS");
+ }
+ {
+  // A half-deleted plugin setup is refused on a rerun, so do not advise one.
+  const [h,extra]=make("setup-half",good,{D292_NODE_FAIL:"half"}),r=uninstall(h,extra),setup=path.join(h.sub,"UserSetup");
+  assert(r.status===1&&r.partial&&!r.refused,"half setup: message missing");
+  assert(r.output.includes("then run the uninstall again: "+setup)&&!r.output.includes(rerun),"half setup: advice cannot work");
+  fs.renameSync(setup,path.join(h.home,"foreign-bb","trashed"));
+  assertRemoved("stub-setup-half-trashed",h,{...extra,D292_NODE_FAIL:""});
+ }
+ {
+  // R-02: an interruption is reported with a missing marker too.
+  const [h,extra]=make("untracked-interrupted",good,{D292_NODE_FAIL:"term"});fs.unlinkSync(h.owner);
+  const before=snapshot(h.app),r=uninstall(h,extra);
+  assert(r.status===143&&r.partial&&!r.refused,"untracked interrupt: silent partial uninstall");
+  assert.deepEqual(snapshot(h.app),before);
+  console.log("D292_STUB_UNTRACKED_INTERRUPT_REPORTED=PASS");
+ }
+ if(!mac){
+  // R-02 on real Linux: only node is stubbed, uname stays real.
+  const h=macHome("linux-interrupted"),only=path.join(root,"linux-bin");
+  fs.mkdirSync(only);fs.copyFileSync(path.join(bin,"node"),path.join(only,"node"));fs.chmodSync(path.join(only,"node"),0o700);
+  const r=uninstall(h,{PATH:only+path.delimiter+e.PATH,D292_NODE_FAIL:"term"});
+  assert(r.status===143&&r.partial&&!r.refused,"linux interrupt: silent partial uninstall");
+  console.log("D292_LINUX_INTERRUPT_REPORTED=PASS");
+ }
 }
 if(mac){
  // Without a pin this stays the synthetic-team copy: the refusal must come from
@@ -227,6 +298,31 @@ if(mac){
  assert(plainValid(adhoc.app),"ad-hoc fixture must be validly signed");
  putMarker(adhoc);
  assertRefusedUntouched("native-adhoc",adhoc);
+ // R-04: a self-made certificate that copies the team OU, the bundle identifier
+ // and even the Developer ID leaf OID. Only the Apple chain clauses tell it apart.
+ const forged=macHome("native-self-signed"),work=path.join(root,"self-signed"),keychain=path.join(work,"d292.keychain-db"),pass=crypto.randomBytes(16).toString("hex");
+ fs.mkdirSync(work,{mode:0o700});
+ fs.mkdirSync(path.dirname(forged.app),{recursive:true});ok("ditto",[adhoc.app,forged.app]);
+ put(path.join(work,"cert.cnf"),"[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=D292 synthetic signer\nOU="+team+"\n[v3]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n1.2.840.113635.100.6.1.13=DER:05:00\n");
+ const inWork=name=>path.join(work,name),ssl="/usr/bin/openssl";
+ ok(ssl,["req","-x509","-newkey","rsa:2048","-nodes","-sha256","-days","2","-config",inWork("cert.cnf"),"-keyout",inWork("key.pem"),"-out",inWork("cert.pem")]);
+ ok(ssl,["pkcs12","-export","-inkey",inWork("key.pem"),"-in",inWork("cert.pem"),"-out",inWork("id.p12"),"-passout","pass:"+pass]);
+ const searchList=ok("security",["list-keychains","-d","user"]).split("\n").map(x=>x.trim().replace(/^"|"$/g,"")).filter(Boolean);
+ try{
+  ok("security",["create-keychain","-p",pass,keychain]);
+  ok("security",["unlock-keychain","-p",pass,keychain]);
+  ok("security",["import",inWork("id.p12"),"-k",keychain,"-P",pass,"-T","/usr/bin/codesign"]);
+  ok("security",["set-key-partition-list","-S","apple-tool:,apple:","-s","-k",pass,keychain]);
+  ok("security",["list-keychains","-d","user","-s",keychain,...searchList]);
+  ok("codesign",["--force","--sign","D292 synthetic signer","--keychain",keychain,"--identifier","dev.bb.desktop",forged.app]);
+ }finally{
+  run("security",["list-keychains","-d","user","-s",...searchList]);
+  run("security",["delete-keychain",keychain]);
+ }
+ // Control: apart from the Apple clauses this forgery satisfies the rule.
+ assert(satisfies(forged.app,'identifier "dev.bb.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "'+team+'"'),"self-signed fixture does not carry the copied identity");
+ putMarker(forged);
+ assertRefusedUntouched("native-self-signed-copied-ou",forged);
  // Real Developer ID app of another publisher against the exact pinned rule.
  const foreign="/Applications/Google Chrome.app";
  assert(plainValid(foreign),"foreign Developer ID fixture must be validly signed");
@@ -248,12 +344,12 @@ if(mac){
   assert.equal(setup(["--install"]).status,0,"official install failed");
   assert(pinned(h.app),"official app must satisfy the pinned requirement");
   // Official content re-signed ad hoc by somebody else.
-  const forged=macHome("native-official-resigned");
-  fs.mkdirSync(path.dirname(forged.app));ok("ditto",[h.app,forged.app]);
-  ok("codesign",["--force","--deep","--sign","-",forged.app]);
-  assert(plainValid(forged.app),"re-signed fixture must be validly signed");
-  putMarker(forged);
-  assertRefusedUntouched("native-official-resigned",forged);
+  const resigned=macHome("native-official-resigned");
+  fs.mkdirSync(path.dirname(resigned.app));ok("ditto",[h.app,resigned.app]);
+  ok("codesign",["--force","--deep","--sign","-",resigned.app]);
+  assert(plainValid(resigned.app),"re-signed fixture must be validly signed");
+  putMarker(resigned);
+  assertRefusedUntouched("native-official-resigned",resigned);
   const extraFile=path.join(h.app,"Contents","Resources","d292-tamper.txt");
   put(extraFile,"tampered");
   assertRefusedUntouched("native-official-tampered",h);
