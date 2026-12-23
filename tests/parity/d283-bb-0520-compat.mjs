@@ -58,7 +58,12 @@ const loaded = (rows, id) => {
 // ---- Listeners ----
 function listeners(env) {
   if (linux) return call(env, "ss", ["-ltnH"], "listener-query", 20000);
-  if (mac) return call(env, "lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], "listener-query", 20000);
+  if (mac) {
+    // lsof exits 1 with no output when this user has no listening socket yet.
+    const r = spawnSync("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], { env, encoding: "utf8", timeout: 20000, maxBuffer: 8_000_000 });
+    if (!r.error && (r.status === 0 || (r.status === 1 && !r.stdout.trim()))) return r.stdout;
+    fail("listener-query");
+  }
   return call(env, "pwsh", ["-NoProfile", "-NonInteractive", "-Command",
     "ConvertTo-Json -Compress -InputObject @(Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort)"], "listener-query", 30000);
 }

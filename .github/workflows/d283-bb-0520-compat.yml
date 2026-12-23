@@ -134,6 +134,7 @@ jobs:
           }
           prepare web 38887 38889 qa01-synthetic
           prepare desktop 38888 38890 qa01-desktop-synthetic
+          node tests/parity/d283-onboard.mjs 38887 38888
           export BB_PARITY_WEB_URL="http://127.0.0.1:38887"
           export BB_PARITY_ELECTRON_BINARY="$RUNNER_TEMP/d283-asset/bb-0.52.0-x86_64.AppImage"
           export BB_PARITY_DATA_DIR="$RUNNER_TEMP/bb-parity-desktop"

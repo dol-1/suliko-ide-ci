@@ -10,7 +10,11 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 export const ASSETS = { linux: "bb-0.52.0-x86_64.AppImage", darwin: "bb-0.52.0-arm64.dmg", win32: "bb-0.52.0-x64.exe" };
-export const PINS = { linux: "", darwin: "", win32: "" };
+export const PINS = {
+  linux: "0af5d80067a4ff667a585893dde7cf04a02b620edd732e186ec497d79a06cc87",
+  darwin: "f6e10bc5dd0ef9fbf8c2282435ecadf83e8e6c0c41ae86e8e1f9bd53554b5a5c",
+  win32: "d1a3c084844ad6f255ce2c9511fbd94e2541dc9d4f18255b057cf6d446eeae02",
+};
 
 async function publishedDigest(asset) {
   for (let attempt = 0; attempt < 4; attempt++) {
