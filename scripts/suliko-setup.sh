@@ -143,11 +143,10 @@ d273_refusal() {
 # D292 macOS removal rule: exact Suliko marker + pinned Developer ID Team +
 # pinned bundle identifier + valid signature. A complete self-update by the same
 # publisher satisfies it; ad-hoc, unsigned and foreign-signed bundles never do.
-# Bundle identifier: appId in upstream electron-builder config at the pinned tag.
-# Team ID: must be read from the SHA-pinned official app's own signature (D273
-# workflow, job macos-official-identity). Until then it stays EMPTY and every
-# tracked macOS app removal is refused with nothing deleted.
-mac_team_id=''
+# Bundle identifier and Team ID were read from the signature of the SHA-pinned
+# official app 0.49.0: probe run 51408564946, job 158846339684, on public CI.
+# An EMPTY Team ID refuses every tracked macOS app removal, nothing deleted.
+mac_team_id='9QCU24SXK5'
 mac_requirement="identifier \"dev.bb.desktop\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$mac_team_id\""
 mac_app_shape_ok() {
   [[ -d "$1" && ! -L "$1" && -x "$1/Contents/MacOS/bb" && ! -L "$1/Contents/MacOS/bb" ]] ||
