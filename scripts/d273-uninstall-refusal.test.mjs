@@ -385,7 +385,9 @@ if(mac){
   assert(from>0&&to>from,"product identity check not found");
   const product=(wantId,wantTeam)=>{
    const part=text.slice(from,to).replace(/^mac_team_id='[A-Z0-9]{10}'$/m,"mac_team_id='"+wantTeam+"'").replace('identifier \\"dev.bb.desktop\\"','identifier \\"'+wantId+'\\"');
-   return run("bash",["-c","set -euo pipefail\n"+part+'\nmac_app_identity_ok "$1"',"d292",foreign]);
+   const file=path.join(root,"product-identity-check-"+wantId+"-"+wantTeam+".sh");
+   put(file,"set -euo pipefail\n"+part+'\nmac_app_identity_ok "$1"\n');
+   return run("bash",[file,foreign]);
   };
   const same=product(id,foreignTeam);
   assert.equal(same.status,0,"product check rejects a genuine Developer ID app with matching pins: "+brief(same));
