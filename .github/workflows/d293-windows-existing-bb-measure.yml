@@ -1,0 +1,291 @@
+# D293 TEST-ONLY MEASUREMENT. NEVER MERGE. NOT A GATE.
+# Question: on Windows, what happens to a user's OWN per-user upstream BB (official
+# NSIS installer, HKCU registration) when Suliko setup installs and later uninstalls?
+#
+# GREEN DOES NOT MEAN "SAFE". GREEN means only that the behaviour was MEASURED,
+# whatever it was. RED means the measurement itself could not be completed.
+# The result is the table in the job log / step summary / artifact.
+name: D-293 Windows existing per-user BB measurement (TEST ONLY, green is not safe)
+on:
+  push:
+    branches: [test/d293-windows-existing-bb]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d293-measure-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Build the reviewed Hello candidate (same steps as D165) and require its pinned SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd plugins/suliko-hello
+            pnpm install --frozen-lockfile
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d166-stage"
+          out="$RUNNER_TEMP/d166-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello
+          )
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d293-candidate
+          path: ${{ runner.temp }}/d166-output/suliko-hello-v0.1.0-rc.1.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  measure:
+    needs: candidate
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [A-foreign-bb, B-no-foreign-bb]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      BB_SERVER_BIND_HOST: '127.0.0.1'
+      SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d293-candidate
+          path: ${{ runner.temp }}/d293-candidate
+      - name: Measure (green = measured, NOT safe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Disposable hosted runner: the REAL profile and HKCU are used on purpose,
+          # because NSIS resolves folders through the shell API, not env overrides.
+          $isA = $env:SCENARIO -eq 'A-foreign-bb'
+          $pinned = '201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f'
+          $sulikoRoot = Join-Path $env:LOCALAPPDATA 'SulikoIDE'
+          $target = Join-Path $sulikoRoot 'InstalledBB'
+          $script:foreign = $null
+          $rows = [Collections.Generic.List[object]]::new()
+          function Clean([string]$s) {
+            if ([string]::IsNullOrEmpty($s)) { return 'none' }
+            return ($s -replace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%')
+          }
+          function Add-Row([string]$step, [string]$fact, [string]$value) {
+            $rows.Add([pscustomobject]@{ Step = $step; Fact = $fact; Value = (Clean $value) })
+          }
+          function Get-Digest([string]$dir) {
+            if ([string]::IsNullOrEmpty($dir) -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return 'ABSENT' }
+            $lines = [string[]]@(Get-ChildItem -LiteralPath $dir -Recurse -Force -File | ForEach-Object {
+              $_.FullName.Substring($dir.Length).TrimStart('\') + '|' + $_.Length })
+            [Array]::Sort($lines, [StringComparer]::Ordinal)
+            $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))).ToLowerInvariant()
+            return "count=$($lines.Count) sha256=$hash"
+          }
+          function Get-Place([string]$p) {
+            if ([string]::IsNullOrWhiteSpace($p)) { return 'NONE' }
+            $v = $p.Trim().Trim('"').TrimEnd('\')
+            if ($v -ieq $target -or $v.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase)) { return 'SULIKO-TARGET' }
+            if ($script:foreign -and ($v -ieq $script:foreign -or $v.StartsWith($script:foreign + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'USER-DEFAULT-LOCATION' }
+            return 'OTHER'
+          }
+          function Get-Uninstall([string]$hive) {
+            @(Get-ChildItem "${hive}:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue | ForEach-Object {
+              $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+              if ($p.DisplayName -match '^bb($|\s)') { [pscustomobject]@{ Key = $_.PSChildName; Name = $p.DisplayName; Uninstall = $p.UninstallString; Location = $p.InstallLocation } }
+            })
+          }
+          function Get-AppKeys {
+            @(Get-ChildItem 'HKCU:\Software' -ErrorAction SilentlyContinue | ForEach-Object {
+              $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+              if ($p.InstallLocation) { [pscustomobject]@{ Key = $_.PSChildName; Location = $p.InstallLocation } }
+            })
+          }
+          function Get-Shortcuts {
+            $shell = New-Object -ComObject WScript.Shell
+            $dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
+            $found = foreach ($d in $dirs) {
+              Get-ChildItem -LiteralPath $d -Filter 'bb*.lnk' -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                $t = $shell.CreateShortcut($_.FullName).TargetPath
+                $kind = if ($d -eq $dirs[0]) { 'desktop' } else { 'startmenu' }
+                "${kind}:$(Get-Place $t)$(if (-not (Test-Path -LiteralPath $t)) { '(dangling)' })"
+              }
+            }
+            if (-not $found) { return 'none' }
+            return (@($found | Sort-Object) -join ', ')
+          }
+          $sentinels = [ordered]@{}
+          $dataDirs = [ordered]@{}
+          function Add-Sentinel([string]$label, [string]$dir) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'd293-sentinel.txt'
+            $text = "d293 synthetic $label"
+            [IO.File]::WriteAllText($file, $text)
+            $sentinels[$label] = @{ File = $file; Text = $text }
+          }
+          function Snapshot([string]$step) {
+            if ($script:foreign) {
+              Add-Row $step 'user BB folder digest' (Get-Digest $script:foreign)
+              Add-Row $step 'user BB bb.exe present' ([string](Test-Path -LiteralPath (Join-Path $script:foreign 'bb.exe')))
+              Add-Row $step 'user BB uninstaller present' ([string](Test-Path -LiteralPath (Join-Path $script:foreign 'Uninstall bb.exe')))
+            }
+            Add-Row $step 'Suliko target digest' (Get-Digest $target)
+            Add-Row $step 'Suliko installed-owner marker present' ([string](Test-Path -LiteralPath (Join-Path $sulikoRoot '.suliko-installed-bb-0.49.0-x64.sha256')))
+            $u = @(Get-Uninstall 'HKCU')
+            Add-Row $step 'HKCU uninstall entries named bb' ([string]$u.Count)
+            foreach ($e in $u) {
+              $exe = if ($e.Uninstall -match '^"([^"]+)"') { $Matches[1] } else { $e.Uninstall }
+              Add-Row $step "HKCU Uninstall\$($e.Key) DisplayName" $e.Name
+              Add-Row $step "HKCU Uninstall\$($e.Key) UninstallString" "$($e.Uninstall) [$(Get-Place $exe)]"
+              if ($e.Location) { Add-Row $step "HKCU Uninstall\$($e.Key) InstallLocation" "$($e.Location) [$(Get-Place $e.Location)]" }
+            }
+            $k = @(Get-AppKeys | Where-Object { (Get-Place $_.Location) -ne 'OTHER' })
+            if ($k.Count -eq 0) { Add-Row $step 'HKCU Software\<app> InstallLocation' 'NONE' }
+            foreach ($e in $k) { Add-Row $step "HKCU Software\$($e.Key) InstallLocation" "$($e.Location) [$(Get-Place $e.Location)]" }
+            Add-Row $step 'HKLM uninstall entries named bb' ([string]@(Get-Uninstall 'HKLM').Count)
+            Add-Row $step 'bb shortcuts' (Get-Shortcuts)
+            foreach ($label in $sentinels.Keys) {
+              $s = $sentinels[$label]
+              $state = if (-not (Test-Path -LiteralPath $s.File -PathType Leaf)) { 'MISSING' }
+                elseif ([IO.File]::ReadAllText($s.File) -cne $s.Text) { 'CHANGED' } else { 'INTACT' }
+              Add-Row $step "sentinel: $label" $state
+            }
+            foreach ($label in $dataDirs.Keys) { Add-Row $step "user data tree: $label" (Get-Digest $dataDirs[$label]) }
+          }
+          function Invoke-Setup([string]$step, [string[]]$arguments) {
+            $out = & pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 @arguments 2>&1
+            $code = $LASTEXITCODE
+            $raw = ($out | ForEach-Object { [string]$_ }) -join "`n"
+            Add-Row $step 'setup exit code' ([string]$code)
+            # Fixed vocabulary only; captured process output is never printed.
+            $stages = @([regex]::Matches($raw, 'D165_STAGE=([a-z0-9-]{2,60})') | ForEach-Object { $_.Groups[1].Value })
+            if ($stages.Count) { Add-Row $step 'setup stages' ($stages -join ', ') }
+            if ($raw -match 'D165_SAFE_PROVISION_CAUSE=([a-z0-9-]{2,60})') { Add-Row $step 'provision cause' $Matches[1] }
+            $known = @(
+              'Installation target already exists', 'Installation owner marker already exists',
+              'Official BB user-only NSIS install failed', 'Unexpected installed-app executable type',
+              'D202 refused changed uninstaller', 'User-only NSIS uninstall did not finish cleanly',
+              'D165 owned provision cleanup failed', 'D165 end-user published CLI',
+              'Cannot find path', 'Untracked installed app preserved', 'cache cleanup finished',
+              'D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS', 'D165 verified official GUI',
+              'D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED')
+            $hits = @($known | Where-Object { $raw.Contains($_) })
+            Add-Row $step 'setup messages' ($(if ($hits.Count) { $hits -join '; ' } else { 'none-recognized' }))
+          }
+          $completed = $false
+          try {
+            # Fetch with the repo's own download + SHA-256 code into a separate
+            # cache root, so Suliko's real cache state stays untouched.
+            $dl = Join-Path $env:RUNNER_TEMP 'd293-download'
+            New-Item -ItemType Directory -Path $dl | Out-Null
+            $realLocal = $env:LOCALAPPDATA
+            try {
+              $env:LOCALAPPDATA = $dl
+              & pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -DownloadVerified | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'download failed' }
+            } finally { $env:LOCALAPPDATA = $realLocal }
+            $installer = Join-Path $dl 'SulikoIDE\Cache\bb-0.49.0-x64.exe'
+            if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $pinned) { throw 'installer digest mismatch' }
+            if (Test-Path -LiteralPath $sulikoRoot) { throw 'runner not clean: SulikoIDE exists' }
+            if (@(Get-Uninstall 'HKCU').Count -or @(Get-Uninstall 'HKLM').Count) { throw 'runner not clean: bb already registered' }
+
+            if ($isA) {
+              $roots = @($env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE)
+              $pre = @($roots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force -ErrorAction SilentlyContinue } | ForEach-Object FullName)
+              $keysBefore = @(Get-AppKeys | ForEach-Object Key)
+              $p = Start-Process -FilePath $installer -ArgumentList @('/S') -Wait -PassThru
+              if ($p.ExitCode -ne 0) { throw 'foreign install failed' }
+              $new = @(Get-AppKeys | Where-Object { $keysBefore -notcontains $_.Key })
+              if ($new.Count -ne 1) { throw "foreign install: expected 1 new HKCU app key, got $($new.Count)" }
+              $script:foreign = $new[0].Location.TrimEnd('\')
+              if ($script:foreign -ieq $target) { throw 'foreign install landed in Suliko target' }
+              $app = Join-Path $script:foreign 'bb.exe'
+              if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw 'foreign bb.exe missing' }
+              Add-Row '0-user-install' 'install location' $script:foreign
+              # Run the user's BB once so that it creates its own data folders.
+              $gui = Start-Process -FilePath $app -PassThru
+              Start-Sleep -Seconds 40
+              $gui.Refresh()
+              Add-Row '0-user-install' 'user BB alive after 40s' ([string](-not $gui.HasExited))
+              if (-not $gui.HasExited) { & taskkill /PID $gui.Id /T /F | Out-Null }
+              Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($script:foreign + '\', [StringComparison]::OrdinalIgnoreCase) } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+              Start-Sleep -Seconds 5
+              $post = @($roots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Force -ErrorAction SilentlyContinue } | ForEach-Object FullName)
+              $created = @($post | Where-Object { $pre -notcontains $_ })
+              Add-Row '0-user-install' 'new top-level folders after install+launch' (($created | ForEach-Object { Clean $_ }) -join ', ')
+              $candidates = @((Join-Path $env:APPDATA 'bb'), (Join-Path $env:USERPROFILE '.bb')) + @($created | Where-Object { (Split-Path $_ -Leaf) -match '(^|[^a-z])bb([^a-z]|$)' })
+              foreach ($dir in ($candidates | Sort-Object -Unique)) {
+                $label = (Clean $dir)
+                Add-Row '0-user-install' "data folder existed before sentinel: $label" ([string](Test-Path -LiteralPath $dir))
+                Add-Sentinel "data $label" $dir
+                $dataDirs[$label] = $dir
+              }
+              Add-Sentinel 'inside user BB folder' $script:foreign
+              # A second sentinel file (not a folder) next to the install folder.
+              $beside = Join-Path (Split-Path $script:foreign -Parent) 'd293-beside-sentinel.txt'
+              [IO.File]::WriteAllText($beside, 'd293 synthetic beside')
+              $sentinels['next to user BB folder'] = @{ File = $beside; Text = 'd293 synthetic beside' }
+            } else {
+              Add-Sentinel 'data %USERPROFILE%\AppData\Roaming\bb' (Join-Path $env:APPDATA 'bb')
+              Add-Sentinel 'data %USERPROFILE%\.bb' (Join-Path $env:USERPROFILE '.bb')
+            }
+            Snapshot '1-before-suliko'
+
+            $archive = Join-Path $env:RUNNER_TEMP 'd293-candidate\suliko-hello-v0.1.0-rc.1.tar.gz'
+            $pluginSha = ([regex]::Match((Get-Content -Raw marketplace/rc/EXPECTED_SHA.candidate), '(?m)^sha256=([a-f0-9]{64})')).Groups[1].Value
+            Invoke-Setup '2-after-suliko-install' @('-Install', '-AllowUnsignedVerified', '-PluginSha', $pluginSha, '-CandidateFile', $archive)
+            Snapshot '2-after-suliko-install'
+            Invoke-Setup '3-after-suliko-uninstall' @('-Uninstall')
+            Snapshot '3-after-suliko-uninstall'
+            $completed = $true
+          } finally {
+            $md = [Collections.Generic.List[string]]::new()
+            $md.Add("## D293 $($env:SCENARIO) measurement_completed=$completed (green is NOT a safety verdict)")
+            $md.Add('| step | fact | value |')
+            $md.Add('|---|---|---|')
+            foreach ($r in $rows) { $md.Add("| $($r.Step) | $($r.Fact) | $($r.Value) |") }
+            $file = Join-Path $env:RUNNER_TEMP "d293-result-$($env:SCENARIO).md"
+            $md | Set-Content -LiteralPath $file -Encoding utf8
+            $md | ForEach-Object { Write-Output $_ }
+            $md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          }
+          # A failed or refusing Suliko setup is a measured result, not a job failure.
+          exit 0
+      - name: Upload result table
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d293-result-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/d293-result-${{ matrix.scenario }}.md
+          if-no-files-found: error
+          retention-days: 7
