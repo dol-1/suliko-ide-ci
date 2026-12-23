@@ -3,6 +3,7 @@
 // Remote, third-party provider, release, admin, or changes to existing source code-signature checks.
 import { _electron, expect } from "@playwright/test";
 import { basename, resolve, isAbsolute, sep } from "node:path";
+import { createServer } from "node:net";
 const env=process.env;
 const bin=env.D135_OFFICIAL_EXE, tmp=env.RUNNER_TEMP, data=env.BB_DATA_DIR;
 if(env.CI!=="true" || env.GITHUB_ACTIONS!=="true" || env.RUNNER_OS!=="macOS" ||
@@ -14,7 +15,15 @@ if(env.CI!=="true" || env.GITHUB_ACTIONS!=="true" || env.RUNNER_OS!=="macOS" ||
    env.D135_BB_WEB_URL!=="http://127.0.0.1:38914/") {
  throw Error("D135 refuses non-disposable official macOS signed app GUI test");
 }
-const app=await _electron.launch({executablePath:resolve(bin),args:[],timeout:60000,env:{
+// D292: TEST-ONLY updater isolation, same non-forwarding loopback proxy as the
+// Windows D129/D174 harness. Stock BB downloads its successor in the background
+// and replaces bb.app after quit, which races the uninstall under test.
+// Real users are NOT isolated: their BB still updates itself.
+const proxy=createServer(socket=>socket.destroy());
+await new Promise((ok,no)=>{proxy.once("error",no);proxy.listen(0,"127.0.0.1",ok);});
+let app=null;
+try{
+app=await _electron.launch({executablePath:resolve(bin),args:["--proxy-server=http://127.0.0.1:"+proxy.address().port],timeout:60000,env:{
  ...env,
  BB_DATA_DIR:data,
  BB_SERVER_BIND_HOST:"127.0.0.1",
@@ -24,7 +33,6 @@ const app=await _electron.launch({executablePath:resolve(bin),args:[],timeout:60
  BB_DESKTOP_ATTACH_WITHOUT_PROMPT:"1",
  BB_TELEMETRY:"false"
 }});
-try{
  const page=await app.firstWindow();
  const projects=page.getByRole("button",{name:/projects?/i}).first();
  await projects.waitFor({state:"visible",timeout:60000});
@@ -48,5 +56,6 @@ try{
  await expect(page.getByLabel("Suliko Hello panel")).toBeVisible();
  console.log("D135_OFFICIAL_INSTALLED_MACOS_GUI_15S=PASS");
 } finally {
- await app.close();
+ try{if(app)await app.close();}
+ finally{await new Promise((ok,no)=>proxy.close(err=>err?no(err):ok()));}
 }

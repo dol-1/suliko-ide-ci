@@ -32,3 +32,61 @@ jobs:
           package-manager-cache: false
       - name: Verify real platform scripts refuse synthetic marker and payload mismatch
         run: node scripts/d273-uninstall-refusal.test.mjs
+  macos-official-identity:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      BB_TELEMETRY: 'false'
+      BB_SERVER_BIND_HOST: '127.0.0.1'
+      BB_DESKTOP_ATTACH_WITHOUT_PROMPT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Print fixed signature identity fields of the SHA-pinned official app
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/d292-identity"
+          mkdir -m 700 -p "$HOME"
+          bash scripts/suliko-setup.sh --install
+          app="$HOME/Applications/bb.app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority|Format|Timestamp|CodeDirectory)' | sed 's/^/D292_IDENTITY /'
+          codesign -d -r- "$app" 2>&1 | grep -E '^designated' | sed 's/^/D292_IDENTITY /'
+          echo "D292_IDENTITY plist-id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          mdls_team="$(codesign -dv "/Applications/Google Chrome.app" 2>&1 | grep -E '^(Identifier|TeamIdentifier)' || true)"
+          echo "D292_FOREIGN_CANDIDATE $mdls_team"
+      - name: Observe the bundle after quit, updater reachable versus isolated
+        shell: bash
+        run: |
+          set -euo pipefail
+          observe() {
+            local label="$1" port="$2"; shift 2
+            local home="$RUNNER_TEMP/d292-$label" app pid i started rc
+            mkdir -m 700 -p "$home"
+            HOME="$home" bash scripts/suliko-setup.sh --install >/dev/null
+            app="$home/Applications/bb.app"
+            facts() { echo "inode=$(stat -f %i "$app" 2>/dev/null || echo none) version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo none) shipit=$(pgrep -f ShipIt | wc -l | tr -d ' ')"; }
+            echo "D292_$label before-launch $(facts)"
+            HOME="$home" BB_DATA_DIR="$home/data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$((port+1))" \
+              "$app/Contents/MacOS/bb" "$@" >"$RUNNER_TEMP/d292-$label.log" 2>&1 &
+            pid=$!
+            started=$SECONDS
+            for ((i=0;i<90;i++)); do
+              sleep 2
+              if pgrep -f ShipIt >/dev/null; then break; fi
+            done
+            echo "D292_$label running-for=$((SECONDS-started))s $(facts)"
+            { cat "$RUNNER_TEMP/d292-$label.log"; find "$home" -name '*.log' -type f -not -path '*/bb.app/*' -exec cat {} + ; } 2>/dev/null |
+              grep -hoE 'Desktop auto-update (available|downloaded|not available|check failed|error)[^/]{0,60}' | sort -u | head -8 | sed "s/^/D292_$label log: /" || true
+            kill -TERM "$pid" 2>/dev/null || true
+            started=$SECONDS
+            for ((i=0;i<30;i++)); do
+              rc=0; codesign --verify --deep --strict "$app" >/dev/null 2>&1 || rc=$?
+              echo "D292_$label after-quit t=$((SECONDS-started))s codesign-rc=$rc app-alive=$(kill -0 "$pid" 2>/dev/null && echo yes || echo no) $(facts)"
+              sleep 1
+            done
+          }
+          observe ISOLATED 38930 --proxy-server=http://127.0.0.1:9
+          observe REACHABLE 38940
