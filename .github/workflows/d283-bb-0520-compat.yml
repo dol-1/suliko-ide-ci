@@ -1,0 +1,153 @@
+name: D283 test-only BB 0.52.0 3OS plugin compatibility (never merge)
+# TEST ONLY. main stays pinned to BB 0.49.0; the version override is applied to a
+# disposable copy of the plugins under RUNNER_TEMP, never to repository sources.
+on:
+  push:
+    branches: [test/d283-bb-0520-native-compat]
+    paths:
+      - '.github/workflows/d283-bb-0520-compat.yml'
+      - 'tests/parity/d283-*.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: d283-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/test/d283-bb-0520-native-compat'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Disposable plugin copy with 0.52.0 override
+        id: override
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/parity/d283-prepare-override.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/d283-src"
+      - name: SDK 0.6.255 typecheck, unit tests and bb plugin build
+        shell: bash
+        run: |
+          set -uo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          failed=0
+          check() {
+            local key="$1"; shift
+            if "$@"; then echo "D283_RESULT $key=PASS"; else echo "D283_RESULT $key=FAIL"; failed=1; fi
+          }
+          for plugin in suliko-hello suliko-remote-panel; do
+            cd "$RUNNER_TEMP/d283-src/$plugin"
+            check "install-$plugin" pnpm install --no-frozen-lockfile --ignore-scripts
+            node -p "'D283_SDK_VERSION ' + require('./node_modules/@get-bb/plugin-sdk/package.json').version"
+            # Remote MOCK has no BB CLI dependency; it uses Hello's 0.52.0 CLI.
+            export PATH="$(cd "$RUNNER_TEMP/d283-src/suliko-hello/node_modules/.bin" && pwd):$PATH"
+            check "typecheck-$plugin" pnpm run typecheck
+            check "unit-tests-$plugin" pnpm test
+            check "plugin-build-$plugin" pnpm run build
+          done
+          exit "$failed"
+      - name: Native harness dependency
+        id: harness
+        if: ${{ !cancelled() && steps.override.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          node --check tests/parity/d283-bb-0520-compat.mjs
+      - name: Official 0.52.0 asset, unchanged-plugin control, overridden plugins, builtins, listener, GUI
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export D283_PLUGINS="$RUNNER_TEMP/d283-src"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node tests/parity/d283-bb-0520-compat.mjs
+          else
+            node tests/parity/d283-bb-0520-compat.mjs
+          fi
+  qa01-linux:
+    # Unchanged QA-01 7x2 spec against published bb-app@0.52.0 (Web) and the
+    # official 0.52.0 AppImage (Desktop). Not the source-built QA-01 gate.
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/test/d283-bb-0520-native-compat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      BB_SERVER_BIND_HOST: '127.0.0.1'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Disposable plugin copy, published CLI, official AppImage, Playwright
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/parity/d283-prepare-override.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/d283-src"
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (cd "$RUNNER_TEMP/d283-src/suliko-hello" && pnpm install --no-frozen-lockfile --ignore-scripts)
+          mkdir -p "$RUNNER_TEMP/d283-asset"
+          node tests/parity/d283-fetch-asset.mjs "$RUNNER_TEMP/d283-asset"
+          chmod +x "$RUNNER_TEMP/d283-asset/bb-0.52.0-x86_64.AppImage"
+          (cd tests/parity && npm install --include=dev --no-audit --no-fund && npx playwright install chromium)
+      - name: Disposable Web and Desktop servers, then the unchanged 7x2 spec
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/d283-src/suliko-hello/node_modules/bb-app/dist"
+          prepare() {
+            local client="$1" port="$2" daemon="$3" project="$4"
+            local data="$RUNNER_TEMP/bb-parity-$client" root="$RUNNER_TEMP/$project-project" ready=0
+            mkdir -p "$data" "$root"
+            BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb-app.js" start --data-dir "$data" --server-bind-host 127.0.0.1 --server-port "$port" --host-daemon-port "$daemon" --no-in-app-updates >/dev/null 2>&1 &
+            for _ in $(seq 1 60); do
+              if BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb.js" plugin list --json >/dev/null 2>&1; then ready=1; break; fi
+              sleep 2
+            done
+            test "$ready" = 1
+            sleep 10
+            BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb.js" plugin install "$RUNNER_TEMP/d283-src/suliko-hello" --yes >/dev/null
+            git -C "$root" init -b main >/dev/null
+            printf 'D283 disposable QA-01 project only.\n' > "$root/README.md"
+            git -C "$root" add README.md
+            BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb.js" project create --name "$project" --root "$root" >/dev/null
+          }
+          prepare web 38887 38889 qa01-synthetic
+          prepare desktop 38888 38890 qa01-desktop-synthetic
+          export BB_PARITY_WEB_URL="http://127.0.0.1:38887"
+          export BB_PARITY_ELECTRON_BINARY="$RUNNER_TEMP/d283-asset/bb-0.52.0-x86_64.AppImage"
+          export BB_PARITY_DATA_DIR="$RUNNER_TEMP/bb-parity-desktop"
+          export BB_SERVER_PORT=38888 BB_HOST_DAEMON_PORT=38890
+          set +e
+          xvfb-run -a bash -c 'cd tests/parity && ./node_modules/.bin/playwright test --config playwright.config.ts --reporter=json' >"$RUNNER_TEMP/qa01.json" 2>"$RUNNER_TEMP/qa01.stderr"
+          code=$?
+          node scripts/qa01-parity-summary.mjs "$RUNNER_TEMP/qa01.json"
+          report=$?
+          node "$dist/bb-app.js" stop --data-dir "$RUNNER_TEMP/bb-parity-web" >/dev/null 2>&1
+          node "$dist/bb-app.js" stop --data-dir "$RUNNER_TEMP/bb-parity-desktop" >/dev/null 2>&1
+          if [ "$code" -eq 0 ] && [ "$report" -eq 0 ]; then
+            echo "D283_RESULT qa01-linux-published=PASS"
+          else
+            echo "D283_RESULT qa01-linux-published=FAIL"
+            exit 1
+          fi
