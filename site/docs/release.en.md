@@ -11,6 +11,9 @@
 bash scripts/suliko-setup.sh --install --plugin-sha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a --candidate-file /absolute/reviewed/suliko-hello-v0.1.0-rc.1.tar.gz
 ```
 On a disposable Windows runner with an *explicit* scoped opt-in for the verified **NotSigned** stock BB executable only:
+
+**Warning:** on Windows, this install can remove a BB that you already have, because BB's installer first uninstalls the BB registered for the same Windows user (open problem D293). Do not run it on a computer that has your own BB.
+
 ```powershell
 pwsh -NoProfile -File scripts/suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a -CandidateFile C:\absolute\reviewed\suliko-hello-v0.1.0-rc.1.tar.gz
 ```

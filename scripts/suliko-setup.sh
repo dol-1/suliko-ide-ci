@@ -137,7 +137,13 @@ mac_install_user() {
   trap - EXIT
   printf '%s\n' 'D141 signed official macOS BB app installed current-user only, code-signature and Gatekeeper PASS; SEC02/Hello/RC not provisioned by setup.'
 }
+# 1 = bb.app is the genuine app, and only the strict signature check rejects it.
+mac_extra_data=0
 d273_refusal() {
+  if [[ "$mac_extra_data" = 1 ]]; then
+    printf '%s\n' 'D273 uninstall refused: bb.app comes from the pinned BB publisher and its signed content still verifies, but it carries extra data, for example Finder information, that the strict check does not allow. Nothing was deleted. If this is the BB you want to remove: quit BB, move bb.app from ~/Applications to the Trash yourself, then run the same uninstall again; it removes only the remaining Suliko files. Keep the Suliko marker and UserData.' 'D273 დეინსტალაციაზე უარი: bb.app BB-ის დადასტურებული გამომცემლისგანაა და მისი ხელმოწერილი შიგთავსის შემოწმება კვლავ წარმატებით სრულდება, მაგრამ აპს ახლავს დამატებითი მონაცემები, მაგალითად Finder-ის ინფორმაცია, რომლებსაც მკაცრი შემოწმება არ უშვებს. არაფერი წაშლილა. თუ სწორედ ამ BB-ის წაშლა გსურთ: დახურეთ BB, თავად გადაიტანეთ bb.app საქაღალდიდან ~/Applications სანაგვეში და იგივე დეინსტალაცია ხელახლა გაუშვით; ის მხოლოდ Suliko-ს დარჩენილ ფაილებს წაშლის. Suliko-ს ჩანაწერი და UserData შეინარჩუნეთ.' >&2
+    return 0
+  fi
   printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' >&2
 }
 # D292 macOS removal rule: exact Suliko marker + pinned Developer ID Team +
@@ -162,6 +168,12 @@ mac_app_identity_ok() {
   # UserData is never touched.
   codesign --verify --deep --strict -R "=$mac_requirement" "$1" >/dev/null 2>&1 ||
     { printf '%s\n' 'Refusing to remove app bundle: signature is invalid or is not the pinned BB publisher and bundle identifier' >&2; return 1; }
+}
+# F-05: same publisher, same bundle identifier and an intact seal, so only extra
+# data that --strict rejects is left as the cause. Decides the text, never a deletion.
+mac_only_strict_fails() {
+  [[ "$mac_team_id" =~ ^[A-Z0-9]{10}$ ]] || return 1
+  codesign --verify --deep -R "=$mac_requirement" "$1" >/dev/null 2>&1
 }
 # Folders of an earlier uninstall that was killed or could not finish. They may
 # hold the whole app, so they are only reported, never deleted.
@@ -195,7 +207,11 @@ mac_owner_check() {
 mac_uninstall_check() {
   mac_owner_check || return 1
   if [[ "$mac_tracked" = 1 ]]; then
-    mac_app_identity_ok "$mac_app" || return 1
+    local reason
+    reason="$(mac_app_identity_ok "$mac_app" 2>&1)" || {
+      if mac_only_strict_fails "$mac_app"; then mac_extra_data=1; else printf '%s\n' "$reason" >&2; fi
+      return 1
+    }
   elif [[ "$mac_tracked" = 2 ]]; then
     printf '%s\n' 'bb.app is already gone; only its Suliko marker will be removed.' 'bb.app უკვე აღარ არის; წაიშლება მხოლოდ Suliko-ს ჩანაწერი.'
   else

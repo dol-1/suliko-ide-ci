@@ -1,3 +1,4 @@
+# D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
 name: D-157 E1 genuine 3OS official GUI + 3OS published CLI same-source gate (PARTIAL)
 on:
   push:
