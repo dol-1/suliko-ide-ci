@@ -1,3 +1,4 @@
+# D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
 # D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 name: D-129 official installed Windows Desktop Hello own-panel + stock SEC02 (NO release)
 concurrency:

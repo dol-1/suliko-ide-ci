@@ -13,8 +13,12 @@ on:
         description: 'Completed D217 run ID of this exact head; source inventory artifact'
         required: true
         type: string
+      dispositions:
+        description: 'Optional JSON (suliko-d247-dispositions-v1) explaining failed exact-head runs'
+        required: false
+        type: string
 concurrency:
-  group: d247-premerge-${{ github.ref }}
+  group: d247-premerge-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 permissions: read-all
 jobs:
@@ -56,6 +60,7 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          D247_DISPOSITIONS: ${{ inputs.dispositions }}
         run: |
           set -uo pipefail
           note="$RUNNER_TEMP/d247-premerge.md"

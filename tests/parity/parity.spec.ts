@@ -1,3 +1,4 @@
+// D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
 // D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 // D256 full fan-in: retain unchanged strict QA journeys alongside native cleanup and SDK gates.
 import { _electron, chromium, expect, test as base, type Page } from "@playwright/test";

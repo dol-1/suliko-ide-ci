@@ -1,3 +1,4 @@
+# D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
 name: D-081 public-only rescue patch regressions
 # D247 exact D252 source premerge note: every required real hosted CI path, no auto-merge.
 # D242 new-source SHA complete proof: 14 genuine impacted workflows, including D252 glossary.
