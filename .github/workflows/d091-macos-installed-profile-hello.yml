@@ -1,14 +1,19 @@
 name: D-091 macOS official DMG user-app and separate stock CLI live SEC02 Hello (PARTIAL E1)
 concurrency:
-  group: d144-macos-installed-${{ github.ref }}
+  # Direct push and workflow_call share the ref; run_id keeps them from cancelling each other.
+  group: d144-macos-installed-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 on:
   workflow_call:
   push:
-    branches: [main, feat/d091-macos-installed-profile-hello, feat/d135-macos-official-installed-hello, feat/d138-macos-gatekeeper-hello-main-gate]
+    # D291: same D256 shared refs, so a branch that changes this gate can prove it; paths kept.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d091-macos-installed-profile-hello.yml'
       - 'scripts/verify-hardened.sh'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d291-stock-startup-settled.test.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d135-macos-official-installed-hello.mjs'
@@ -134,6 +139,8 @@ jobs:
             sleep 2
           done
           test "$ready" = 1 || { echo 'D091 macOS disposable live stock bb-app unavailable'; exit 1; }
+          # D291: a disable during BB's startup load pass is overwritten; wait it out first.
+          node scripts/d291-stock-startup-settled.mjs stock-bb/packages/bb-app/dist/bb.js >"$RUNNER_TEMP/d091-macos-plugins.json"
           node - "$RUNNER_TEMP/d091-macos-plugins.json" <<'NODE' >"$RUNNER_TEMP/d091-macos-forbidden.txt"
           const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(v.plugins))throw Error('Invalid plugin list');
