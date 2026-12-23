@@ -53,11 +53,12 @@ jobs:
           bash scripts/suliko-setup.sh --install
           app="$HOME/Applications/bb.app"
           codesign -dv --verbose=4 "$app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority|Format|Timestamp|CodeDirectory)' | sed 's/^/D292_IDENTITY /'
-          codesign -d -r- "$app" 2>&1 | grep -E '^designated' | sed 's/^/D292_IDENTITY /'
+          codesign -d -r- "$app" 2>&1 | grep -E 'designated =>' | sed 's/^/D292_IDENTITY /'
           echo "D292_IDENTITY plist-id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
           mdls_team="$(codesign -dv "/Applications/Google Chrome.app" 2>&1 | grep -E '^(Identifier|TeamIdentifier)' || true)"
           echo "D292_FOREIGN_CANDIDATE $mdls_team"
       - name: Observe the bundle after quit, updater reachable versus isolated
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
