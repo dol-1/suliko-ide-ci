@@ -130,7 +130,9 @@ if ($Scenario -ceq 'A-foreign-bb') {
   Add-Sentinel $userBb
   Add-Sentinel (Join-Path $env:LOCALAPPDATA 'Programs')
   $before = Get-Snapshot $userBb
-  Test-Refusal (Invoke-Setup $install) 'install' $kaInstall
+  $r = Invoke-Setup $install
+  Test-Refusal $r 'install' $kaInstall
+  Check ($r.Flat.Contains('category=registered-elsewhere)')) 'install names the category registered-elsewhere'
   Assert-Unchanged $before (Get-Snapshot $userBb) 'after refused install'
   Check (-not (Test-Path -LiteralPath $sulikoRoot)) 'refused install created no Suliko folder (no download, no provision)'
   # Suliko never installed anything here, so its uninstall must also leave the user BB alone.
@@ -163,15 +165,16 @@ if ($Scenario -ceq 'A-foreign-bb') {
     }
   } else {
     $extra = if ($Scenario -ceq 'C-user-installs-later-own-folder') { @("/D=$defaultBb") } else { @() }
-    $markerCreated = (Get-Item -LiteralPath $marker -Force).CreationTimeUtc
     $userBb = Install-UserBb $extra
-    $u = Get-Item -LiteralPath (Join-Path $userBb 'Uninstall bb.exe') -Force
     Note "user BB landed in $userBb"
-    Note "uninstaller created minus marker created: $([int]($u.CreationTimeUtc - $markerCreated).TotalSeconds)s; last-write minus marker: $([int]($u.LastWriteTimeUtc - $markerCreated).TotalSeconds)s"
     Note "Suliko's program folder after the user install: $(Get-Digest $target)"
     Add-Sentinel $userBb
     $before = Get-Snapshot $userBb
-    Test-Refusal (Invoke-Setup @('-Uninstall')) 'uninstall' $kaUninstall
+    # The default run reuses Suliko's folder with an identical registration (RED run 51287510801).
+    $expected = if ($userBb -ieq $target) { 'copy-replaced' } else { 'registered-elsewhere' }
+    $r = Invoke-Setup @('-Uninstall')
+    Test-Refusal $r 'uninstall' $kaUninstall
+    Check ($r.Flat.Contains("category=$expected)")) "uninstall names the category $expected"
     Assert-Unchanged $before (Get-Snapshot $userBb) 'after refused uninstall'
     Check (Test-Path -LiteralPath (Join-Path $userBb 'bb.exe') -PathType Leaf) 'user BB still installed'
   }

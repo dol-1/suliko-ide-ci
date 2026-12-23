@@ -55,19 +55,28 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
   $root = Join-Path $local 'SulikoIDE'
   $target = Join-Path $root 'InstalledBB'
   $userBb = Join-Path $local 'Programs\bb'
-  New-Item -ItemType Directory -Path $userBb, (Join-Path $root 'Cache'), (Join-Path $root 'UserSetup') -Force | Out-Null
+  New-Item -ItemType Directory -Path $userBb, (Join-Path $root 'Cache') -Force | Out-Null
   [IO.File]::WriteAllText((Join-Path $userBb 'bb.exe'), 'synthetic user bb')
   [IO.File]::WriteAllText((Join-Path $userBb 'Uninstall bb.exe'), 'synthetic user uninstaller')
-  # Must survive: proves that a refusal comes before the plugin-setup cleanup.
-  [IO.File]::WriteAllText((Join-Path $root 'UserSetup\sentinel.txt'), 'synthetic sentinel')
+  # Must survive: proves that a refusal comes before the plugin-setup cleanup. Left out where
+  # the uninstall must go on, because that cleanup needs Node and a real plugin setup.
+  if (-not ($expect.StartsWith('pass:') -and $mode -ceq 'Uninstall')) {
+    New-Item -ItemType Directory -Path (Join-Path $root 'UserSetup') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $root 'UserSetup\sentinel.txt'), 'synthetic sentinel')
+  }
   if ($mode -ceq 'Install') { [IO.File]::WriteAllText((Join-Path $root 'Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256'), 'not a Suliko record') }
-  if ($marker -ceq 'owned') {
+  # owned = marker + witness; owned-replaced / owned-forged = witness missing / different.
+  if ($marker.StartsWith('owned')) {
     New-Item -ItemType Directory -Path $target | Out-Null
     [IO.File]::WriteAllText((Join-Path $target 'bb.exe'), 'synthetic suliko bb')
     $u = Join-Path $target 'Uninstall bb.exe'
     [IO.File]::WriteAllText($u, 'synthetic suliko uninstaller')
     $h = (Get-FileHash -LiteralPath $u -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText((Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256'), "SULIKO-IDE-USER-NSIS-v2 bb-0.49.0-x64.exe $sha uninstaller-sha256=$h`n")
+    $record = "SULIKO-IDE-USER-NSIS-v2 bb-0.49.0-x64.exe $sha uninstaller-sha256=$h`n"
+    [IO.File]::WriteAllText((Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256'), $record)
+    $witness = Join-Path $target '.suliko-installed-copy'
+    if ($marker -ceq 'owned') { [IO.File]::WriteAllText($witness, $record) }
+    if ($marker -ceq 'owned-forged') { [IO.File]::WriteAllText($witness, 'not a Suliko record') }
   }
   try {
     & $register $target $userBb
@@ -126,6 +135,8 @@ Test-Case 'install-sibling-prefix-path' 'Install' 'owned' $sibling 'registered-e
 Test-Case 'install-own-target-no-marker' 'Install' 'none' $own 'ownership-record-missing'
 Test-Case 'install-own-target-incomplete' 'Install' 'owned' $ownOnlyLocation 'registration-incomplete'
 Test-Case 'uninstall-own-target' 'Uninstall' 'owned' $own 'pass:Start-Process'
+Test-Case 'uninstall-copy-replaced' 'Uninstall' 'owned-replaced' $own 'copy-replaced'
+Test-Case 'uninstall-copy-forged' 'Uninstall' 'owned-forged' $own 'copy-replaced'
 Test-Case 'uninstall-no-registration' 'Uninstall' 'owned' $noReg 'registration-incomplete'
 Test-Case 'uninstall-own-incomplete' 'Uninstall' 'owned' $ownOnlyLocation 'registration-incomplete'
 Test-Case 'uninstall-repointed' 'Uninstall' 'owned' $user 'registered-elsewhere'
