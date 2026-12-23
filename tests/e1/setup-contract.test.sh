@@ -24,8 +24,9 @@ grep -q 'NOT implemented' "$root/out"
 test ! -e "$root/home/.cache"
 ok 'preview has no filesystem or install side effects'
 # 2. Unknown flags and 3. missing verification operand fail closed.
-if run --install >"$root/out" 2>"$root/err"; then exit 1; else test "$?" -eq 2; fi
-ok 'unimplemented install option refused'
+# Bare --install is now a real legacy GUI-only path (D141/D165); never invoke it in this offline fixture.
+if run --install --unknown >"$root/out" 2>"$root/err"; then exit 1; else test "$?" -eq 2; fi
+ok 'unknown install option refused before any network or filesystem mutation'
 if run --verify-file >"$root/out" 2>"$root/err"; then exit 1; else test "$?" -eq 2; fi
 ok 'missing verify-file operand refused'
 # 4. Invalid local file fails SHA-256. No download or execution.

@@ -1,7 +1,11 @@
+# D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
+# D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 name: D-159 native installed official GUI plus real published CLI same host (NO E1 release)
 on:
   push:
-    branches: [feat/d202-uninstall-after-d230, feat/d159-native-gui-published-same-runtime, fix/d160-native-mac-strict-state, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    # D256 exact-head full fan-in includes native teardown and SDK evidence; this workflow retains its own push path.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d159-installed-gui-published-native.yml'
