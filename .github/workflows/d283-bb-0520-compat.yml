@@ -119,7 +119,9 @@ jobs:
             local client="$1" port="$2" daemon="$3" project="$4"
             local data="$RUNNER_TEMP/bb-parity-$client" root="$RUNNER_TEMP/$project-project" ready=0
             mkdir -p "$data" "$root"
-            BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb-app.js" start --data-dir "$data" --server-bind-host 127.0.0.1 --server-port "$port" --host-daemon-port "$daemon" --no-in-app-updates >/dev/null 2>&1 &
+            # Own empty HOME per server: first-run setup must not discover runner repos.
+            mkdir -p "$RUNNER_TEMP/d283-home-$client"
+            HOME="$RUNNER_TEMP/d283-home-$client" BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb-app.js" start --data-dir "$data" --server-bind-host 127.0.0.1 --server-port "$port" --host-daemon-port "$daemon" --no-in-app-updates >/dev/null 2>&1 &
             for _ in $(seq 1 60); do
               if BB_DATA_DIR="$data" BB_SERVER_PORT="$port" BB_HOST_DAEMON_PORT="$daemon" node "$dist/bb.js" plugin list --json >/dev/null 2>&1; then ready=1; break; fi
               sleep 2
