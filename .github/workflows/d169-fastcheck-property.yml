@@ -1,7 +1,8 @@
 name: D-169 real pinned fast-check fuzz D164 D163 D165 native parsers (NO release)
 on:
   push:
-    branches: [feat/d169-fastcheck-native-parsers, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d169-fastcheck-property.yml'
       - 'scripts/d169-pure-fuzz.mjs'
