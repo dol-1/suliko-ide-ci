@@ -152,6 +152,8 @@ using Microsoft.Win32.SafeHandles;
 namespace SulikoD293 {
   [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IShellLinkW { void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, IntPtr data, uint flags); }
+  [ComImport, Guid("00000109-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPersistStream { void GetClassID(out Guid id); [PreserveSig] int IsDirty(); void Load(IStream stream); }
   [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
   class ShellLink { }
   public static class Native {
@@ -165,10 +167,13 @@ namespace SulikoD293 {
       return info.IndexHigh.ToString("x8") + info.IndexLow.ToString("x8");
     }
     // WScript.Shell is not used: it loses non-ANSI characters, for example a Georgian user name.
-    public static string ShortcutTarget(string path) {
+    [DllImport("shlwapi.dll")]
+    static extern IStream SHCreateMemStream(byte[] data, uint size);
+    // Takes the bytes of a shortcut, so the shell never opens the user's file itself.
+    public static string ShortcutTarget(byte[] data) {
       object link = new ShellLink();
       try {
-        ((IPersistFile)link).Load(path, 0);
+        ((IPersistStream)link).Load(SHCreateMemStream(data, (uint)data.Length));
         StringBuilder target = new StringBuilder(1024);
         ((IShellLinkW)link).GetPath(target, target.Capacity, IntPtr.Zero, 0);
         return target.ToString();
@@ -221,7 +226,7 @@ function Test-ForeignBbShortcut {
     try {
       if ($null -eq (Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue)) { continue }
       Initialize-D293Native
-      $opens = [SulikoD293.Native]::ShortcutTarget($link)
+      $opens = [SulikoD293.Native]::ShortcutTarget([IO.File]::ReadAllBytes($link))
       if (Test-SamePath $opens $own) { continue }
       # The same file under another spelling, for example an 8.3 short path. IDs are per drive.
       if ([IO.Path]::GetPathRoot($opens) -ine [IO.Path]::GetPathRoot($own)) { return $true }

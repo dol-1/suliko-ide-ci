@@ -158,7 +158,13 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
       if ($expect.StartsWith('late:') -and -not $flat.Contains('pluginsetupmayalreadyhavebeenremoved')) { $problems += 'not-the-second-check' }
     }
     $mayTouchSetup = $expect -match '^(pass|done|late):' -and $mode -ceq 'Uninstall'
-    if (-not $mayTouchSetup -and (Get-State $local) -cne $before) { $problems += 'state-changed' }
+    $after = Get-State $local
+    if (-not $mayTouchSetup -and $after -cne $before) {
+      $problems += 'state-changed'
+      # Name what changed, without the values.
+      Compare-Object ($before -split "`n") ($after -split "`n") -CaseSensitive | ForEach-Object {
+        Write-Output "D293_UNIT $name changed $($_.SideIndicator) $(($_.InputObject -replace '[|=][^|=]*$', '').Replace($local, '<fixture>').Replace($env:USERPROFILE, '%USERPROFILE%'))" }
+    }
     if ($expect.StartsWith('late:') -and -not (Test-Path -LiteralPath (Join-Path $target 'bb.exe'))) { $problems += 'program-removed' }
     if ($mustFail) {
       if ($problems -ccontains 'no-english-text') { Write-Output "D293_UNIT $name PASS mutation detected: $($problems -join ',')" }
@@ -167,6 +173,17 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
     else { Write-Output "D293_UNIT $name PASS" }
   } finally { $env:LOCALAPPDATA = $originalLocal; $env:PATH = $originalPath; Clear-Fake }
 }
+# Measurement only, decides nothing: does the shell itself alter an unreadable shortcut that it opens by path?
+# (Run 51399073578: install-unreadable-shortcut was refused, but the fixture state had changed.)
+Add-Type -Namespace D293Fixture -Name Shell -UsingNamespace 'System.Runtime.InteropServices.ComTypes' -MemberDefinition @'
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+public static void Open(string path) { object link = new ShellLink(); try { ((IPersistFile)link).Load(path, 0); } finally { Marshal.FinalReleaseComObject(link); } }
+'@
+[IO.File]::WriteAllText($desktopLink, 'not a shortcut')
+$opened = try { [D293Fixture.Shell]::Open($desktopLink); 'accepted' } catch { 'rejected' }
+$left = if (-not (Test-Path -LiteralPath $desktopLink)) { 'removed' } elseif ([IO.File]::ReadAllText($desktopLink) -ceq 'not a shortcut') { 'unchanged' } else { 'changed' }
+Write-Output "D293_UNIT measurement: unreadable shortcut opened by path: $opened, file $left"
+Clear-Fake
 $noReg = { param($t, $u) }
 $user = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u "`"$u\Uninstall bb.exe`" /currentuser" }
 $own = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t "`"$t\Uninstall bb.exe`" /currentuser" }
