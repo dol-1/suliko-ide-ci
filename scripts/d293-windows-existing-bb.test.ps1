@@ -82,7 +82,8 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
     & $register $target $userBb
     $before = Get-State $local
     $env:LOCALAPPDATA = $local
-    $arguments = if ($mode -ceq 'Install') { @('-Install', '-AllowUnsignedVerified') } else { @('-Uninstall') }
+    # Typed: an untyped one-element result unwraps to a string, which splats as characters.
+    [string[]]$arguments = if ($mode -ceq 'Install') { @('-Install', '-AllowUnsignedVerified') } else { @('-Uninstall') }
     $text = & pwsh -NoProfile -NonInteractive -File $setup @arguments 2>&1 | Out-String
     $code = $LASTEXITCODE
     $env:LOCALAPPDATA = $originalLocal
