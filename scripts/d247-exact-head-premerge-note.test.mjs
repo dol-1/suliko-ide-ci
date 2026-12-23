@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assess as assessRaw,render,fetchExactRuns,fetchAttempts,classifyJob,parseDispositions,
-  DISPOSITION_SCHEMA} from './d247-exact-head-premerge-note.mjs';
+import * as gate from './d247-exact-head-premerge-note.mjs';
+const {assess:assessRaw,render,fetchExactRuns,fetchAttempts,classifyJob,parseDispositions,
+  DISPOSITION_SCHEMA}=gate;
 const sha='a'.repeat(40),old='b'.repeat(40),branch='feat/d247-exact-head-premerge-note';
 const a='.github/workflows/d165-e1-one-command-3os.yml',b='.github/workflows/d063-gitleaks.yml';
 const inventory=()=>({schema:'suliko-d217-affected-workflows-v1',head:sha,base:old,
@@ -163,11 +164,14 @@ test('D296 job timeouts are failures, including the ones reported as cancelled',
     assert.equal(r.rows[0].verdict,'RED-HISTORY');
   }
 });
-test('D296 concurrency cancel without a failed step is listed, not counted as failure',()=>{
+test('D296 concurrency cancel without a failed step is not a failure but stays INCOMPLETE',()=>{
   const j=job('native','cancelled',['success','cancelled'],{annotations:[
     'Canceling since a higher priority waiting request for d165 exists','The operation was canceled.']});
   const r=assess(inventory(),[cancelledRun(100),...green],{sha,branch},{'100/1':attempt('cancelled',[j])});
-  assert.equal(r.green,true);assert.match(render(r),/\| native \| CANCELLED \|/);
+  assert.equal(r.green,false);assert.equal(r.rows[0].verdict,'INCOMPLETE');
+  assert.equal(only(r,'FAILED').length,0);
+  assert.match(render(r),/\| native \| CANCELLED \| OPEN \|/);
+  assert.match(render(r),/d165-e1-one-command-3os\.yml=INCOMPLETE/);
 });
 test('D296 history counts every event and branch on the exact SHA',()=>{
   const other={...ok(a,100),head_branch:'test/probe',event:'schedule',conclusion:'failure'};
@@ -235,4 +239,108 @@ test('D296 workflow passes dispositions through env only, with read-only permiss
     ['          D247_DISPOSITIONS: ${{ inputs.dispositions }}']);
   assert.match(yml,/^permissions: read-all$/m);
   assert.doesNotMatch(yml,/:\s*write\b/);
+});
+
+const stopped=name=>job(name,'cancelled',['success','cancelled'],{annotations:['The operation was canceled.']});
+test('D296 cancelled job followed by a run that skipped it stays INCOMPLETE',()=>{
+  const over={'100/1':attempt('cancelled',[stopped('macos')]),
+    '200/1':attempt('success',[job('linux','success'),job('macos','skipped',[])])};
+  const r=assess(inventory(),[cancelledRun(100),...green],{sha,branch},over);
+  assert.equal(r.rows[0].verdict,'INCOMPLETE');assert.equal(r.green,false);
+});
+test('D296 successful run holding a cancelled job is INCOMPLETE',()=>{
+  const r=assess(inventory(),green,{sha,branch},
+    {'200/1':attempt('success',[job('linux','success'),stopped('macos')])});
+  assert.equal(r.rows[0].verdict,'INCOMPLETE');assert.equal(r.green,false);
+});
+test('D296 cancelled job is closed by a pass of the same job only and stays listed',()=>{
+  const runs=[cancelledRun(100),...green];
+  const lost={'100/1':attempt('cancelled',[stopped('macos')])};
+  const other=assess(inventory(),runs,{sha,branch},{...lost,'200/1':attempt('success',[job('linux','success')])});
+  assert.equal(other.rows[0].verdict,'INCOMPLETE');
+  const r=assess(inventory(),runs,{sha,branch},{...lost,'200/1':attempt('success',[job('macos','success')])});
+  assert.equal(r.green,true);assert.match(render(r),/\| macos \| CANCELLED \| closed \|/);
+});
+test('D296 run cancelled before any job needs a newer completed success',()=>{
+  const probe=id=>({...cancelledRun(id),head_branch:'test/probe'});
+  const none=id=>({[id+'/1']:attempt('cancelled',[])});
+  const open=assess(inventory(),[probe(300),...green],{sha,branch},none(300));
+  assert.equal(open.rows[0].verdict,'INCOMPLETE');
+  const closed=assess(inventory(),[probe(100),...green],{sha,branch},none(100));
+  assert.equal(closed.green,true);
+  assert.match(render(closed),/\(cancelled before any job\) \| CANCELLED \| closed \|/);
+});
+
+// D247 is itself required when an MR touches it; its dispatch run is the one generating the note.
+const self='.github/workflows/d247-premerge-note.yml';
+const selfInventory=()=>({...inventory(),mustCheckExactHead:[self,b]});
+const dispatch=(path,id,extra={})=>({...ok(path,id),event:'workflow_dispatch',...extra});
+const running={status:'in_progress',conclusion:null};
+const fixtures=(c='success')=>job('negative-fixtures',c);
+const evidence=(c,status='completed')=>job('source-evidence',c,[c],{status});
+const pushed={'200/1':attempt('success',[fixtures(),job('source-evidence','skipped',[])])};
+const inFlight=attempt(null,[fixtures(),evidence(null,'in_progress')],'in_progress');
+const blockedEarlier=attempt('failure',[fixtures(),evidence('failure')]);
+const selfAssess=(runs,over,opts={})=>assess(selfInventory(),runs,{sha,branch,...opts},over);
+const selfRuns=[ok(self,200),ok(b,201)];
+test('D296 own dispatch in progress does not count against the head',()=>{
+  const r=selfAssess([...selfRuns,dispatch(self,300,running)],{...pushed,'300/1':inFlight});
+  assert.equal(r.green,true);assert.equal(r.rows[0].id,200);assert.deepEqual(r.history,[]);
+});
+test('D296 an earlier BLOCKED own dispatch is not failure history',()=>{
+  const runs=[...selfRuns,dispatch(self,250,{conclusion:'failure'}),dispatch(self,300,running)];
+  const r=selfAssess(runs,{...pushed,'250/1':blockedEarlier,'300/1':inFlight});
+  assert.equal(r.green,true);assert.deepEqual(r.history,[]);
+});
+test('D296 failed negative-fixtures in an own dispatch still blocks',()=>{
+  const r=selfAssess([...selfRuns,dispatch(self,300,{conclusion:'failure'})],
+    {...pushed,'300/1':attempt('failure',[fixtures('failure'),job('source-evidence','skipped',[])])});
+  assert.equal(r.rows[0].verdict,'RED-HISTORY');assert.equal(r.rows[0].id,200);
+  assert.deepEqual(only(r,'FAILED').map(f=>f.job),['negative-fixtures']);
+});
+test('D296 without a D247 push run the result is MISSING',()=>{
+  for(const run of [dispatch(self,300,running),dispatch(self,300)]){
+    const r=selfAssess([run,ok(b,201)],{'300/1':run.conclusion?
+      attempt('success',[fixtures(),evidence('success')]):inFlight});
+    assert.equal(r.rows[0].verdict,'MISSING');assert.equal(r.green,false);
+  }
+});
+test('D296 D247 push run must have passed its fixtures job',()=>{
+  const r=selfAssess(selfRuns,{'200/1':attempt('success',[fixtures('skipped')])});
+  assert.equal(r.rows[0].verdict,'MISSING');assert.equal(r.green,false);
+});
+test('D296 only D247 dispatch runs are excluded, never another workflow',()=>{
+  const runs=[...selfRuns,dispatch(self,300,running),dispatch(b,301,{conclusion:'failure'})];
+  const r=selfAssess(runs,{...pushed,'300/1':inFlight,
+    '301/1':attempt('failure',[job('source-evidence','failure')])});
+  assert.equal(r.rows[0].verdict,'GREEN');assert.equal(r.rows[1].verdict,'RED');
+  assert.equal(r.rows[1].id,301);assert.deepEqual(only(r,'FAILED').map(f=>f.runId),[301]);
+});
+test('D296 headline shows accepted dispositions, a clean GREEN stays plain',()=>{
+  const first=note=>note.split('\n')[0];
+  const r=assess(inventory(),rerun,{sha,branch,dispositions:explain([entry(51287512371)])},firstFailed);
+  assert.equal(first(render(r)),'[ChatGPT] EXACT-HEAD PREMERGE GREEN WITH DISPOSITIONS (1)');
+  assert.equal(first(render(assess(inventory(),green,{sha,branch}))),'[ChatGPT] EXACT-HEAD PREMERGE GREEN');
+});
+test('D296 runs are listed again after attempts and any change fails closed',async()=>{
+  const listed={...ok(a,7),status:'completed'};
+  const read=(second)=>{
+    let lists=0;const mock=api();
+    const fetchImpl=async url=>{
+      if(!url.includes('/actions/runs?'))return mock.fetchImpl(url);
+      const runs=lists++?second:[listed];
+      return {ok:true,json:async()=>({total_count:runs.length,workflow_runs:runs})};
+    };
+    return gate.fetchHistory({sha,branch,required:[a],token:'synthetic',fetchImpl});
+  };
+  const same=await read([listed]);
+  assert.deepEqual([...same.attempts.keys()],['7/1']);
+  for(const second of [[listed,ok(b,8)],[{...listed,run_attempt:2}],[{...listed,status:'in_progress'}],
+    [{...listed,conclusion:'failure'}],[]])
+    await assert.rejects(read(second),/D247_RUNS_CHANGED_DURING_READ/);
+});
+test('D296 dispatch cannot cancel the push run: concurrency group carries the event name',async()=>{
+  const fs=await import('node:fs');
+  const yml=fs.readFileSync(new URL('../.github/workflows/d247-premerge-note.yml',import.meta.url),'utf8');
+  assert.match(yml,/^  group: d247-premerge-\$\{\{ github\.ref \}\}-\$\{\{ github\.event_name \}\}$/m);
 });

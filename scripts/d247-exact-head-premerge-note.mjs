@@ -5,6 +5,11 @@ const REPO='dol-1/suliko-ide-ci';
 const SHA=/^[a-f0-9]{40}$/;
 const WORKFLOW=/^\.github\/workflows\/[a-zA-Z0-9_.-]+\.ya?ml$/;
 const pathOf=run => String(run?.path??'').split('@',1)[0];
+// The gate's own workflow. Its workflow_dispatch runs are how this note is generated, so they are
+// never the candidate run; the push run with its fixtures job stays required on the exact head.
+const SELF='.github/workflows/d247-premerge-note.yml';
+const SELF_EVIDENCE_JOB='source-evidence',SELF_FIXTURES_JOB='negative-fixtures';
+const ownDispatch=run => pathOf(run)===SELF&&run.event==='workflow_dispatch';
 const safeRun=run => Number.isSafeInteger(run?.id)&&run.id>0 &&
   Number.isSafeInteger(run?.run_attempt)&&run.run_attempt>0;
 // D296: every run and every attempt on the exact head is inspected at job level.
@@ -58,35 +63,49 @@ export function classifyJob(job) {
   return job.annotations.some(a=>TIMEOUT_NOTE.test(a))?'FAILED':'CANCELLED';
 }
 // All findings for one required workflow across every exact-head run and attempt.
-function inspect(runs,attempts) {
-  const found=[],passed=new Set();
+function inspect(runs,attempts,isCandidate) {
+  const found=[],passed=new Set(),succeeded=[];
   for(const run of runs){
+    const own=ownDispatch(run);
     for(let attempt=1;attempt<=run.run_attempt;attempt++){
       const record=attempts.get(run.id+'/'+attempt);
       assert(record&&Array.isArray(record.jobs),'D247_ATTEMPT_DATA_MISSING');
       const done=record.status==='completed';
       assert(done?RUN_DONE.has(record.conclusion):typeof record.status==='string'&&record.status,
         'D247_ATTEMPT_UNREADABLE');
-      const add=(cls,job)=>found.push({cls,runId:run.id,attempt,job});
+      if(done&&record.conclusion==='success'&&isCandidate(run))succeeded.push({id:run.id,attempt});
+      const add=(cls,job,extra)=>found.push({cls,runId:run.id,attempt,job,...extra});
       let failed=0,notRun=0;
       for(const job of record.jobs){
+        // Own dispatch: only the evidence job is ignored; a failed fixtures job still blocks.
+        if(own&&job.name===SELF_EVIDENCE_JOB)continue;
         const cls=classifyJob(job);
         if(cls==='PASSED')passed.add(job.name);
         else if(cls!=='SKIPPED')add(cls,job.name);
         if(cls==='FAILED')failed++;
         if(cls==='NOT-RUN')notRun++;
       }
-      if(!done)add('PENDING','(attempt not completed)');
+      if(own){
+        // The run-level status of an own dispatch only reflects the evidence job.
+        if(record.jobs.length===0&&done)
+          assert(record.conclusion==='cancelled'||record.conclusion==='skipped'||
+            RUN_FAILED.has(record.conclusion),'D247_NO_JOBS_UNREADABLE');
+      }
+      else if(!done)add('PENDING','(attempt not completed)');
       else if(RUN_FAILED.has(record.conclusion)&&failed===0&&notRun===0)
         add('FAILED','(attempt '+record.conclusion+' without a failed job)');
       else if(record.jobs.length===0){
         assert(record.conclusion==='cancelled'||record.conclusion==='skipped','D247_NO_JOBS_UNREADABLE');
-        if(record.conclusion==='cancelled')add('CANCELLED','(cancelled before any job)');
+        if(record.conclusion==='cancelled')add('CANCELLED','(cancelled before any job)',{noJob:true});
       }
     }
   }
   // NOT-RUN is closed only by real execution of the same job on the same SHA, never by text.
-  return found.filter(f=>!(f.cls==='NOT-RUN'&&passed.has(f.job)));
+  // A cancelled job is closed only by a pass of the same job name; it stays listed either way.
+  // A run cancelled before any job has no job to match and needs only a newer completed success.
+  const newer=f=>succeeded.some(s=>s.id>f.runId||(s.id===f.runId&&s.attempt>f.attempt));
+  return found.filter(f=>!(f.cls==='NOT-RUN'&&passed.has(f.job)))
+    .map(f=>f.cls==='CANCELLED'?{...f,closed:f.noJob?newer(f):passed.has(f.job)}:f);
 }
 function validateInventory(inventory,sha,branch) {
   assert(SHA.test(sha),'D247_BAD_HEAD_SHA');
@@ -114,11 +133,12 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
     const every=runs.filter(r=>r?.head_sha===sha && pathOf(r)===workflow);
     assert(every.every(safeRun),'D247_RUN_UNREADABLE');
     const unique=[...new Map([...every].sort((a,b)=>a.run_attempt-b.run_attempt).map(r=>[r.id,r])).values()];
-    const candidates=every.filter(r=>r.head_branch===branch &&
-      (r.event==='push'||r.event==='workflow_dispatch'));
+    const isCandidate=r=>r.head_branch===branch &&
+      (r.event==='push'||r.event==='workflow_dispatch') && !ownDispatch(r);
+    const candidates=every.filter(isCandidate);
     candidates.sort((a,b)=>b.id-a.id || b.run_attempt-a.run_attempt);
     const run=candidates[0]??null;
-    const found=inspect(unique,attempts).map(f=>{
+    const found=inspect(unique,attempts,isCandidate).map(f=>{
       const d=f.cls==='FAILED'?covers.get(f.runId):undefined;
       const disposition=d?.attempts.includes(f.attempt)?d:null;
       if(disposition)used.add(f.runId+'/'+f.attempt);
@@ -128,12 +148,15 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
     const open=found.some(f=>f.cls==='FAILED'&&!f.disposition);
     const notRun=found.some(f=>f.cls==='NOT-RUN');
     const pending=found.some(f=>f.cls==='PENDING');
+    const unfinished=found.some(f=>f.cls==='CANCELLED'&&!f.closed);
     let verdict;
     if(blocked.has(workflow))verdict='BLOCKED';
     else if(run===null)verdict=open?'RED-HISTORY':'MISSING';
     else if(run.status!=='completed')verdict='PENDING';
     else if(run.conclusion!=='success')verdict=notRun&&!open?'NOT-RUN':'RED';
-    else verdict=open?'RED-HISTORY':notRun?'NOT-RUN':pending?'PENDING':'GREEN';
+    else if(workflow===SELF&&!attempts.get(run.id+'/'+run.run_attempt).jobs
+      .some(j=>j.name===SELF_FIXTURES_JOB&&classifyJob(j)==='PASSED'))verdict='MISSING';
+    else verdict=open?'RED-HISTORY':notRun?'NOT-RUN':pending?'PENDING':unfinished?'INCOMPLETE':'GREEN';
     rows.push({workflow,verdict,id:run?.id??null,attempt:run?.run_attempt??null,
       conclusion:run?.conclusion??null,status:run?.status??null});
   }
@@ -142,11 +165,13 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
       assert(used.has(d.runId+'/'+attempt),'D247_DISPOSITION_MATCHES_NO_FAILURE_'+d.runId+'_'+attempt);
   const green=rows.filter(x=>x.verdict==='GREEN').length;
   return {green:green===rows.length,sha,branch,base:inventory.base,rows,history,dispositions,
-    passed:green,total:rows.length};
+    passed:green,total:rows.length,waived:used.size};
 }
 const cell=text=>String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e|<>`@]/g,' ').slice(0,200);
 export function render(result,{at='source-check'}={}) {
-  const head='[ChatGPT] EXACT-HEAD PREMERGE '+(result.green?'GREEN':'BLOCKED');
+  // A waived failure must be visible in the first line, never read as a clean GREEN.
+  const state=!result.green?'BLOCKED':result.waived?'GREEN WITH DISPOSITIONS ('+result.waived+')':'GREEN';
+  const head='[ChatGPT] EXACT-HEAD PREMERGE '+state;
   const lines=[head,
     'Generated at: '+at,
     'Repository: '+REPO,
@@ -168,7 +193,8 @@ export function render(result,{at='source-check'}={}) {
     for(const f of result.history)
       lines.push('| '+f.workflow+' | https://github.com/'+REPO+'/actions/runs/'+f.runId+'/attempts/'+f.attempt+
         ' | '+f.attempt+' | '+cell(f.job)+' | '+f.cls+' | '+
-        (f.disposition?'run '+f.runId:f.cls==='FAILED'?'NONE':'n/a')+' |');
+        (f.disposition?'run '+f.runId:f.cls==='FAILED'?'NONE':
+          f.cls==='CANCELLED'?(f.closed?'closed':'OPEN'):'n/a')+' |');
   }
   if(result.dispositions.length){
     lines.push('','Written dispositions accepted for failed history:');
@@ -177,7 +203,7 @@ export function render(result,{at='source-check'}={}) {
         ' — evidence: '+d.evidence);
   }
   if(!result.green){
-    lines.push('MISSING/RED/RED-HISTORY/NOT-RUN/PENDING/BLOCKED: '+
+    lines.push('MISSING/RED/RED-HISTORY/NOT-RUN/PENDING/INCOMPLETE/BLOCKED: '+
       result.rows.filter(x=>x.verdict!=='GREEN').map(x=>x.workflow+'='+x.verdict).join(', '));
     lines.push('NO MERGE: every required exact-head workflow must truly complete success; older SHA, old attempt, skipped, cancelled, and missing never count as GREEN.');
   }else{
@@ -250,6 +276,15 @@ export async function fetchAttempts({sha,runs,required,token,fetchImpl=fetch}) {
   }
   return out;
 }
+const snapshot=runs=>runs.map(r=>[r.id,r.run_attempt,r.status,r.conclusion].join(':')).sort().join();
+// A run or rerun started while attempts were being read would be invisible, so list again.
+export async function fetchHistory({sha,branch,required,token,fetchImpl=fetch}) {
+  const runs=await fetchExactRuns({sha,branch,token,fetchImpl});
+  const attempts=await fetchAttempts({sha,runs,required,token,fetchImpl});
+  const after=await fetchExactRuns({sha,branch,token,fetchImpl});
+  assert(snapshot(after)===snapshot(runs),'D247_RUNS_CHANGED_DURING_READ');
+  return {runs,attempts};
+}
 async function main(){
   const args=process.argv.slice(2),value=key=>{const idx=args.indexOf(key);return idx<0?null:args[idx+1]};
   const input=value('--inventory'),branch=value('--branch')??process.env.GITHUB_REF_NAME;
@@ -265,8 +300,8 @@ async function main(){
     if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==REPO)
       throw Error('D247_PUBLIC_ACTIONS_ONLY');
     const token=process.env.GITHUB_TOKEN;
-    runs=await fetchExactRuns({sha,branch,token});
-    attempts=await fetchAttempts({sha,runs,required:validateInventory(inventory,sha,branch),token});
+    const required=validateInventory(inventory,sha,branch);
+    ({runs,attempts}=await fetchHistory({sha,branch,required,token}));
   }else{
     const file=value('--runs');
     if(!file)throw Error('D247_RUNS_FIXTURE_REQUIRED');

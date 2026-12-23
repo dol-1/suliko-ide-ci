@@ -18,7 +18,7 @@ on:
         required: false
         type: string
 concurrency:
-  group: d247-premerge-${{ github.ref }}
+  group: d247-premerge-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 permissions: read-all
 jobs:
