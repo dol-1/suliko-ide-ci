@@ -1,5 +1,7 @@
 # Installing — current status
 
+**Warning for Windows, also for `v0.1.0-rc.1`:** the Suliko install can remove a BB that you already have, together with files that you stored inside its program folder. Do not run it on a computer that has your own BB. This is a known open problem (D293); in the [measured case](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) BB's data outside the program folder was kept.
+
 **No complete Suliko one-command installer is released.** Do not use experimental scripts as a production setup.
 
 1. Use the [official BB release page](https://github.com/get-bb/bb/releases/tag/desktop-v0.49.0) for version 0.49.0. BB supports macOS arm64 desktop, and Windows x64/Linux x86_64 desktop as **alpha** packages, with limitations described in [upstream README](https://github.com/get-bb/bb/blob/desktop-v0.49.0/README.md). Windows desktop requires Git for Windows. Intel Macs can use the upstream `npx bb-app` fallback.
