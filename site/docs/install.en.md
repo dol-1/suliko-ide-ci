@@ -72,6 +72,20 @@ pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Uninstall
 
 The D218 regression compares these exact KA/EN commands with the immutable tag's own `scripts/d165-native-one-command.mjs` argv, then actually runs the tag's installer and safe uninstall on all three native runners; the result is NOT a published signed installer, access to Remote, or pilot invitation.
 
-## Uninstall: integrity refusal
+## Uninstall: what is removed, and when Suliko refuses
 
-Known limitation: BB may update its packaged executable after installation. If ownership or integrity checks fail, Suliko refuses automatic uninstall. Keep the original marker, stop cleanup, back up UserData and consult support to verify which individual Suliko-owned files may be removed manually. Do not change the marker, force execution, remove foreign BB installations, or delete UserData. No automatic recovery is approved.
+**Unreleased change (D273/D292), not part of `v0.1.0-rc.1`.** The rc.1 commands above run that tag's own scripts, which do not have the checks and messages described here.
+
+The uninstall checks everything it tracks before the first deletion. Suliko does not delete BB user data (`UserData`).
+
+- **macOS:** Suliko removes `~/Applications/bb.app` only if its own marker is there and the app has a valid signature of the pinned BB publisher and BB's bundle identifier. A BB that has updated itself passes this check and **is removed**. **So is your own official BB, if you put it at that same path.** To keep it, move it to another folder before you uninstall.
+- **Windows:** the SHA-256 of BB's uninstaller in Suliko's folder must match the one recorded at installation; `bb.exe` itself is not compared. If it matches, the BB in that folder is removed, including an updated copy. Known open problem (D293): if you installed your own BB after Suliko, this uninstall can remove that copy.
+- **Linux:** the AppImage must match its pinned SHA-256, so a file changed in place is refused. An update that BB saved under a different file name is left in place without a message.
+
+An item that you already deleted yourself, such as the downloaded installer or the macOS app, does not block the uninstall.
+
+**If the script prints "uninstall refused",** a check failed before any deletion. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
+
+1. Follow only the step that the message gives, for example: quit BB and run the uninstall again, or move the named item to the Trash (Recycle Bin on Windows) and run it again. Suliko does not repair the installation or force a deletion by itself.
+2. If the message gives no such step, or says to use support, stop there and leave the remaining files as they are. There is no public support channel yet.
+3. Do not edit a Suliko marker, and do not delete `UserData` or a BB that Suliko did not install.

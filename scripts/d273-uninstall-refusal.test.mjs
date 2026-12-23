@@ -7,6 +7,8 @@ import crypto from "node:crypto";
 const e=process.env,win=process.platform==="win32",mac=process.platform==="darwin";
 assert(e.GITHUB_ACTIONS==="true"&&e.GITHUB_REPOSITORY==="dol-1/suliko-ide-ci");
 assert(path.isAbsolute(e.RUNNER_TEMP)&&path.isAbsolute(e.GITHUB_WORKSPACE));
+// F-07: without this switch the official-app cases would vanish and the job stay green.
+assert(e.GITHUB_JOB!=="macos-official-identity"||(mac&&e.D292_OFFICIAL==="1"),"macos-official-identity must run the official-app cases");
 const root=fs.mkdtempSync(path.join(e.RUNNER_TEMP,"d273-"));
 const put=(f,bytes)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,bytes,{flag:"wx"});};
 function snapshot(dir,base=dir){
@@ -14,7 +16,8 @@ function snapshot(dir,base=dir){
   const f=path.join(dir,entry.name),rel=path.relative(base,f);
   if(entry.isDirectory())return [[rel,"dir"],...snapshot(f,base)];
   // Only the genuine signed app bundle contains framework symlinks.
-  if(entry.isSymbolicLink()&&rel.includes("bb.app"+path.sep))return [[rel,"link "+fs.readlinkSync(f)]];
+  // The Windows cache fixture puts a dangling link in place of the installer.
+  if(entry.isSymbolicLink()&&(rel.includes("bb.app"+path.sep)||rel.endsWith(path.join("Cache","bb-0.49.0-x64.exe"))))return [[rel,"link "+fs.readlinkSync(f)]];
   assert(entry.isFile(),"unexpected nonregular fixture entry");
   const fd=fs.openSync(f,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
   try{
@@ -83,6 +86,113 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  assert.deepEqual(snapshot(home),before,"refusal changed files");
  console.log("D273_NATIVE_"+scenario.toUpperCase()+"_REFUSAL_NO_FILE_CHANGE=PASS");
 }
+if(win){
+ // F-02/F-03: real script, synthetic files. The "uninstaller" is a copy of the
+ // Node.js binary running this test; a preload script decides what it does, and
+ // can make the plugin-setup cleanup fail half way. No BB program is executed.
+ const hook=path.join(root,"hook.cjs"),asset="bb-0.49.0-x64.exe",sha="201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f";
+ put(hook,`const fs=require("node:fs"),path=require("node:path"),mode=process.env.D273_HOOK,dir=path.dirname(process.execPath);
+if(path.basename(process.execPath)==="Uninstall bb.exe"){
+ if(mode!=="app-fails")fs.rmSync(path.join(dir,"bb.exe"));
+ process.exit(mode==="app-fails"||mode==="app-gone-but-failed"?1:0);
+}
+if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
+ fs.rmSync(path.join(process.env.LOCALAPPDATA,"SulikoIDE","UserSetup","cli"),{recursive:true});
+ process.exit(1);
+}
+`);
+ const make=name=>{
+  const home=path.join(root,"win-"+name),local=path.join(home,"Local"),sub=path.join(local,"SulikoIDE"),target=path.join(sub,"InstalledBB"),profile=path.join(root,"pwsh-profile-win-"+name);
+  fs.mkdirSync(path.join(home,"Roaming"),{recursive:true});fs.mkdirSync(profile);
+  put(path.join(sub,"UserData","sentinel"),"user-data");
+  put(path.join(home,"foreign-bb","sentinel"),"foreign bb preserved");
+  putOwnedSetup(sub,home,local);
+  put(path.join(target,"bb.exe"),"synthetic not executable");
+  const uninstaller=path.join(target,"Uninstall bb.exe");
+  fs.copyFileSync(process.execPath,uninstaller);
+  put(path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256"),"SULIKO-IDE-USER-NSIS-v2 "+asset+" "+sha+" uninstaller-sha256="+crypto.createHash("sha256").update(fs.readFileSync(uninstaller)).digest("hex")+"\n");
+  put(path.join(sub,"Cache",".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
+  return {home,local,sub,target,profile,payload:path.join(sub,"Cache",asset),setup:path.join(sub,"UserSetup")};
+ };
+ const run=(h,mode="")=>{
+  const r=spawnSync("pwsh",["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"],{env:{...e,HOME:h.home,USERPROFILE:h.profile,LOCALAPPDATA:h.local,APPDATA:path.join(h.home,"Roaming"),D273_HOOK:mode,NODE_OPTIONS:((e.NODE_OPTIONS??"")+" --require "+hook.replaceAll("\\","/")).trim()},encoding:"utf8",timeout:120000,windowsHide:true});
+  assert(!r.error&&r.signal===null&&typeof r.status==="number");
+  const output=r.stdout+"\n"+r.stderr;
+  // PowerShell may wrap an error message; compare its text without gutters.
+  return {status:r.status,output,flat:output.replace(/\x1b\[[0-9;]*m|[\s|]/g,""),
+   refused:output.includes("D273 uninstall refused:")&&output.includes("D273 დეინსტალაციაზე უარი:"),
+   partial:output.includes("D273 uninstall incomplete:")&&output.includes("D273 დეინსტალაცია ბოლომდე ვერ შესრულდა:")};
+ };
+ const kept=(name,h)=>assert(fs.existsSync(path.join(h.sub,"UserData","sentinel"))&&fs.existsSync(path.join(h.home,"foreign-bb","sentinel")),name+": user data or foreign BB touched");
+ const removed=(name,h,mode)=>{
+  const r=run(h,mode);
+  assert.equal(r.status,0,name+": "+r.output);
+  assert(!r.refused&&!r.partial,name);
+  assert(!fs.existsSync(path.join(h.target,"bb.exe"))&&!fs.existsSync(h.setup)&&!fs.existsSync(path.join(h.sub,"Cache")),name+": owned item left");
+  assert.deepEqual(fs.readdirSync(h.sub).filter(x=>x.startsWith(".suliko-")),[],name+": marker left");
+  kept(name,h);
+  console.log("D273_WIN_"+name.toUpperCase()+"_REMOVED_USER_DATA_PRESERVED=PASS");
+ };
+ const refusedUntouched=(name,h,reason)=>{
+  const before=snapshot(h.home),r=run(h);
+  assert(r.status!==0&&r.refused&&!r.partial,name+": bilingual refusal missing: "+r.output);
+  assert(r.flat.includes(reason.replace(/\s/g,"")),name+": wrong reason: "+r.output);
+  assert.deepEqual(snapshot(h.home),before,name+": refusal changed files");
+  console.log("D273_WIN_"+name.toUpperCase()+"_REFUSED_NO_FILE_CHANGE=PASS");
+ };
+ const incomplete=(name,h,mode,en,ka)=>{
+  const r=run(h,mode);
+  assert(r.status!==0&&r.partial&&!r.refused,name+": bilingual partial message missing: "+r.output);
+  for(const part of [...en,...ka])assert(r.output.includes(part),name+": missing \""+part+"\": "+r.output);
+  kept(name,h);
+  console.log("D273_WIN_"+name.toUpperCase()+"_PARTIAL_REPORTED=PASS");
+  return r;
+ };
+ const rerun="run the same uninstall command again";
+ // F-03: only the cached installer is missing.
+ removed("cached-installer-missing",make("cached-installer-missing"));
+ {
+  const h=make("cached-installer-changed");put(h.payload,"changed");
+  refusedUntouched("cached-installer-changed",h,"SHA-256 mismatch");
+  const d=make("cached-installer-directory");fs.mkdirSync(d.payload);
+  refusedUntouched("cached-installer-directory",d,"Expected a regular file");
+  // A link whose target is gone is redirected, not missing.
+  const l=make("cached-installer-link");fs.symlinkSync(path.join(l.home,"no-such-folder"),l.payload,"junction");
+  refusedUntouched("cached-installer-link",l,"Expected a regular file");
+ }
+ {
+  // F-02: the plugin setup is checked before the first deletion, not during it.
+  const h=make("foreign-setup-file");put(path.join(h.setup,"user-file.txt"),"user");
+  refusedUntouched("foreign-setup-file",h,"D165 owned provision check failed");
+ }
+ {
+  // F-02: BB's uninstaller fails after the plugin setup is gone; the advised rerun works.
+  const h=make("app-uninstall-failed"),r=incomplete("app-uninstall-failed",h,"app-fails",
+   ["Already removed: the Suliko plugin setup (UserSetup). Preserved: the BB app (InstalledBB), possibly only in part",rerun],
+   ["უკვე წაშლილია: Suliko-ს პლაგინების საქაღალდე (UserSetup). შენარჩუნებულია: BB აპი (InstalledBB), შესაძლოა მხოლოდ ნაწილობრივ"]);
+  assert(r.flat.includes("User-onlyNSISuninstalldidnotfinishcleanly")&&!fs.existsSync(h.setup)&&fs.existsSync(path.join(h.target,"bb.exe")));
+  removed("app-uninstall-rerun",h);
+ }
+ {
+  // No plugin setup: a failed uninstaller must not be called "nothing removed".
+  const h=make("app-only-failed");fs.rmSync(h.setup,{recursive:true});
+  incomplete("app-only-failed",h,"app-fails",["Already removed: nothing that could be confirmed. Preserved: the BB app (InstalledBB), possibly only in part"],["უკვე წაშლილია: დადასტურებულად არაფერი."]);
+ }
+ {
+  // The app is gone but its marker remains: a rerun would be refused, so do not advise one.
+  const h=make("app-gone-but-failed"),r=incomplete("app-gone-but-failed",h,"app-gone-but-failed",
+   ["Already removed: the Suliko plugin setup (UserSetup); the BB app (InstalledBB). Preserved: BB user data (UserData) and any foreign BB.","A new run would be refused"],["ხელახალ გაშვებაზე უარს მიიღებთ"]);
+  assert(!r.output.includes(rerun));
+ }
+ {
+  // A half-deleted plugin setup needs a step that works, not a plain rerun.
+  const h=make("setup-half"),r=incomplete("setup-half",h,"setup-fails",
+   ["the Suliko plugin setup (UserSetup), possibly only in part","then run the uninstall again: "+h.setup],["დეინსტალაცია ხელახლა გაუშვით: "+h.setup]);
+  assert(!r.output.includes(rerun)&&fs.existsSync(path.join(h.target,"bb.exe")));
+  fs.renameSync(h.setup,path.join(h.home,"foreign-bb","trashed"));
+  removed("setup-half-trashed",h);
+ }
+}
 // D292 macOS removal rule. Each case has a valid Suliko marker, an owned plugin
 // setup and a verified-looking bundle; only signer identity and timing differ.
 const macAsset="bb-0.49.0-arm64.dmg",macSha="5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17";
@@ -115,6 +225,13 @@ function assertRefusedUntouched(name,h,extra,status=1){
  console.log("D292_"+name.toUpperCase()+"_REFUSED_NO_FILE_CHANGE=PASS");
  return r;
 }
+// F-06: for a signer case the refusal must come from the signer check itself, and
+// the "move it to the Trash" step must never be offered for somebody else's app.
+function assertSignerRefused(name,h,extra){
+ const r=assertRefusedUntouched(name,h,extra);
+ assert(r.output.includes("not the pinned BB publisher"),name+": refused for another reason: "+r.output);
+ assert(!r.output.includes("to the Trash")&&!r.output.includes("სანაგვეში"),name+": Trash step offered for an unverified app");
+}
 function assertRemoved(name,h,extra){
  const r=uninstall(h,extra);
  assert.equal(r.status,0,name+": "+r.output);
@@ -143,8 +260,8 @@ if(!win){
  const tool=(name,text)=>{put(path.join(bin,name),"#!/bin/bash\n"+text);fs.chmodSync(path.join(bin,name),0o700);};
  if(!mac)tool("uname",'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac\n');
  // SIGNER = "<team> <identifier>"; an absent file is an unsigned bundle.
- tool("codesign",`req=""; app=""
-while [[ $# -gt 0 ]]; do case "$1" in -R) req="$2"; shift 2;; -*) shift;; *) app="$1"; shift;; esac; done
+ tool("codesign",`req=""; app=""; strict=0
+while [[ $# -gt 0 ]]; do case "$1" in --strict) strict=1; shift;; -R) req="$2"; shift 2;; -*) shift;; *) app="$1"; shift;; esac; done
 echo x >>"$D292_CALLS"; n="$(wc -l <"$D292_CALLS" | tr -d ' ')"
 if [[ "$n" = 2 ]]; then
  case "\${D292_SECOND:-}" in
@@ -155,6 +272,8 @@ if [[ "$n" = 2 ]]; then
  esac
 fi
 [[ -f "$app/SIGNER" ]] || exit 1
+# EXTRA = data that only the strict check rejects, such as Finder information.
+[[ "$strict" = 1 && -f "$app/EXTRA" ]] && exit 1
 read -r team id <"$app/SIGNER"
 [[ -z "$req" ]] && exit 0
 [[ "$req" = "="* && "$req" = *"identifier \\"$id\\""* && "$req" = *"subject.OU] = \\"$team\\""* ]]
@@ -176,7 +295,19 @@ exec /bin/rm "$@"
   return [h,{PATH:bin+path.delimiter+e.PATH,D292_CALLS:path.join(root,"calls-"+name),...extra}];
  };
  for(const [name,signer] of [["adhoc","- dev.bb.desktop"],["foreign-team","ABCDE12345 dev.bb.desktop"],["foreign-bundle-id",team+" dev.other.app"],["unsigned",null]])
-  assertRefusedUntouched("stub-"+name,...make(name,signer));
+  assertSignerRefused("stub-"+name,...make(name,signer));
+ {
+  // F-05: a genuine app that only the strict check rejects. The printed step works.
+  const [h,extra]=make("extra-data",good);put(path.join(h.app,"EXTRA"),"");
+  const r=assertRefusedUntouched("stub-extra-data",h,extra);
+  for(const part of ["quit BB, move bb.app from ~/Applications to the Trash yourself, then run the same uninstall again","სანაგვეში"])assert(r.output.includes(part),"extra data: step missing: "+part);
+  assert(!r.output.includes("not the pinned BB publisher")&&!r.output.includes("use support"),"extra data: misleading reason");
+  fs.renameSync(h.app,path.join(h.home,"foreign-bb","trashed"));
+  assertRemoved("stub-extra-data-trashed",h,extra);
+  // The same extra data on somebody else's app: plain refusal, no such step.
+  const [f,more]=make("extra-data-foreign","ABCDE12345 dev.bb.desktop");put(path.join(f.app,"EXTRA"),"");
+  assertSignerRefused("stub-extra-data-foreign",f,more);
+ }
  {
   // Marker missing: Suliko has no right to delete the app, even a genuine one.
   // It is preserved (exit 0, D141 contract); only marked Suliko items go.
@@ -327,15 +458,25 @@ if(mac){
    const c=fromSpare("native-official-resigned");
    ok("codesign",["--force","--deep","--sign","-",c.app]);
    assert(plainValid(c.app),"re-signed fixture must be validly signed");
-   assertRefusedUntouched("native-official-resigned",c);
+   assertSignerRefused("native-official-resigned",c);
   });
   native("official-tampered-refused",()=>{
    const c=fromSpare("native-official-tampered"),extraFile=path.join(c.app,"Contents","Resources","d292-tamper.txt");
    put(extraFile,"tampered");
-   assertRefusedUntouched("native-official-tampered",c);
+   assertSignerRefused("native-official-tampered",c);
    // Only the added file made the difference.
    fs.unlinkSync(extraFile);
    assertRemoved("native-official-untampered",c);
+  });
+  native("official-finder-info-refused-with-step",()=>{
+   // F-05: Finder information on the main executable, as in Apple's QA1940.
+   const c=fromSpare("native-official-finder-info"),exe=path.join(c.app,"Contents","MacOS","bb");
+   ok("xattr",["-wx","com.apple.FinderInfo","4150504C3F3F3F3F"+"00".repeat(24),exe]);
+   assert(!plainValid(c.app)&&verify(c.app,"--deep").status===0,"fixture must fail only the strict check: "+brief(verify(c.app,"--deep","--strict"))+"; "+brief(verify(c.app,"--deep")));
+   const r=assertRefusedUntouched("native-official-finder-info",c);
+   assert(r.output.includes("to the Trash yourself")&&r.output.includes("სანაგვეში"),"working step missing");
+   fs.renameSync(c.app,path.join(c.home,"foreign-bb","trashed"));
+   assertRemoved("native-official-finder-info-trashed",c);
   });
  }
  // A minimal bundle with the right bundle identifier and a real ad-hoc signature.
@@ -351,7 +492,7 @@ if(mac){
   // The old check (signature validity only) accepted and deleted this bundle.
   const h=adhocHome("native-adhoc");
   assert(plainValid(h.app),"ad-hoc fixture must be validly signed");
-  assertRefusedUntouched("native-adhoc",h);
+  assertSignerRefused("native-adhoc",h);
  });
  native("foreign-publisher-refused",()=>{
   // Real Developer ID code of another publisher. Which preinstalled app still
@@ -420,7 +561,7 @@ if(mac){
   }
   // Control: apart from the Apple clauses this forgery satisfies the rule.
   assert(satisfies(forged.app,'identifier "dev.bb.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "'+team+'"'),"self-signed fixture does not carry the copied identity");
-  assertRefusedUntouched("native-self-signed-copied-ou",forged);
+  assertSignerRefused("native-self-signed-copied-ou",forged);
  });
  assert.deepEqual(failed,[],"native macOS cases failed");
 }

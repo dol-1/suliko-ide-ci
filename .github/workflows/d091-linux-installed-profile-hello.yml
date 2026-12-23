@@ -5,7 +5,8 @@ concurrency:
 on:
   workflow_call:
   push:
-    branches: [main, feat/d091-linux-installed-profile-hello, feat/d131-linux-installed-hello-main-gate, feat/d134-linux-appimage-installed-hello, feat/d273-actionable-uninstall-refusal]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d091-linux-installed-profile-hello.yml'
       - 'scripts/suliko-setup.sh'

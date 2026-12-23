@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [main, feat/d058-linux-user-stage, fix/d110-linux-direct-helper-guards-current-main, fix/d112-linux-euid-guard, feat/d273-actionable-uninstall-refusal]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - scripts/suliko-stage-linux.sh
       - scripts/suliko-setup.sh

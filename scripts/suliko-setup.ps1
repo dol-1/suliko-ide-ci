@@ -84,6 +84,74 @@ function Assert-ManagedCachePath {
     }
   }
 }
+function Write-D273Incomplete {
+  # D273: a step after the first deletion failed. Say what is gone and what is still there, from
+  # the disk; the deletion phase below records only what was present and what was started.
+  $removed = @(); $kept = @()
+  $appGone = -not (Test-Path -LiteralPath (Join-Path $installTarget 'bb.exe'))
+  $setupLeft = Test-Path -LiteralPath $d165root
+  $rerun = Get-D273RerunState
+  $setup = @('the Suliko plugin setup (UserSetup)', 'Suliko-ს პლაგინების საქაღალდე (UserSetup)')
+  $partly = @(', possibly only in part', ', შესაძლოა მხოლოდ ნაწილობრივ')
+  if ($setupPresent -and -not $setupLeft) { $removed += ,$setup }
+  elseif ($setupStarted -and -not (Test-OwnSetup)) { $removed += ,@(($setup[0] + $partly[0]), ($setup[1] + $partly[1])) }
+  elseif ($setupLeft) { $kept += ,$setup }
+  $app = @('the BB app (InstalledBB)', 'BB აპი (InstalledBB)')
+  # $process exists only after BB's uninstaller was started.
+  if ($null -ne $process -and $appGone) { $removed += ,$app }
+  elseif ($null -ne $process) { $kept += ,@(($app[0] + $partly[0]), ($app[1] + $partly[1])) }
+  elseif (-not $appGone) { $kept += ,$app }
+  $installer = @('the downloaded BB installer', 'BB-ის ჩამოტვირთული ინსტალერი')
+  if ($null -ne (Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue)) { $kept += ,$installer }
+  elseif ($installerPresent) { $removed += ,$installer }
+  $kept += ,@('BB user data (UserData) and any foreign BB', 'BB-ის მონაცემები (UserData) და უცხო BB')
+  if ($removed.Count -eq 0) {
+    if ($null -eq $process) { Write-D273Refusal; return }
+    $removed += ,@('nothing that could be confirmed', 'დადასტურებულად არაფერი')
+  }
+  # Advise a rerun only where it can succeed.
+  $advice = switch ($rerun) {
+    'ok' { @('Quit BB completely, wait a minute and run the same uninstall command again; if it is refused again, leave the remaining files as they are.',
+      'სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე ბრძანება ხელახლა გაუშვით; თუ კვლავ უარს მიიღებთ, დარჩენილი ფაილები უცვლელად დატოვეთ.') }
+    'setup' { @("A new run would be refused because the plugin setup is incomplete or changed. If you keep no files of your own in it, move this folder to the Recycle Bin, then run the uninstall again: $d165root",
+      "ხელახალ გაშვებაზე უარს მიიღებთ, რადგან პლაგინების საქაღალდე არასრულია ან შეცვლილია. თუ მასში თქვენი ფაილები არ გაქვთ, გადაიტანეთ ეს საქაღალდე სანაგვეში (Recycle Bin) და შემდეგ დეინსტალაცია ხელახლა გაუშვით: $d165root") }
+    default { @('A new run would be refused; leave the remaining files as they are.', 'ხელახალ გაშვებაზე უარს მიიღებთ; დარჩენილი ფაილები უცვლელად დატოვეთ.') }
+  }
+  $list = { param($pairs, $language) ($pairs | ForEach-Object { $_[$language] }) -join '; ' }
+  $message = "D273 uninstall incomplete: a later step could not be verified or finished, so removal stopped. Already removed: $(& $list $removed 0). Preserved: $(& $list $kept 0). Do not change the remaining Suliko marker files. $($advice[0])" + [Environment]::NewLine +
+    "D273 დეინსტალაცია ბოლომდე ვერ შესრულდა: ერთ-ერთი შემდეგი ნაბიჯი ვერ დადასტურდა ან ვერ დასრულდა, ამიტომ წაშლა შეჩერდა. უკვე წაშლილია: $(& $list $removed 1). შენარჩუნებულია: $(& $list $kept 1). Suliko-ს დარჩენილი ჩანაწერები არ შეცვალოთ. $($advice[1])" + [Environment]::NewLine
+  $bytes = [Text.Encoding]::UTF8.GetBytes($message)
+  $stderr = [Console]::OpenStandardError()
+  $stderr.Write($bytes, 0, $bytes.Length)
+  $stderr.Flush()
+}
+function Get-D273RerunState {
+  # Read-only: would the checks before the first deletion pass now? ok | setup | refused
+  try {
+    if ($null -ne (Get-Item -LiteralPath $installedMarker -Force -ErrorAction SilentlyContinue)) {
+      $ownerHash = Assert-OwnInstalledMarker
+      Get-Item -LiteralPath (Join-Path $installTarget 'bb.exe') -Force -ErrorAction Stop | Out-Null
+      if ((Get-FileHash -LiteralPath (Join-Path $installTarget 'Uninstall bb.exe') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ownerHash) { return 'refused' }
+    }
+    if ($null -ne (Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue)) { Test-CachedInstaller | Out-Null }
+  } catch { return 'refused' }
+  if (-not (Test-OwnSetup)) { return 'setup' }
+  return 'ok'
+}
+function Test-OwnSetup {
+  # Read-only: the plugin setup is gone, or its own uninstall check accepts it.
+  if (-not (Test-Path -LiteralPath $d165root)) { return $true }
+  & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-uninstall *> $null
+  return $LASTEXITCODE -eq 0
+}
+function Test-CachedInstaller {
+  # True: present and verified. False: missing, for example deleted by the user, so there is
+  # nothing to delete. A changed, redirected, nonregular or unreadable file still throws.
+  try { Get-Item -LiteralPath $dest -Force -ErrorAction Stop | Out-Null }
+  catch [System.Management.Automation.ItemNotFoundException] { return $false }
+  Assert-Hash $dest | Out-Null
+  return $true
+}
 function Assert-Hash([string]$Path) {
   $item = Get-Item -LiteralPath $Path -ErrorAction Stop
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -125,16 +193,26 @@ if ($Uninstall) {
       }
       $record = [IO.File]::ReadAllText($marker).TrimEnd([char[]]@("`r","`n"))
       if ($record -cne $markerRecord) { throw 'Unrecognized ownership marker; preserving cache' }
-      # For matching records, refuse changed/missing/corrupted/redirected payloads.
-      Assert-Hash $dest | Out-Null
+      # For matching records, refuse changed/corrupted/redirected payloads.
+      Test-CachedInstaller | Out-Null
     }
   } catch { Write-D273Refusal; throw }
   $d165root = Join-Path $env:LOCALAPPDATA 'SulikoIDE\UserSetup'
+  $deleting = $false; $setupStarted = $false; $process = $null
+  $setupPresent = Test-Path -LiteralPath $d165root
+  $installerPresent = Test-Path -LiteralPath $dest
+  # Covers the rest of this block: no silent partial uninstall. The original error follows.
+  trap { if ($deleting) { Write-D273Incomplete }; break }
   if (Test-Path -LiteralPath $d165root -PathType Container) {
     if ((& node --version) -cne 'v22.19.0') { throw 'Cannot safely uninstall tracked D165 provision without pinned Node' }
+    # Last check before the first deletion.
+    & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-uninstall | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-D273Refusal; throw 'D165 owned provision check failed; nothing was deleted' }
+    $deleting = $true; $setupStarted = $true
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --uninstall
     if ($LASTEXITCODE -ne 0) { throw 'D165 owned provision cleanup failed' }
   }
+  $deleting = $true
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
   if ($null -ne (Get-Item -LiteralPath $installedMarker -Force -ErrorAction SilentlyContinue)) {
@@ -160,9 +238,8 @@ if ($Uninstall) {
     }
     $record = [IO.File]::ReadAllText($marker).TrimEnd([char[]]@("`r","`n"))
     if ($record -cne $markerRecord) { throw 'Unrecognized ownership marker; preserving cache' }
-    # For matching records, refuse changed/missing/corrupted/redirected payloads.
-    Assert-Hash $dest | Out-Null
-    [IO.File]::Delete($dest)
+    # For matching records, refuse changed/corrupted/redirected payloads.
+    if (Test-CachedInstaller) { [IO.File]::Delete($dest) }
     [IO.File]::Delete($marker)
   }
   if (Test-Path -LiteralPath $cache -PathType Container) {
