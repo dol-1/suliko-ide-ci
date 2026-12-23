@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'dol-1/suliko-ide-ci' -or $env:RUNNER_OS -cne 'Windows') { throw 'D293 test is public Windows CI only' }
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$setup = Join-Path $PSScriptRoot 'suliko-setup.ps1'
+$setupReal = Join-Path $PSScriptRoot 'suliko-setup.ps1'
 $appId = '2d84d6a4-3903-54d3-a782-c944fbc4ea95'
 $sha = '201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f'
 $softKey = "Software\$appId"
@@ -46,10 +46,19 @@ foreach ($v in $views) {
   $b.Dispose()
 }
 $originalLocal = $env:LOCALAPPDATA
+$originalPath = $env:PATH
+# Independent of the product code: fsutil prints the same 64-bit NTFS file ID in 128-bit form.
+function Get-Id([string]$file) {
+  $text = (& fsutil file queryFileID $file) -join ' '
+  if ($LASTEXITCODE -ne 0 -or $text -notmatch '0x[0-9a-fA-F]{16}([0-9a-fA-F]{16})') { throw 'D293 fixture file ID unavailable' }
+  return $Matches[1].ToLowerInvariant()
+}
 $failed = [Collections.Generic.List[string]]::new()
 $index = 0
-function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$register, [string]$expect) {
-  # $expect: a D293 category token = refusal; 'pass:<text>' = D293 lets it through and <text> follows.
+function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$register, [string]$expect, [string]$setup = $setupReal, [bool]$mustFail = $false) {
+  # $expect: a D293 category token = refusal; 'pass:<text>' = D293 lets it through and <text> follows;
+  # 'done:<text>' = exit 0 with <text>. $expect 'late:<category>' = refusal by the second check only:
+  # a fake node, called between the two checks, registers the user's own BB.
   $script:index++
   $local = Join-Path $env:RUNNER_TEMP "d293-unit-$($script:index)"
   $root = Join-Path $local 'SulikoIDE'
@@ -60,12 +69,14 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
   [IO.File]::WriteAllText((Join-Path $userBb 'Uninstall bb.exe'), 'synthetic user uninstaller')
   # Must survive: proves that a refusal comes before the plugin-setup cleanup. Left out where
   # the uninstall must go on, because that cleanup needs Node and a real plugin setup.
-  if (-not ($expect.StartsWith('pass:') -and $mode -ceq 'Uninstall')) {
+  if (-not ($expect -match '^(pass|done):' -and $mode -ceq 'Uninstall')) {
     New-Item -ItemType Directory -Path (Join-Path $root 'UserSetup') | Out-Null
     [IO.File]::WriteAllText((Join-Path $root 'UserSetup\sentinel.txt'), 'synthetic sentinel')
   }
   if ($mode -ceq 'Install') { [IO.File]::WriteAllText((Join-Path $root 'Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256'), 'not a Suliko record') }
-  # owned = marker + witness; owned-replaced / owned-forged = witness missing / different.
+  # owned = marker + witness; owned-replaced / owned-forged = witness missing / different;
+  # owned-recreated = witness intact, uninstaller deleted and written again with the same bytes;
+  # owned-gone = marker only, program folder removed.
   if ($marker.StartsWith('owned')) {
     New-Item -ItemType Directory -Path $target | Out-Null
     [IO.File]::WriteAllText((Join-Path $target 'bb.exe'), 'synthetic suliko bb')
@@ -75,23 +86,38 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
     $record = "SULIKO-IDE-USER-NSIS-v2 bb-0.49.0-x64.exe $sha uninstaller-sha256=$h`n"
     [IO.File]::WriteAllText((Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256'), $record)
     $witness = Join-Path $target '.suliko-installed-copy'
-    if ($marker -ceq 'owned') { [IO.File]::WriteAllText($witness, $record) }
+    if ($marker -cin 'owned', 'owned-recreated') {
+      [IO.File]::WriteAllText($witness, "$($record.TrimEnd()) bb=$(Get-Id (Join-Path $target 'bb.exe')) uninstaller=$(Get-Id $u)`n")
+    }
+    if ($marker -ceq 'owned-recreated') { [IO.File]::Delete($u); [IO.File]::WriteAllText($u, 'synthetic suliko uninstaller') }
+    if ($marker -ceq 'owned-gone') { Remove-Item -LiteralPath $target -Recurse -Force }
     if ($marker -ceq 'owned-forged') { [IO.File]::WriteAllText($witness, 'not a Suliko record') }
   }
   try {
     & $register $target $userBb
     $before = Get-State $local
     $env:LOCALAPPDATA = $local
+    if ($expect.StartsWith('late:')) {
+      $fake = Join-Path $local 'fake-node'
+      New-Item -ItemType Directory -Path $fake | Out-Null
+      @('@echo off', 'if "%~1"=="--version" (echo v22.19.0& exit /b 0)',
+        "reg add `"HKCU\$softKey`" /v InstallLocation /d `"$userBb`" /f >nul", 'exit /b %errorlevel%') | Set-Content -LiteralPath (Join-Path $fake 'node.cmd') -Encoding ascii
+      $env:PATH = "$fake;$originalPath"
+    }
     # Typed: an untyped one-element result unwraps to a string, which splats as characters.
     [string[]]$arguments = if ($mode -ceq 'Install') { @('-Install', '-AllowUnsignedVerified') } else { @('-Uninstall') }
     $text = & pwsh -NoProfile -NonInteractive -File $setup @arguments 2>&1 | Out-String
     $code = $LASTEXITCODE
-    $env:LOCALAPPDATA = $originalLocal
+    $env:LOCALAPPDATA = $originalLocal; $env:PATH = $originalPath
     # Error rendering may wrap lines and add a gutter; compare without whitespace and bars.
     $flat = $text -replace '[\s|]', ''
     $problems = @()
-    if ($code -eq 0) { $problems += 'exit-zero' }
-    if ($expect.StartsWith('pass:')) {
+    if (($code -eq 0) -ne $expect.StartsWith('done:')) { $problems += "exit-$code" }
+    if ($expect.StartsWith('done:')) {
+      if (-not $flat.Contains(($expect.Substring(5) -replace '\s', ''))) { $problems += 'expected-text-missing' }
+      if (Test-Path -LiteralPath (Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256')) { $problems += 'marker-left' }
+      if (@(Get-ChildItem -LiteralPath $userBb).Count -ne 2) { $problems += 'user-bb-touched' }
+    } elseif ($expect.StartsWith('pass:')) {
       if ($flat.Contains('D293')) { $problems += 'unexpected-d293-refusal' }
       if (-not $flat.Contains(($expect.Substring(5) -replace '\s', ''))) { $problems += 'expected-next-step-not-reached' }
     } else {
@@ -99,13 +125,18 @@ function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$
       if (-not $flat.Contains("D293${word}refused:")) { $problems += 'no-english-text' }
       $ka = if ($mode -ceq 'Install') { 'D293 ინსტალაციაზე უარი:' } else { 'D293 დეინსტალაციაზე უარი:' }
       if (-not $flat.Contains(($ka -replace '\s', ''))) { $problems += 'no-georgian-text' }
-      if (-not $flat.Contains("category=$expect")) { $problems += 'wrong-category' }
+      if (-not $flat.Contains("category=$($expect -replace '^late:', ''))")) { $problems += 'wrong-category' }
+      if ($expect.StartsWith('late:') -and -not $flat.Contains('pluginsetupmayalreadyhavebeenremoved')) { $problems += 'not-the-second-check' }
     }
-    $mayTouchSetup = $expect.StartsWith('pass:') -and $mode -ceq 'Uninstall'
+    $mayTouchSetup = $expect -match '^(pass|done|late):' -and $mode -ceq 'Uninstall'
     if (-not $mayTouchSetup -and (Get-State $local) -cne $before) { $problems += 'state-changed' }
-    if ($problems.Count) { $failed.Add($name); Write-Output "D293_UNIT $name FAIL $($problems -join ',')" }
+    if ($expect.StartsWith('late:') -and -not (Test-Path -LiteralPath (Join-Path $target 'bb.exe'))) { $problems += 'program-removed' }
+    if ($mustFail) {
+      if ($problems -ccontains 'no-english-text') { Write-Output "D293_UNIT $name PASS mutation detected: $($problems -join ',')" }
+      else { $failed.Add($name); Write-Output "D293_UNIT $name FAIL mutation not detected" }
+    } elseif ($problems.Count) { $failed.Add($name); Write-Output "D293_UNIT $name FAIL $($problems -join ',')" }
     else { Write-Output "D293_UNIT $name PASS" }
-  } finally { $env:LOCALAPPDATA = $originalLocal; Clear-Fake }
+  } finally { $env:LOCALAPPDATA = $originalLocal; $env:PATH = $originalPath; Clear-Fake }
 }
 $noReg = { param($t, $u) }
 $user = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u "`"$u\Uninstall bb.exe`" /currentuser" }
@@ -138,7 +169,18 @@ Test-Case 'install-own-target-incomplete' 'Install' 'owned' $ownOnlyLocation 're
 Test-Case 'uninstall-own-target' 'Uninstall' 'owned' $own 'pass:Start-Process'
 Test-Case 'uninstall-copy-replaced' 'Uninstall' 'owned-replaced' $own 'copy-replaced'
 Test-Case 'uninstall-copy-forged' 'Uninstall' 'owned-forged' $own 'copy-replaced'
-Test-Case 'uninstall-no-registration' 'Uninstall' 'owned' $noReg 'registration-incomplete'
+Test-Case 'uninstall-uninstaller-recreated' 'Uninstall' 'owned-recreated' $own 'copy-replaced'
+Test-Case 'uninstall-no-registration' 'Uninstall' 'owned' $noReg 'registration-missing'
+Test-Case 'uninstall-bb-already-gone' 'Uninstall' 'owned-gone' $noReg 'done:BB was already removed'
+Test-Case 'uninstall-gone-but-user-bb-registered' 'Uninstall' 'owned-gone' $user 'registered-elsewhere'
+Test-Case 'uninstall-user-bb-between-checks' 'Uninstall' 'owned' $own 'late:registered-elsewhere'
+# Mutation: without the second check the same fixture must fail.
+$source = [IO.File]::ReadAllText($setupReal)
+$line = "if (`$blocker -cne 'none') { Deny-D293Uninstall `$blocker `$true }"
+if ([regex]::Matches($source, [regex]::Escape($line)).Count -ne 1) { throw 'D293 second uninstall check not found exactly once' }
+$mutant = Join-Path $env:RUNNER_TEMP 'd293-mutant-uninstall.ps1'
+[IO.File]::WriteAllText($mutant, $source.Replace($line, ''))
+Test-Case 'mutant-without-second-uninstall-check' 'Uninstall' 'owned' $own 'late:registered-elsewhere' $mutant $true
 Test-Case 'uninstall-own-incomplete' 'Uninstall' 'owned' $ownOnlyLocation 'registration-incomplete'
 Test-Case 'uninstall-repointed' 'Uninstall' 'owned' $user 'registered-elsewhere'
 Test-Case 'uninstall-foreign-uninstall-string' 'Uninstall' 'owned' $splitUninstall 'registered-elsewhere'

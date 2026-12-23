@@ -3,7 +3,7 @@
 # RED means unsafe or not proven. Derived from the D293 measurement (run 51284646882).
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder')][string]$Scenario,
+  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder','D-uninstaller-missing','E-uninstall-string-missing','F-bb-removed-by-user','G-registered-during-setup')][string]$Scenario,
   [Parameter(Mandatory)][string]$CandidateFile
 )
 $ErrorActionPreference = 'Stop'
@@ -77,12 +77,17 @@ function Get-Snapshot([string]$userBb) {
     'BB shortcuts' = Get-Shortcuts
   }
 }
+function Test-Registered($snapshot) {
+  # An empty "before" would make "unchanged" meaningless.
+  Check ($snapshot['BB registry values'].Contains('InstallLocation=') -and $snapshot['BB registry values'].Contains('UninstallString=')) 'precondition: BB registration present'
+  Check ([bool]$snapshot['BB shortcuts']) 'precondition: BB shortcuts present'
+}
 function Assert-Unchanged($before, $after, [string]$when) {
   foreach ($k in $before.Keys) { Check ($before[$k] -ceq $after[$k]) "$when unchanged: $k" }
   Check (Test-Sentinels) "$when unchanged: all user sentinels"
 }
-function Invoke-Setup([string[]]$arguments) {
-  $out = & pwsh -NoProfile -NonInteractive -File $setup @arguments 2>&1
+function Invoke-Setup([string[]]$arguments, [string]$file = $setup) {
+  $out = & pwsh -NoProfile -NonInteractive -File $file @arguments 2>&1
   $code = $LASTEXITCODE
   # Captured text is never printed: only fixed tokens are.
   $flat = ((@($out | ForEach-Object { [string]$_ }) -join "`n") -replace '[\s|]', '')
@@ -130,6 +135,7 @@ if ($Scenario -ceq 'A-foreign-bb') {
   Add-Sentinel $userBb
   Add-Sentinel (Join-Path $env:LOCALAPPDATA 'Programs')
   $before = Get-Snapshot $userBb
+  Test-Registered $before
   $r = Invoke-Setup $install
   Test-Refusal $r 'install' $kaInstall
   Check ($r.Flat.Contains('category=registered-elsewhere)')) 'install names the category registered-elsewhere'
@@ -139,6 +145,45 @@ if ($Scenario -ceq 'A-foreign-bb') {
   $r = Invoke-Setup @('-Uninstall')
   Check ($r.Code -eq 0) 'uninstall without a Suliko install exits 0'
   Assert-Unchanged $before (Get-Snapshot $userBb) 'after uninstall without a Suliko install'
+} elseif ($Scenario -ceq 'G-registered-during-setup') {
+  # Setup creates its cache folder after the first check and then downloads the installer.
+  # A registration that appears in that window must be caught by the second check.
+  $key = 'HKCU:\Software\2d84d6a4-3903-54d3-a782-c944fbc4ea95'
+  $userBb = Join-Path $env:RUNNER_TEMP 'd293-late-user-bb'
+  Add-Sentinel $userBb
+  $mutant = Join-Path $PSScriptRoot 'd293-mutant-install.ps1'
+  $source = [IO.File]::ReadAllText($setup)
+  $line = 'Assert-NoForeignBbBeforeInstall $true'
+  if ([regex]::Matches($source, [regex]::Escape($line)).Count -ne 1) { throw 'second install check not found exactly once' }
+  [IO.File]::WriteAllText($mutant, $source.Replace($line, ''))
+  foreach ($file in $setup, $mutant) {
+    $ready = Join-Path $env:RUNNER_TEMP "d293-ready-$(Split-Path $file -Leaf)"
+    $job = Start-Job -ArgumentList (Join-Path $sulikoRoot 'Cache'), $key, $userBb, $ready -ScriptBlock {
+      param($cache, $key, $place, $ready)
+      [IO.File]::WriteAllText($ready, 'ready')
+      $until = [DateTime]::UtcNow.AddMinutes(5)
+      while (-not (Test-Path -LiteralPath $cache)) { if ([DateTime]::UtcNow -gt $until) { throw 'no cache folder' }; Start-Sleep -Milliseconds 20 }
+      New-Item -Path $key -Force | Out-Null
+      New-ItemProperty -LiteralPath $key -Name InstallLocation -Value $place -Force | Out-Null
+    }
+    for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $ready); $i++) { Start-Sleep -Milliseconds 200 }
+    if (-not (Test-Path -LiteralPath $ready)) { throw 'late registration job did not start' }
+    $r = Invoke-Setup @('-Install', '-AllowUnsignedVerified') $file
+    Wait-Job $job -Timeout 60 | Out-Null
+    if ($job.State -cne 'Completed') { throw 'late registration was not written' }
+    if ($file -ceq $setup) {
+      Test-Refusal $r 'install' $kaInstall
+      Check ($r.Flat.Contains('category=registered-elsewhere)')) 'install names the category registered-elsewhere'
+      Check ($r.Flat.Contains('thisrunwroteonlytoSuliko')) 'the refusal comes from the second check'
+      Check (-not (Test-Path -LiteralPath $target)) "BB's installer was not started"
+      Check ([string](Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ceq $userBb) 'the late registration is unchanged'
+      Check (Test-Sentinels) 'all user sentinels kept'
+      Remove-Item -LiteralPath $key -Recurse -Force
+      Remove-Item -LiteralPath $sulikoRoot -Recurse -Force
+    } else {
+      Check (Test-Path -LiteralPath (Join-Path $target 'bb.exe')) "mutation without the second check starts BB's installer (this test detects it)"
+    }
+  }
 } else {
   $r = Invoke-Setup $install
   Check ($r.Code -eq 0) 'Suliko install without a foreign BB exits 0'
@@ -163,15 +208,43 @@ if ($Scenario -ceq 'A-foreign-bb') {
         Check ($r.Code -eq 0) 'install after a clean uninstall exits 0'
       }
     }
+  } elseif ($Scenario -ceq 'F-bb-removed-by-user') {
+    Add-Sentinel (Join-Path $sulikoRoot 'UserData')
+    # What Windows Settings does: run the registered uninstall command.
+    $commands = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { [string]$_.GetValue('DisplayName') -match '^bb($|\s)' } | ForEach-Object { [string]$_.GetValue('UninstallString') })
+    if ($commands.Count -ne 1 -or $commands[0] -notmatch '^"([^"]+)" (/currentuser)$') { throw 'unexpected registered uninstall command' }
+    $p = Start-Process -FilePath $Matches[1] -ArgumentList @($Matches[2], '/S') -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw 'registered uninstaller failed' }
+    Check (-not (Test-Path -LiteralPath $target) -and -not (Get-BbRegistry)) 'precondition: BB folder and registration gone'
+    Check (Test-Path -LiteralPath $marker) 'precondition: Suliko marker left behind'
+    $r = Invoke-Setup @('-Uninstall')
+    Check ($r.Code -eq 0 -and $r.Flat.Contains('BBwasalreadyremoved')) 'uninstall finishes Suliko cleanup'
+    foreach ($name in 'Cache', 'UserSetup', (Split-Path $marker -Leaf)) { Check (-not (Test-Path -LiteralPath (Join-Path $sulikoRoot $name))) "Suliko leftover removed: $name" }
+    Check (Test-Sentinels) 'all user sentinels and UserData kept'
+    $r = Invoke-Setup $install
+    Check ($r.Code -eq 0) 'install works again'
+    $r = Invoke-Setup @('-Uninstall')
+    Check ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $target)) 'normal uninstall works again'
+    Check (Test-Sentinels) 'all user sentinels and UserData still kept'
   } else {
-    $extra = if ($Scenario -ceq 'C-user-installs-later-own-folder') { @("/D=$defaultBb") } else { @() }
+    $ownFolder = $Scenario -ceq 'C-user-installs-later-own-folder'
+    $witness = Join-Path $target '.suliko-installed-copy'
+    if ($Scenario -ceq 'D-uninstaller-missing') { [IO.File]::Delete((Join-Path $target 'Uninstall bb.exe')) }
+    if ($Scenario -ceq 'E-uninstall-string-missing') {
+      $keys = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { [string]$_.GetValue('DisplayName') -match '^bb($|\s)' })
+      if ($keys.Count -ne 1) { throw 'expected one BB uninstall key' }
+      Remove-ItemProperty -LiteralPath $keys[0].PSPath -Name UninstallString
+    }
+    $extra = if ($ownFolder) { @("/D=$defaultBb") } else { @() }
     $userBb = Install-UserBb $extra
-    Note "user BB landed in $userBb"
+    Check ($userBb -ieq $(if ($ownFolder) { $defaultBb } else { $target })) "precondition: user BB landed in the expected folder: $userBb"
+    Note "witness file survived the user install: $(Test-Path -LiteralPath $witness)"
     Note "Suliko's program folder after the user install: $(Get-Digest $target)"
     Add-Sentinel $userBb
     $before = Get-Snapshot $userBb
-    # The default run reuses Suliko's folder with an identical registration (RED run 51287510801).
-    $expected = if ($userBb -ieq $target) { 'copy-replaced' } else { 'registered-elsewhere' }
+    Test-Registered $before
+    # Without /D= the installer reuses Suliko's folder with an identical registration (RED run 51287510801).
+    $expected = if ($ownFolder) { 'registered-elsewhere' } else { 'copy-replaced' }
     $r = Invoke-Setup @('-Uninstall')
     Test-Refusal $r 'uninstall' $kaUninstall
     Check ($r.Flat.Contains("category=$expected)")) "uninstall names the category $expected"

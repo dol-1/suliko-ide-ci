@@ -8,6 +8,7 @@ on:
       - '.github/workflows/d293-windows-existing-bb-gate.yml'
       - 'scripts/d293-windows-existing-bb.test.ps1'
       - 'scripts/d293-windows-existing-bb-native.test.ps1'
+      - 'scripts/d202-windows-uninstaller-hash.test.ps1'
       - 'scripts/suliko-setup.ps1'
       - 'scripts/d165-user-provision.mjs'
       - 'marketplace/rc/EXPECTED_SHA.candidate'
@@ -80,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [A-foreign-bb, B-control, C-user-installs-later-default, C-user-installs-later-own-folder]
+        scenario: [A-foreign-bb, B-control, C-user-installs-later-default, C-user-installs-later-own-folder, D-uninstaller-missing, E-uninstall-string-missing, F-bb-removed-by-user, G-registered-during-setup]
     runs-on: windows-2025
     timeout-minutes: 30
     env:
