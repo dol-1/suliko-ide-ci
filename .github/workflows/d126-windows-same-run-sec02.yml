@@ -5,7 +5,7 @@ concurrency:
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
-    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d126-windows-same-run-sec02.yml'

@@ -5,7 +5,7 @@ concurrency:
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
-    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/d084-macos-user-app-install.yml'
       - 'scripts/suliko-setup.sh'
