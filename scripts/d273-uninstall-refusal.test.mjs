@@ -285,75 +285,140 @@ if(mac){
  // Without a pin this stays the synthetic-team copy: the refusal must come from
  // the real codesign requirement check, not from the empty-pin guard.
  const run=(file,args)=>spawnSync(file,args,{encoding:"utf8",timeout:300000,stdio:["ignore","pipe","pipe"]});
- const ok=(file,args)=>{const r=run(file,args);assert.equal(r.status,0,path.basename(file)+" failed");return r.stdout;};
+ const brief=r=>(r.error?String(r.error.code):"rc="+r.status)+" "+String(r.stderr??"").trim().replace(/\s+/g," ").slice(-400);
+ const ok=(file,args)=>{const r=run(file,args);assert.equal(r.status,0,path.basename(file)+" failed: "+brief(r));return r.stdout;};
  const satisfies=(app,req)=>run("codesign",["--verify","--deep","--strict","-R","="+req,app]).status===0;
- const plainValid=app=>run("codesign",["--verify","--deep","--strict",app]).status===0;
+ const verify=(app,...flags)=>run("codesign",["--verify",...flags,app]);
+ const plainValid=app=>verify(app,"--deep","--strict").status===0;
  const pinned=app=>satisfies(app,requirement);
- // Real ad-hoc signature with the right bundle identifier: the old check
- // (signature validity only) accepted and deleted exactly this bundle.
- const adhoc=macHome("native-adhoc"),exe=path.join(adhoc.app,"Contents","MacOS","bb");
- put(path.join(adhoc.app,"Contents","Info.plist"),'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.bb.desktop</string><key>CFBundleExecutable</key><string>bb</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>');
- fs.mkdirSync(path.dirname(exe));fs.copyFileSync("/usr/bin/true",exe);fs.chmodSync(exe,0o700);
- ok("codesign",["--force","--sign","-","--identifier","dev.bb.desktop",adhoc.app]);
- assert(plainValid(adhoc.app),"ad-hoc fixture must be validly signed");
- putMarker(adhoc);
- assertRefusedUntouched("native-adhoc",adhoc);
- // R-04: a self-made certificate that copies the team OU, the bundle identifier
- // and even the Developer ID leaf OID. Only the Apple chain clauses tell it apart.
- const forged=macHome("native-self-signed"),work=path.join(root,"self-signed"),keychain=path.join(work,"d292.keychain-db"),pass=crypto.randomBytes(16).toString("hex");
- fs.mkdirSync(work,{mode:0o700});
- fs.mkdirSync(path.dirname(forged.app),{recursive:true});ok("ditto",[adhoc.app,forged.app]);
- put(path.join(work,"cert.cnf"),"[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=D292 synthetic signer\nOU="+team+"\n[v3]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n1.2.840.113635.100.6.1.13=DER:05:00\n");
- const inWork=name=>path.join(work,name),ssl="/usr/bin/openssl";
- ok(ssl,["req","-x509","-newkey","rsa:2048","-nodes","-sha256","-days","2","-config",inWork("cert.cnf"),"-keyout",inWork("key.pem"),"-out",inWork("cert.pem")]);
- ok(ssl,["pkcs12","-export","-inkey",inWork("key.pem"),"-in",inWork("cert.pem"),"-out",inWork("id.p12"),"-passout","pass:"+pass]);
- const searchList=ok("security",["list-keychains","-d","user"]).split("\n").map(x=>x.trim().replace(/^"|"$/g,"")).filter(Boolean);
- try{
-  ok("security",["create-keychain","-p",pass,keychain]);
-  ok("security",["unlock-keychain","-p",pass,keychain]);
-  ok("security",["import",inWork("id.p12"),"-k",keychain,"-P",pass,"-T","/usr/bin/codesign"]);
-  ok("security",["set-key-partition-list","-S","apple-tool:,apple:","-s","-k",pass,keychain]);
-  ok("security",["list-keychains","-d","user","-s",keychain,...searchList]);
-  ok("codesign",["--force","--sign","D292 synthetic signer","--keychain",keychain,"--identifier","dev.bb.desktop",forged.app]);
- }finally{
-  run("security",["list-keychains","-d","user","-s",...searchList]);
-  run("security",["delete-keychain",keychain]);
- }
- // Control: apart from the Apple clauses this forgery satisfies the rule.
- assert(satisfies(forged.app,'identifier "dev.bb.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "'+team+'"'),"self-signed fixture does not carry the copied identity");
- putMarker(forged);
- assertRefusedUntouched("native-self-signed-copied-ou",forged);
- // Real Developer ID app of another publisher against the exact pinned rule.
- const foreign="/Applications/Google Chrome.app";
- assert(plainValid(foreign),"foreign Developer ID fixture must be validly signed");
- // Positive control: the same rule text with that app's own identity must pass,
- // otherwise a malformed requirement would make every refusal look correct.
- const info=run("codesign",["-dv",foreign]).stderr;
- const foreignId=/^Identifier=(.+)$/m.exec(info)?.[1],foreignTeam=/^TeamIdentifier=([A-Z0-9]{10})$/m.exec(info)?.[1];
- assert(foreignId&&foreignTeam&&foreignTeam!==team,"foreign identity unreadable");
- const own=requirement.replace('"dev.bb.desktop"','"'+foreignId+'"').replace('"'+team+'"','"'+foreignTeam+'"');
- assert(satisfies(foreign,own),"requirement shape rejects a genuine Developer ID app");
- assert(!satisfies(foreign,own.replace('"'+foreignId+'"','"dev.bb.desktop"')),"wrong bundle identifier accepted");
- assert(!satisfies(foreign,own.replace('"'+foreignTeam+'"','"'+team+'"')),"wrong Team ID accepted");
- assert(!pinned(foreign),"foreign publisher satisfied the pinned requirement");
- console.log("D292_NATIVE_FOREIGN_TEAM_REQUIREMENT_REFUSED=PASS");
+ // N-06: every native case reports on its own. One broken fixture must not hide
+ // the others; any failure still fails the run at the end.
+ const failed=[];
+ const native=(name,body)=>{
+  try{body();console.log("D292_CASE "+name+"=PASS");}
+  catch(err){failed.push(name);console.log("D292_CASE "+name+"=FAIL "+String(err?.message??err).replace(/\s+/g," ").slice(0,900));}
+ };
  if(e.D292_OFFICIAL==="1"){
-  assert(pinnedTeam,"official Team ID is not pinned yet; read it from the identity step above");
   // The genuine SHA-pinned app through the product's own install command.
-  const h=macHome("native-official"),setup=args=>spawnSync("bash",[script,...args],{env:{...e,HOME:h.home},encoding:"utf8",timeout:600000});
-  assert.equal(setup(["--install"]).status,0,"official install failed");
-  assert(pinned(h.app),"official app must satisfy the pinned requirement");
-  // Official content re-signed ad hoc by somebody else.
-  const resigned=macHome("native-official-resigned");
-  fs.mkdirSync(path.dirname(resigned.app));ok("ditto",[h.app,resigned.app]);
-  ok("codesign",["--force","--deep","--sign","-",resigned.app]);
-  assert(plainValid(resigned.app),"re-signed fixture must be validly signed");
-  putMarker(resigned);
-  assertRefusedUntouched("native-official-resigned",resigned);
-  const extraFile=path.join(h.app,"Contents","Resources","d292-tamper.txt");
-  put(extraFile,"tampered");
-  assertRefusedUntouched("native-official-tampered",h);
-  fs.unlinkSync(extraFile);
-  assertRemoved("native-official",h);
+  const h=macHome("native-official"),spare=path.join(root,"official-copy","bb.app");
+  let installed=false,copied=false;
+  native("official-install-satisfies-pin",()=>{
+   assert(pinnedTeam,"official Team ID is not pinned yet; read it from the identity step above");
+   const r=spawnSync("bash",[script,"--install"],{env:{...e,HOME:h.home},encoding:"utf8",timeout:600000});
+   assert.equal(r.status,0,"official install failed: "+brief(r));
+   installed=true;
+   assert(pinned(h.app),"official app must satisfy the pinned requirement");
+  });
+  native("official-copy",()=>{
+   assert(installed,"official app not installed");
+   fs.mkdirSync(path.dirname(spare));ok("ditto",[h.app,spare]);copied=true;
+  });
+  native("official-removed",()=>{
+   assert(installed,"official app not installed");
+   assertRemoved("native-official",h);
+  });
+  const fromSpare=name=>{
+   assert(copied,"no copy of the official app");
+   const c=macHome(name);fs.mkdirSync(path.dirname(c.app));ok("ditto",[spare,c.app]);putMarker(c);
+   return c;
+  };
+  native("official-resigned-refused",()=>{
+   // Official content re-signed ad hoc by somebody else.
+   const c=fromSpare("native-official-resigned");
+   ok("codesign",["--force","--deep","--sign","-",c.app]);
+   assert(plainValid(c.app),"re-signed fixture must be validly signed");
+   assertRefusedUntouched("native-official-resigned",c);
+  });
+  native("official-tampered-refused",()=>{
+   const c=fromSpare("native-official-tampered"),extraFile=path.join(c.app,"Contents","Resources","d292-tamper.txt");
+   put(extraFile,"tampered");
+   assertRefusedUntouched("native-official-tampered",c);
+   // Only the added file made the difference.
+   fs.unlinkSync(extraFile);
+   assertRemoved("native-official-untampered",c);
+  });
  }
+ // A minimal bundle with the right bundle identifier and a real ad-hoc signature.
+ const adhocHome=name=>{
+  const h=macHome(name),exe=path.join(h.app,"Contents","MacOS","bb");
+  put(path.join(h.app,"Contents","Info.plist"),'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.bb.desktop</string><key>CFBundleExecutable</key><string>bb</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>');
+  fs.mkdirSync(path.dirname(exe));fs.copyFileSync("/usr/bin/true",exe);fs.chmodSync(exe,0o700);
+  ok("codesign",["--force","--sign","-","--identifier","dev.bb.desktop",h.app]);
+  putMarker(h);
+  return h;
+ };
+ native("adhoc-refused",()=>{
+  // The old check (signature validity only) accepted and deleted this bundle.
+  const h=adhocHome("native-adhoc");
+  assert(plainValid(h.app),"ad-hoc fixture must be validly signed");
+  assertRefusedUntouched("native-adhoc",h);
+ });
+ native("foreign-publisher-refused",()=>{
+  // Real Developer ID code of another publisher. Which preinstalled app still
+  // passes the strict check varies by runner image, so take the first candidate
+  // that qualifies and say why each other one did not. None is a failure. The
+  // last one is the Node.js binary that runs this test.
+  const candidates=["/Applications/Google Chrome.app","/Applications/Microsoft Edge.app","/Applications/Firefox.app","/Applications/Google Chrome for Testing.app",fs.realpathSync(process.execPath)];
+  const withIdentity=(id,t)=>requirement.replace('"dev.bb.desktop"','"'+id+'"').replace('"'+team+'"','"'+t+'"');
+  let foreign=null,id,foreignTeam;const log=[];
+  for(const app of candidates){
+   const reject=why=>log.push("D292_FOREIGN_CANDIDATE "+app+" rejected: "+why);
+   if(!fs.existsSync(app)){reject("does not exist");continue;}
+   const info=run("codesign",["-dv",app]).stderr??"";
+   id=/^Identifier=([A-Za-z0-9.-]+)$/m.exec(info)?.[1];foreignTeam=/^TeamIdentifier=([A-Z0-9]{10})$/m.exec(info)?.[1];
+   const identity="Identifier="+id+" TeamIdentifier="+foreignTeam;
+   const strict=verify(app,"--deep","--strict");
+   if(strict.status!==0){reject(identity+"; --deep --strict: "+brief(strict)+"; plain --verify: "+brief(verify(app)));continue;}
+   if(!id||!foreignTeam){reject("no usable identity: "+identity);continue;}
+   if(foreignTeam===team){reject("same team as the pin");continue;}
+   const control=run("codesign",["--verify","--deep","--strict","-R","="+withIdentity(id,foreignTeam),app]);
+   if(control.status!==0){reject(identity+"; its own identity does not satisfy the rule text: "+brief(control));continue;}
+   log.push("D292_FOREIGN_CANDIDATE "+app+" selected: "+identity);foreign=app;break;
+  }
+  for(const line of log)console.log(line);
+  assert(foreign,"no foreign Developer ID fixture qualifies: "+log.join(" | "));
+  assert(!satisfies(foreign,withIdentity(id,team)),"wrong Team ID accepted");
+  assert(!satisfies(foreign,withIdentity("dev.bb.desktop",foreignTeam)),"wrong bundle identifier accepted");
+  assert(!pinned(foreign),"foreign publisher satisfied the pinned requirement");
+  // The product's own check function, cut from the script under test.
+  const text=fs.readFileSync(script,"utf8"),from=text.indexOf("\nmac_team_id='")+1,to=text.indexOf("\nmac_leftover=",from);
+  assert(from>0&&to>from,"product identity check not found");
+  const product=(wantId,wantTeam)=>{
+   const part=text.slice(from,to).replace(/^mac_team_id='[A-Z0-9]{10}'$/m,"mac_team_id='"+wantTeam+"'").replace('identifier \\"dev.bb.desktop\\"','identifier \\"'+wantId+'\\"');
+   return run("bash",["-c","set -euo pipefail\n"+part+'\nmac_app_identity_ok "$1"',"d292",foreign]);
+  };
+  const same=product(id,foreignTeam);
+  assert.equal(same.status,0,"product check rejects a genuine Developer ID app with matching pins: "+brief(same));
+  for(const [name,wantId,wantTeam] of [["as shipped","dev.bb.desktop",team],["team differs",id,team],["identifier differs","dev.bb.desktop",foreignTeam]]){
+   const r=product(wantId,wantTeam);
+   assert(r.status===1&&r.stderr.includes("not the pinned BB publisher"),"product check, "+name+": not refused: "+brief(r));
+  }
+  console.log("D292_NATIVE_FOREIGN_TEAM_REQUIREMENT_REFUSED=PASS");
+ });
+ native("self-signed-copied-ou-refused",()=>{
+  // R-04: a self-made certificate that copies the team OU, the bundle identifier
+  // and even the Developer ID leaf OID. Only the Apple chain clauses tell it apart.
+  const forged=adhocHome("native-self-signed"),work=path.join(root,"self-signed"),keychain=path.join(work,"d292.keychain-db"),pass=crypto.randomBytes(16).toString("hex");
+  fs.mkdirSync(work,{mode:0o700});
+  put(path.join(work,"cert.cnf"),"[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=D292 synthetic signer\nOU="+team+"\n[v3]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n1.2.840.113635.100.6.1.13=DER:05:00\n");
+  const inWork=name=>path.join(work,name),ssl="/usr/bin/openssl";
+  ok(ssl,["req","-x509","-newkey","rsa:2048","-nodes","-sha256","-days","2","-config",inWork("cert.cnf"),"-keyout",inWork("key.pem"),"-out",inWork("cert.pem")]);
+  ok(ssl,["pkcs12","-export","-inkey",inWork("key.pem"),"-in",inWork("cert.pem"),"-out",inWork("id.p12"),"-passout","pass:"+pass]);
+  const searchList=ok("security",["list-keychains","-d","user"]).split("\n").map(x=>x.trim().replace(/^"|"$/g,"")).filter(Boolean);
+  try{
+   ok("security",["create-keychain","-p",pass,keychain]);
+   ok("security",["unlock-keychain","-p",pass,keychain]);
+   ok("security",["import",inWork("id.p12"),"-k",keychain,"-P",pass,"-T","/usr/bin/codesign"]);
+   ok("security",["set-key-partition-list","-S","apple-tool:,apple:","-s","-k",pass,keychain]);
+   ok("security",["list-keychains","-d","user","-s",keychain,...searchList]);
+   ok("codesign",["--force","--sign","D292 synthetic signer","--keychain",keychain,"--identifier","dev.bb.desktop",forged.app]);
+  }finally{
+   run("security",["list-keychains","-d","user","-s",...searchList]);
+   run("security",["delete-keychain",keychain]);
+  }
+  // Control: apart from the Apple clauses this forgery satisfies the rule.
+  assert(satisfies(forged.app,'identifier "dev.bb.desktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "'+team+'"'),"self-signed fixture does not carry the copied identity");
+  assertRefusedUntouched("native-self-signed-copied-ou",forged);
+ });
+ assert.deepEqual(failed,[],"native macOS cases failed");
 }
