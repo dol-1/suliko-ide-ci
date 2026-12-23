@@ -1,0 +1,138 @@
+# D293 synthetic registry fixtures for scripts/suliko-setup.ps1. Public hosted Windows CI ONLY.
+# No real BB, no download, no installer launch: an unowned cache marker stops -Install right
+# after the D293 check, and the synthetic uninstaller is a text file.
+# Native proof with the real official installer: d293-windows-existing-bb-native.test.ps1.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'dol-1/suliko-ide-ci' -or $env:RUNNER_OS -cne 'Windows') { throw 'D293 test is public Windows CI only' }
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$setup = Join-Path $PSScriptRoot 'suliko-setup.ps1'
+$appId = '2d84d6a4-3903-54d3-a782-c944fbc4ea95'
+$sha = '201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f'
+$softKey = "Software\$appId"
+$uninstKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$appId"
+$views = @(@('CurrentUser','Registry64'), @('LocalMachine','Registry64'), @('LocalMachine','Registry32'))
+function Open-Base([string]$hive, [string]$view) { [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view) }
+function Clear-Fake {
+  foreach ($v in $views) { $b = Open-Base $v[0] $v[1]; foreach ($k in @($softKey, $uninstKey)) { $b.DeleteSubKeyTree($k, $false) }; $b.Dispose() }
+}
+function Set-Fake([string]$hive, [string]$view, [string]$location, [string]$uninstall) {
+  $b = Open-Base $hive $view
+  if ($location) { $k = $b.CreateSubKey($softKey); $k.SetValue('InstallLocation', $location); $k.Dispose() }
+  if ($uninstall) { $k = $b.CreateSubKey($uninstKey); $k.SetValue('DisplayName', 'bb 0.49.0'); $k.SetValue('UninstallString', $uninstall); $k.Dispose() }
+  $b.Dispose()
+}
+function Get-State([string]$dir) {
+  $lines = [Collections.Generic.List[string]]::new()
+  foreach ($v in $views) {
+    $b = Open-Base $v[0] $v[1]
+    foreach ($name in @($softKey, $uninstKey)) {
+      $k = $b.OpenSubKey($name)
+      if ($null -eq $k) { continue }
+      $lines.Add("$($v -join '/')|$name")
+      foreach ($n in @($k.GetValueNames() | Sort-Object)) { $lines.Add("$($v -join '/')|$name|$n=$($k.GetValue($n))") }
+      $k.Dispose()
+    }
+    $b.Dispose()
+  }
+  foreach ($i in @(Get-ChildItem -LiteralPath $dir -Recurse -Force | Sort-Object FullName)) {
+    $digest = if ($i.PSIsContainer) { 'dir' } else { (Get-FileHash -LiteralPath $i.FullName -Algorithm SHA256).Hash }
+    $lines.Add("$($i.FullName)|$digest")
+  }
+  return ($lines -join "`n")
+}
+foreach ($v in $views) {
+  $b = Open-Base $v[0] $v[1]
+  foreach ($k in @($softKey, $uninstKey)) { if ($null -ne $b.OpenSubKey($k)) { throw 'D293 runner not clean: BB already registered' } }
+  $b.Dispose()
+}
+$originalLocal = $env:LOCALAPPDATA
+$failed = [Collections.Generic.List[string]]::new()
+$index = 0
+function Test-Case([string]$name, [string]$mode, [string]$marker, [scriptblock]$register, [string]$expect) {
+  # $expect: a D293 category token = refusal; 'pass:<text>' = D293 lets it through and <text> follows.
+  $script:index++
+  $local = Join-Path $env:RUNNER_TEMP "d293-unit-$($script:index)"
+  $root = Join-Path $local 'SulikoIDE'
+  $target = Join-Path $root 'InstalledBB'
+  $userBb = Join-Path $local 'Programs\bb'
+  New-Item -ItemType Directory -Path $userBb, (Join-Path $root 'Cache'), (Join-Path $root 'UserSetup') -Force | Out-Null
+  [IO.File]::WriteAllText((Join-Path $userBb 'bb.exe'), 'synthetic user bb')
+  [IO.File]::WriteAllText((Join-Path $userBb 'Uninstall bb.exe'), 'synthetic user uninstaller')
+  # Must survive: proves that a refusal comes before the plugin-setup cleanup.
+  [IO.File]::WriteAllText((Join-Path $root 'UserSetup\sentinel.txt'), 'synthetic sentinel')
+  if ($mode -ceq 'Install') { [IO.File]::WriteAllText((Join-Path $root 'Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256'), 'not a Suliko record') }
+  if ($marker -ceq 'owned') {
+    New-Item -ItemType Directory -Path $target | Out-Null
+    [IO.File]::WriteAllText((Join-Path $target 'bb.exe'), 'synthetic suliko bb')
+    $u = Join-Path $target 'Uninstall bb.exe'
+    [IO.File]::WriteAllText($u, 'synthetic suliko uninstaller')
+    $h = (Get-FileHash -LiteralPath $u -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $root '.suliko-installed-bb-0.49.0-x64.sha256'), "SULIKO-IDE-USER-NSIS-v2 bb-0.49.0-x64.exe $sha uninstaller-sha256=$h`n")
+  }
+  try {
+    & $register $target $userBb
+    $before = Get-State $local
+    $env:LOCALAPPDATA = $local
+    $arguments = if ($mode -ceq 'Install') { @('-Install', '-AllowUnsignedVerified') } else { @('-Uninstall') }
+    $text = & pwsh -NoProfile -NonInteractive -File $setup @arguments 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $env:LOCALAPPDATA = $originalLocal
+    # Error rendering may wrap lines and add a gutter; compare without whitespace and bars.
+    $flat = $text -replace '[\s|]', ''
+    $problems = @()
+    if ($code -eq 0) { $problems += 'exit-zero' }
+    if ($expect.StartsWith('pass:')) {
+      if ($flat.Contains('D293')) { $problems += 'unexpected-d293-refusal' }
+      if (-not $flat.Contains(($expect.Substring(5) -replace '\s', ''))) { $problems += 'expected-next-step-not-reached' }
+    } else {
+      $word = $mode.ToLowerInvariant()
+      if (-not $flat.Contains("D293${word}refused:")) { $problems += 'no-english-text' }
+      $ka = if ($mode -ceq 'Install') { 'D293 ინსტალაციაზე უარი:' } else { 'D293 დეინსტალაციაზე უარი:' }
+      if (-not $flat.Contains(($ka -replace '\s', ''))) { $problems += 'no-georgian-text' }
+      if (-not $flat.Contains("category=$expect")) { $problems += 'wrong-category' }
+    }
+    $mayTouchSetup = $expect.StartsWith('pass:') -and $mode -ceq 'Uninstall'
+    if (-not $mayTouchSetup -and (Get-State $local) -cne $before) { $problems += 'state-changed' }
+    if ($problems.Count) { $failed.Add($name); Write-Output "D293_UNIT $name FAIL $($problems -join ',')" }
+    else { Write-Output "D293_UNIT $name PASS" }
+  } finally { $env:LOCALAPPDATA = $originalLocal; Clear-Fake }
+}
+$noReg = { param($t, $u) }
+$user = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u "`"$u\Uninstall bb.exe`" /currentuser" }
+$own = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t "`"$t\Uninstall bb.exe`" /currentuser" }
+$machine64 = { param($t, $u) Set-Fake 'LocalMachine' 'Registry64' $u "`"$u\Uninstall bb.exe`" /allusers" }
+$machine32 = { param($t, $u) Set-Fake 'LocalMachine' 'Registry32' $u "`"$u\Uninstall bb.exe`" /allusers" }
+$ownPlusMachine = { param($t, $u) & $own $t $u; & $machine64 $t $u }
+$sibling = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' "$t-mine" "`"$t-mine\Uninstall bb.exe`" /currentuser" }
+$onlyLocation = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u '' }
+$onlyUninstall = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' '' "`"$u\Uninstall bb.exe`" /currentuser" }
+$ownOnlyLocation = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t '' }
+$splitUninstall = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $t "`"$u\Uninstall bb.exe`" /currentuser" }
+$splitLocation = { param($t, $u) Set-Fake 'CurrentUser' 'Registry64' $u "`"$t\Uninstall bb.exe`" /currentuser" }
+$emptyKeys = { param($t, $u) $b = Open-Base 'CurrentUser' 'Registry64'; $b.CreateSubKey($softKey).Dispose(); $b.CreateSubKey($uninstKey).Dispose(); $b.Dispose() }
+$next = 'pass:Unowned cache asset refused'
+
+Test-Case 'install-no-registration' 'Install' 'none' $noReg $next
+Test-Case 'install-empty-leftover-keys' 'Install' 'none' $emptyKeys $next
+Test-Case 'install-own-target-valid-marker' 'Install' 'owned' $own $next
+Test-Case 'install-user-bb' 'Install' 'none' $user 'registered-elsewhere'
+Test-Case 'install-user-bb-despite-marker' 'Install' 'owned' $user 'registered-elsewhere'
+Test-Case 'install-only-location' 'Install' 'none' $onlyLocation 'registered-elsewhere'
+Test-Case 'install-only-uninstall-string' 'Install' 'none' $onlyUninstall 'registered-elsewhere'
+Test-Case 'install-all-users-64' 'Install' 'none' $machine64 'registered-elsewhere'
+Test-Case 'install-all-users-32' 'Install' 'none' $machine32 'registered-elsewhere'
+Test-Case 'install-own-plus-all-users' 'Install' 'owned' $ownPlusMachine 'registered-elsewhere'
+Test-Case 'install-sibling-prefix-path' 'Install' 'owned' $sibling 'registered-elsewhere'
+Test-Case 'install-own-target-no-marker' 'Install' 'none' $own 'ownership-record-missing'
+Test-Case 'install-own-target-incomplete' 'Install' 'owned' $ownOnlyLocation 'registration-incomplete'
+Test-Case 'uninstall-own-target' 'Uninstall' 'owned' $own 'pass:Start-Process'
+Test-Case 'uninstall-no-registration' 'Uninstall' 'owned' $noReg 'registration-incomplete'
+Test-Case 'uninstall-own-incomplete' 'Uninstall' 'owned' $ownOnlyLocation 'registration-incomplete'
+Test-Case 'uninstall-repointed' 'Uninstall' 'owned' $user 'registered-elsewhere'
+Test-Case 'uninstall-foreign-uninstall-string' 'Uninstall' 'owned' $splitUninstall 'registered-elsewhere'
+Test-Case 'uninstall-foreign-location' 'Uninstall' 'owned' $splitLocation 'registered-elsewhere'
+Test-Case 'uninstall-own-plus-all-users' 'Uninstall' 'owned' $ownPlusMachine 'registered-elsewhere'
+if ($failed.Count) { throw "D293 unit fixtures failed: $($failed.Count)" }
+Write-Output 'D293_UNIT_REFUSAL_FIXTURES=PASS'
+# Expected refusals leave a nonzero child exit code; only the assertions decide.
+exit 0

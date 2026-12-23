@@ -1,0 +1,108 @@
+name: D-293 Windows setup never replaces or removes a user's own BB (native gate, NO release)
+# RED = unsafe or not proven. Hosted runners use an elevated account; a standard
+# user account, a running BB and other BB versions are NOT covered here.
+on:
+  push:
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d293-windows-existing-bb-gate.yml'
+      - 'scripts/d293-windows-existing-bb.test.ps1'
+      - 'scripts/d293-windows-existing-bb-native.test.ps1'
+      - 'scripts/suliko-setup.ps1'
+      - 'scripts/d165-user-provision.mjs'
+      - 'marketplace/rc/EXPECTED_SHA.candidate'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d293-gate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Synthetic registry fixtures (HKCU, HKLM 64/32-bit, incomplete, mixed)
+        shell: pwsh
+        run: ./scripts/d293-windows-existing-bb.test.ps1
+      - name: D202 uninstaller digest guard still refuses first
+        shell: pwsh
+        run: ./scripts/d202-windows-uninstaller-hash.test.ps1
+  candidate:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Build the reviewed Hello candidate (same steps as D165) and require its pinned SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd plugins/suliko-hello
+            pnpm install --frozen-lockfile
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d166-stage"
+          out="$RUNNER_TEMP/d166-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello
+          )
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d293-gate-candidate
+          path: ${{ runner.temp }}/d166-output/suliko-hello-v0.1.0-rc.1.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: candidate
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [A-foreign-bb, B-control, C-user-installs-later-default, C-user-installs-later-own-folder]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      BB_SERVER_BIND_HOST: '127.0.0.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d293-gate-candidate
+          path: ${{ runner.temp }}/d293-candidate
+      - name: Native scenario with the real official BB installer
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'd293-candidate\suliko-hello-v0.1.0-rc.1.tar.gz'
+          ./scripts/d293-windows-existing-bb-native.test.ps1 -Scenario $env:SCENARIO -CandidateFile $archive
