@@ -100,7 +100,8 @@ jobs:
           app="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
           launcher="$home/.local/bin/suliko-bb-desktop"
           test -x "$app"
-          test "$(readlink "$launcher")" = "$app"
+          test -f "$launcher" && test ! -L "$launcher" && test -x "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           # Nonprivileged packaged GUI liveness. No provider key or remote host.
           setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d091-app.log" 2>&1 &
@@ -152,7 +153,7 @@ jobs:
           grep -Eq '127[.]0[.]0[.]1:38907([[:space:]]|$)' "$RUNNER_TEMP/d091-listeners"
           node stock-bb/packages/bb-app/dist/bb-app.js stop --data-dir "$BB_DATA_DIR" >/dev/null
           bash scripts/suliko-setup.sh --uninstall >/dev/null
-          test ! -e "$app" && test ! -L "$launcher" && test ! -f "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          test ! -e "$app" && test ! -e "$launcher" && test ! -L "$launcher" && test ! -f "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
           elapsed="$(($(date +%s)-begin))"
           echo "SETUP_ELAPSED_SECONDS=$elapsed"
           echo "SETUP_ELAPSED_SECONDS=$elapsed" >> "$GITHUB_STEP_SUMMARY"

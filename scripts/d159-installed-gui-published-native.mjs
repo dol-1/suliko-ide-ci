@@ -149,7 +149,9 @@ try{
  if(!appStat.isFile()||appStat.isSymbolicLink())fail("invalid-official-launcher");
  if(isLinux){
   const launcher=path.join(home,".local","bin","suliko-bb-desktop");
-  if(!fs.lstatSync(launcher).isSymbolicLink()||fs.readlinkSync(launcher)!==official)
+  const launcherStat=fs.lstatSync(launcher);
+  if(!launcherStat.isFile()||launcherStat.isSymbolicLink()||fs.readFileSync(launcher,"utf8")!==
+    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"\n')
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];
   if(digest!=="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770")

@@ -179,6 +179,9 @@ try{
   fail("d165-setup-did-not-report-success");
  if(!nonlink(official).isFile())fail("d165-gui-not-installed");
  if(!nonlink(path.join(setupRoot,".suliko-owned-v1")).isFile())fail("d165-ownership-marker-missing");
+ // D298: the real pinned "bb-app env set" must have saved the opt-out.
+ if(JSON.parse(fs.readFileSync(path.join(data,"env.json"),"utf8")).env?.BB_TELEMETRY!=="false")
+  fail("d298-persisted-telemetry-opt-out-missing");
  const setupSeconds=Math.ceil((Date.now()-started)/1000);
  if(setupSeconds>=900)fail("d165-single-user-command-exceeded-900s");
  sourceHash=digest;

@@ -6,6 +6,14 @@
 2. Suliko-ს [საწყისი გადამოწმების სკრიპტები](https://github.com/dol-1/suliko-ide-ci/tree/main/scripts) ჯერ მხოლოდ **preview**-ა: `suliko-setup.sh --dry-run` ან `suliko-setup.ps1 -DryRun`. ჰეშის შემოწმება ავტომატურ ინსტალაციას **არ ნიშნავს**.
 3. უსაფრთხო კონფიგურაციის, marketplace-ისა და პლაგინების სრული ინსტალაცია ტესტირებას ელოდება. მანამდე საჯარო ქსელში BB არ გამოიტანოთ.
 
+## BB-ის გაშვება და გამოყენების მონაცემები
+
+BB 0.49.0 ანონიმურ გამოყენების მონაცემებს აგზავნის, თუ არ გამორთავთ. Suliko-ს ექსპერიმენტული დაყენებისას:
+
+- **ჯერ დახურეთ გაშვებული BB, შემდეგ გახსენით Suliko-ს გამშვებით.** დაყენების ბოლოს ეკრანზე გამოჩნდება მისი გაშვების ბრძანება. Linux-ზე და macOS-ზე: `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. Windows-ზე, PowerShell 7-ში: `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. Linux-ის მხოლოდ AppImage-ის რეჟიმში: `~/.local/bin/suliko-bb-desktop`.
+- **BB-ის პირდაპირ გახსნისას** (აპის ნიშნაკი, Start მენიუ, AppImage ფაილი) მოქმედებს BB-ის საკუთარი პარამეტრი. გამოსართავად BB-ის Settings-ში გამორთეთ **Share anonymous usage data**. მანამდე BB-მ შესაძლოა მონაცემები უკვე გააგზავნოს, გამორთვისას კი ბოლო `telemetry_disabled` მოვლენას აგზავნის.
+- სრული დაყენება `BB_TELEMETRY=false`-ს Suliko-ს საკუთარ BB მონაცემებშიც ინახავს (`UserData/env.json`), თუ იქ მნიშვნელობა უკვე არ წერია. წაშლისას ეს ფაილი თქვენს მონაცემებთან ერთად რჩება.
+
 ## Windows: CLI მხოლოდ WSL2-ით, GUI — native (D-174)
 
 BB 0.49.0-ის [ოფიციალური bb-app დოკუმენტაციით](https://github.com/get-bb/bb/blob/desktop-v0.49.0/packages/bb-app/README.md), **CLI Windows-ზე მხარდაჭერილია Ubuntu WSL2-ში**, Linux-ის ბილიკებით. Native PowerShell-ის `bb project create` არ არის მხარდაჭერილი გარანტია. **ოფიციალური Windows GUI მუშაობს native რეჟიმში** და იზოლირებულ საჯარო CI-ში რეალურ დაყენებულ `bb.exe`-ში Suliko Hello პანელი გამოჩნდა. D-174-ის ერთბრძანებიანი GUI/SEC-02/loopback/უსაფრთხო წაშლა **მხოლოდ იზოლირებულ საჯარო CI-ში უკვე შემოწმებულია სამივე OS-ზე**: [source 43743127349](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743127349) და [main 43743593613](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743593613) წარმატებულია. ეს **არ ნიშნავს საჯარო ინსტალატორის გამოცემას ან დამოუკიდებელ უსაფრთხოების დამტკიცებას**.
