@@ -5,7 +5,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d053-sec02-live, feat/d084-sec02-live-hello]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d053-sec02-live, feat/d084-sec02-live-hello]
     paths:
       - ".github/workflows/d053-sec02-live.yml"
       - "scripts/verify-hardened.sh"

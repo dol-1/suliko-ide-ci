@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d083-sdk-matrix]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d083-sdk-matrix]
     paths:
       - .github/workflows/d083-sdk-matrix.yml
       - plugins/suliko-hello/**

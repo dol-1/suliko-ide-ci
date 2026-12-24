@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d065-bundle-preflight, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d065-bundle-preflight, main]
     paths: ['.github/workflows/d065-bundle-preflight.yml', 'plugins/suliko-hello/**', 'plugins/suliko-remote-panel/**']
   workflow_dispatch:
 permissions:

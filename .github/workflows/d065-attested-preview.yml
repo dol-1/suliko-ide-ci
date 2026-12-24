@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d065-attested-preview, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d065-attested-preview, main]
     paths: ['.github/workflows/d065-attested-preview.yml', 'plugins/**']
   workflow_dispatch:
 permissions:

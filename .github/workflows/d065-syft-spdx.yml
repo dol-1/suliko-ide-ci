@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d065-syft-spdx, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d065-syft-spdx, main]
     paths: ['.github/workflows/d065-syft-spdx.yml', 'plugins/**/pnpm-lock.yaml', 'plugins/**/package.json']
   workflow_dispatch:
 permissions:
