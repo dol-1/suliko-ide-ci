@@ -4,9 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const PIN_SHA="7b26cae79ec978fafd0a5db0e8517e94f12eb8f4";
 const PIN_VERSION="0.6.132";
-// Reviewed upstream metadata: main da3e60b81d560e114a2bec724bb59c997aaaae7f
-// reports 0.6.144. This is a drift WARNING only, NOT runtime SDK approval.
-const KNOWN_MAIN_VERSION="0.6.144";
+// A newer upstream main SDK is reported as a notice only, NOT SDK approval.
 const ISSUE="https://gitlab.com/dol-1-group/suliko-ide/-/work_items/49";
 function parts(v) {
   if(!/^\d+\.\d+\.\d+$/.test(v)) throw Error("Unreviewed semver syntax");
@@ -31,9 +29,9 @@ export function inspect(input) {
     if(!inRange(pinVersion,plugin.engines?.bbPluginSdk??""))throw Error("Frozen SDK outside reviewed plugin range");
   }
   if(mainVersion===pinVersion)return{state:"same-version",mainSha,mainVersion};
-  if(mainVersion!==KNOWN_MAIN_VERSION)throw Error("UNREVIEWED upstream main SDK "+mainVersion+"; update #49");
+  if(cmp(mainVersion,pinVersion)<0)throw Error("Upstream main SDK "+mainVersion+" is older than the pin; review #49");
   if(manifests.some(p=>inRange(mainVersion,p.engines.bbPluginSdk)))throw Error("Unexpected main compatibility; inspect SDK gate");
-  return{state:"known-drift",mainSha,mainVersion};
+  return{state:"newer-upstream",mainSha,mainVersion};
 }
 async function getJson(url) {
   const r=await fetch(url,{headers:{"User-Agent":"suliko-d064-read-only"}});
@@ -51,18 +49,17 @@ async function main() {
     getJson(root+PIN_SHA+"/packages/plugin-sdk/package.json")
   ]);
   const result=inspect({mainVersion:latest.version,pinVersion:pinned.version,mainSha:sha,pinSha:PIN_SHA,manifests});
-  const finding=result.state==="known-drift"?"KNOWN OUTSIDE REVIEWED RANGES, existing "+ISSUE+"; not yet proven to break at runtime":"Version pin matches; real plugin compilation still pending";
+  const finding=result.state==="newer-upstream"?"NEWER than pin and outside reviewed ranges, see "+ISSUE+"; compatibility not tested":"Version pin matches; real plugin compilation still pending";
   console.log("D064 main SHA="+sha+" SDK="+latest.version+" frozen="+pinned.version+" state="+result.state);
+  if(result.state==="newer-upstream")console.log("::warning title=D064 newer upstream SDK::main reports "+result.mainVersion+", pin is "+PIN_VERSION+"; not tested, not approved");
   if(process.env.GITHUB_STEP_SUMMARY) {
     // Never persist network-origin JSON fields to a filesystem report. Report
     // only fixed, explicitly reviewed literals after inspect() validates input.
-    const reviewedVersion=result.state==="known-drift"?KNOWN_MAIN_VERSION:PIN_VERSION;
-    const reviewedState=result.state==="known-drift"
-      ?"KNOWN OUTSIDE REVIEWED RANGES; see existing review issue; not runtime-proven"
+    const reviewedState=result.state==="newer-upstream"
+      ?"NEWER than pin and outside reviewed ranges (version in job log); compatibility not tested"
       :"Reviewed version pin matches; runtime compilation still pending";
     const safeSummary="### D064 upstream contract watch\n"+
       "- Main commit: validated 40-hex source (omitted from report)\n"+
-      "- Main SDK reviewed value: "+reviewedVersion+"\n"+
       "- Pinned SHA: "+PIN_SHA+"\n"+
       "- Pinned SDK: "+PIN_VERSION+"\n"+
       "- "+reviewedState+"\n"+

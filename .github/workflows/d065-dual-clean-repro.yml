@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d065-dual-clean-repro, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d065-dual-clean-repro, main]
     paths:
       - .github/workflows/d065-dual-clean-repro.yml
       - plugins/suliko-hello/**
