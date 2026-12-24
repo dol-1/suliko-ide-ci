@@ -1,7 +1,9 @@
 // D111: the real official BB updates itself from BB's own public feed, and Suliko's
 // launchers must still start it with telemetry off. Disposable public Linux CI only.
 //  current  full setup by the scripts under test, update, both launchers, reinstall, uninstall
-//  rc.1     BB staged by rc.1's own scripts, update (its launcher breaks), repair by --install
+//  rc.1     BB staged by rc.1's own scripts: moved by --install before an update; after one its
+//           launcher is broken and --install must stop, because 0.49.0 may not read newer data
+// A start counts only when BB's own server answers with the expected version.
 // Without an update there is nothing to prove, so that ends red as NOT_MEASURED.
 // --feed only asks first whether BB offers anything newer than the pin. If it does not,
 // the workflow skips the proof: a grey job and a warning, neither a pass nor a failure.
@@ -10,7 +12,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {TELEMETRY_URL,proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
+import {TELEMETRY_URL,ownedRecord,proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 const PINNED="0.49.0";
 const FEED="https://github.com/get-bb/bb/releases/download/desktop-latest/latest-linux.yml";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -34,6 +36,10 @@ export function updaterState(log,version){
  if(/Desktop auto-update not available/.test(log))return "not-measured-no-newer-release";
  if(/Desktop auto-update (download|check) failed/.test(log))return "not-measured-download-failed";
  return null;
+}
+// What was added to the log files since the earlier reading; a file that shrank is new.
+export function newText(earlier,now){
+ return [...now].map(([file,text])=>text.startsWith(earlier.get(file)??"")?text.slice((earlier.get(file)??"").length):text).join("\n");
 }
 
 async function readFeed(){
@@ -91,40 +97,55 @@ async function main(){
    return [{pid:Number(p),env,main:args.includes("--no-sandbox")&&!args.some(a=>a.startsWith("--type="))&&env.some(x=>x.startsWith("APPIMAGE="))}];
   }catch{return []}
  });
- const logs=c=>{
-  const files=fs.readdirSync(c.home,{recursive:true}).filter(f=>f.endsWith(".log")).map(f=>path.join(c.home,f));
-  return files.map(f=>{try{return fs.readFileSync(f,"utf8")}catch{return ""}}).join("\n");
- };
+ const logs=c=>new Map(fs.readdirSync(c.home,{recursive:true}).filter(f=>f.endsWith(".log")).map(f=>{
+  try{return [f,fs.readFileSync(path.join(c.home,f),"utf8")]}catch{return [f,""]}
+ }));
+ const listing=c=>[path.join(".local"),path.join(".cache","suliko-ide")].flatMap(d=>fs.existsSync(path.join(c.home,d))?
+  fs.readdirSync(path.join(c.home,d),{recursive:true}).map(f=>{const x=fs.lstatSync(path.join(c.home,d,f));return [d,f,x.size,x.ino,x.mtimeMs].join("|")}):[]).sort().join("\n");
  let starts=0;
- // Start through a Suliko launcher and check what the running BB got from it.
- async function withBb(c,launcher,appImage,work){
+ // Start BB, wait until its server answers as this version, do the work, quit normally.
+ async function withBb(c,launcher,appImage,version,{data=path.join(c.home,".bb"),extra={},updates=true,work=async()=>{}}={}){
+  const since=Date.now(),earlier=logs(c),env={...c.env,...extra};
+  // A proxy that forwards nothing keeps this start from downloading an update.
+  const isolated=updates?[]:["--proxy-server=http://127.0.0.1:9"];
   const log=fs.openSync(path.join(c.home,"d111-start-"+(++starts)+".log"),"wx");
-  const child=spawn("xvfb-run",["-a",launcher,"--no-sandbox"],{env:c.env,stdio:["ignore",log,log]});
+  const child=spawn("xvfb-run",["-a",launcher,"--no-sandbox",...isolated],{env,stdio:["ignore",log,log]});
   fs.closeSync(log);
   let main;
   try{
    for(let i=0;i<60&&!main;i++){await sleep(1000);main=running(c).find(p=>p.main);}
    if(!main)fail(c.name+"-bb-did-not-start");
    if(!main.env.includes("APPIMAGE="+appImage))fail(c.name+"-another-file-started");
-   await work(main);
+   const healthy=async()=>{
+    try{
+     const record=JSON.parse(fs.readFileSync(path.join(data,"bb-app-runtime.json"),"utf8"));
+     if(!ownedRecord(record,{since,port:ports[0],pids:new Set(running(c).map(p=>p.pid)),version}))return false;
+     return (await (await fetch("http://127.0.0.1:"+ports[0]+"/health",{signal:AbortSignal.timeout(2000)})).json()).ok===true;
+    }catch{return false}
+   };
+   let ready=false;
+   for(let i=0;i<120&&!ready;i++){ready=await healthy();if(!ready)await sleep(1000);}
+   if(!ready)fail(c.name+"-server-not-healthy-as-"+version);
+   await work(main,()=>newText(earlier,logs(c)));
+   if(!await healthy())fail(c.name+"-server-did-not-stay-healthy");
    if(!running(c).some(p=>p.pid===main.pid))fail(c.name+"-bb-exited-early");
    // A normal quit, as a user closing BB; a downloaded update is installed here.
    process.kill(main.pid,"SIGTERM");
    for(let i=0;i<120&&running(c).length;i++)await sleep(1000);
    if(running(c).length)fail(c.name+"-bb-did-not-quit");
   }catch(err){
-   console.log("::group::BB log\n"+logs(c).slice(-6000)+"\n::endgroup::");throw err;
+   console.log("::group::BB log\n"+newText(earlier,logs(c)).slice(-6000)+"\n::endgroup::");throw err;
   }finally{
    for(const p of running(c))try{process.kill(p.pid,"SIGKILL")}catch{}
    if(child.exitCode===null)child.kill();
   }
  }
  const telemetryOff=(c,p)=>{if(!p.env.includes("BB_TELEMETRY=false"))fail(c.name+"-telemetry-not-off")};
- const update=(c,launcher,appImage,feed)=>withBb(c,launcher,appImage,async()=>{
+ const update=(c,launcher,appImage,feed,extra,data)=>withBb(c,launcher,appImage,PINNED,{extra,data,work:async(main,log)=>{
   let state=null;
-  for(let i=0;i<180&&!state;i++){await sleep(2000);state=updaterState(logs(c),feed.version);}
+  for(let i=0;i<180&&!state;i++){await sleep(2000);state=updaterState(log(),feed.version);}
   if(state!=="downloaded")fail(state??"not-measured-timeout");
- });
+ }});
  const holdsUpdate=(file,feed)=>fs.existsSync(file)&&crypto.createHash("sha512").update(fs.readFileSync(file)).digest("base64")===feed.sha512;
  const images=c=>fs.readdirSync(c.sub).filter(f=>f.endsWith(".AppImage")).join(",");
  const expect=(value,category)=>{if(!value)fail(category)};
@@ -136,15 +157,15 @@ async function main(){
 
   const c=context("current"),user=path.join(c.setup,"launch-suliko.sh");
   expect(setup(c,"--install","--plugin-sha",digest,"--candidate-file",candidate).includes("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS"),"current-setup-failed");
-  await update(c,user,c.stage,feed);
+  await update(c,user,c.stage,feed,{},c.data);
   expect(images(c)==="bb-x86_64.AppImage"&&holdsUpdate(c.stage,feed),"current-update-not-in-place");
   say("BB replaced itself in place: bb-x86_64.AppImage is now the published "+feed.version+" file");
   // Newer BB sends its events once a minute, so each start is watched for longer than that.
   await proveLauncherTelemetryOff({settleMs:75000,launcher:user,official:c.stage,data:c.data,ports,scratch:tmp,version:feed.version,
    env:{...c.env,APPIMAGE_EXTRACT_AND_RUN:"1",BB_TELEMETRY_URL:TELEMETRY_URL}});
   say("plugin setup launcher starts BB "+feed.version+" with telemetry off; the control without the setting was detected");
-  await withBb(c,c.link,c.stage,async p=>{telemetryOff(c,p);await sleep(20000)});
-  say("suliko-bb-desktop starts the updated BB with BB_TELEMETRY=false");
+  await withBb(c,c.link,c.stage,feed.version,{work:async p=>{telemetryOff(c,p);await sleep(20000)}});
+  say("suliko-bb-desktop starts the updated BB with BB_TELEMETRY=false; its server answers as "+feed.version);
   expect(bash(c,[path.join(workspace,"scripts","suliko-stage-linux.sh"),"--stage"]).includes("could not verify"),"current-restage-text");
   expect(holdsUpdate(c.stage,feed),"current-restage-changed-bb");
   const removed=setup(c,"--uninstall");
@@ -154,24 +175,41 @@ async function main(){
   expect(bash(c,again,1).includes("then run the same command again: "+c.stage),"current-reinstall-step");
   fs.renameSync(c.stage,path.join(c.home,"moved.AppImage"));
   setup(c,"--install");
-  await withBb(c,c.link,c.stage,async p=>telemetryOff(c,p));
+  // Fresh data on purpose: 0.49.0 over data of a newer BB is suliko-ide#112, not claimed here.
+  const fresh=path.join(c.home,"fresh-bb");
+  await withBb(c,c.link,c.stage,PINNED,{data:fresh,extra:{BB_DATA_DIR:fresh},updates:false,work:async p=>telemetryOff(c,p)});
   setup(c,"--uninstall");
-  say("uninstall kept and named the updated BB; after the named step install and launch worked");
+  say("uninstall kept and named the updated BB; after the named step 0.49.0 was installed and runs with fresh data");
 
-  const o=context("rc1");
-  bash(o,[path.join(workspace,"rc1-source","scripts","suliko-setup.sh"),"--install"]);
-  await update(o,o.link,o.oldStage,feed);
+  // BB_TELEMETRY=false is given only where rc.1's own launcher, which does not set it, or BB
+  // itself is started. The new launchers get nothing and must set it themselves.
+  const quiet={BB_TELEMETRY:"false"},rc1=[path.join(workspace,"rc1-source","scripts","suliko-setup.sh"),"--install"];
+  const m=context("rc1-moved");
+  bash(m,rc1);
+  await withBb(m,m.link,m.oldStage,PINNED,{extra:quiet,updates:false});
+  setup(m,"--install");
+  expect(images(m)==="bb-x86_64.AppImage","rc1-not-moved");
+  await update(m,m.link,m.stage,feed);
+  expect(images(m)==="bb-x86_64.AppImage"&&holdsUpdate(m.stage,feed),"rc1-moved-update-not-in-place");
+  await withBb(m,m.link,m.stage,feed.version,{work:async p=>telemetryOff(m,p)});
+  say("rc.1 install not yet updated: --install moved it; it then updated in place and its server runs with telemetry off");
+
+  const o=context("rc1-updated");
+  bash(o,rc1);
+  await update(o,o.link,o.oldStage,feed,quiet);
   const left=path.join(o.sub,"bb-"+feed.version+"-x86_64.AppImage");
   expect(!fs.existsSync(o.oldStage)&&holdsUpdate(left,feed),"rc1-update-behaved-differently");
   bash(o,[o.link,"--no-sandbox"],127);
   say("rc.1 defect reproduced: its launcher finds no BB after the update");
-  expect(setup(o,"--install").includes(left)&&holdsUpdate(left,feed),"rc1-repair-text");
-  await update(o,o.link,o.stage,feed);
-  expect(holdsUpdate(o.stage,feed),"rc1-repaired-update-not-in-place");
-  await withBb(o,o.link,o.stage,async p=>{telemetryOff(o,p);await sleep(20000)});
+  // The newer BB now uses the data, as it does when the user restarts BB to update.
+  await withBb(o,left,left,feed.version,{extra:quiet});
+  const before=listing(o),refusal=bash(o,again,1);
+  expect(refusal.includes(": "+left)&&refusal.includes("may not start with data that a newer BB has already used"),"rc1-refusal-text");
+  expect(listing(o)===before&&holdsUpdate(left,feed),"rc1-refusal-changed-files");
   setup(o,"--uninstall");
-  expect(holdsUpdate(left,feed)&&holdsUpdate(o.stage,feed)&&!fs.existsSync(o.link),"rc1-uninstall-result");
-  say("rc.1 install repaired by --install; it then updated in place and started with telemetry off");
+  expect(holdsUpdate(left,feed)&&!fs.existsSync(o.link),"rc1-uninstall-result");
+  await withBb(o,left,left,feed.version,{extra:quiet});
+  say("rc.1 install already updated: --install changed nothing and named the newer BB; uninstall kept it and it still runs on its data");
  }catch(err){
   category=err?.category??"unexpected";
   if(!err?.category)console.error(err);

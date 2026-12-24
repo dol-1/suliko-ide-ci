@@ -95,6 +95,17 @@ name_other_appimages() {
     printf 'Left in place (not tracked by Suliko, not deleted): %s\nადგილზე დარჩა (Suliko მას არ აღრიცხავს და არ წაშალა): %s\n' "$other" "$other" >&2
   done
 }
+# The newest BB that its updater saved here under a versioned name, if it is newer
+# than the pinned one; otherwise empty.
+find_newer_bb() {
+  local other name highest="$asset"
+  newer_bb=""
+  for other in "$stage_dir"/bb-*-x86_64.AppImage; do
+    name="${other##*/}"
+    occupied "$other" && [[ "$name" =~ ^bb-[0-9]+\.[0-9]+\.[0-9]+-x86_64\.AppImage$ && "$name" != "$highest" ]] || continue
+    if [[ "$(printf '%s\n' "$name" "$highest" | sort -V | tail -n 1)" = "$name" ]]; then highest="$name" newer_bb="$other"; fi
+  done
+}
 safe_dirs
 check_layout
 if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
@@ -103,9 +114,9 @@ if [[ "$1" = "--remove-stage" ]]; then
   remove_pinned "$old_stage" || refuse 'Refusing modified/unowned AppImage'
   if occupied "$stage" && { ! occupied "$owner" || ! remove_pinned "$stage"; }; then
     printf '%s\n' "Left in place, not deleted: $stage" \
-      'It is not the BB file that Suliko installed. BB replaces that file when it updates itself; Suliko could not verify this one. If you do not need it, move it to the Trash. Before you install Suliko again, move it out of this folder.' \
+      'It is not the BB file that Suliko installed. BB replaces that file when it updates itself; Suliko could not verify this one. Keep it if you want to go on using your BB data: Suliko installs BB 0.49.0, which may not start with data that a newer BB has already used.' \
       "ადგილზე დარჩა, არ წაშლილა: $stage" \
-      'ეს ის BB ფაილი აღარ არის, რომელიც Suliko-მ დააყენა. თვითგანახლებისას BB ამ ფაილს ცვლის; Suliko-მ მისი წარმომავლობა ვერ დაადასტურა. თუ არ გჭირდებათ, გადაიტანეთ სანაგვეში. Suliko-ს ხელახლა დაყენებამდე ეს ფაილი ამ საქაღალდიდან სხვაგან გადაიტანეთ.' >&2
+      'ეს ის BB ფაილი აღარ არის, რომელიც Suliko-მ დააყენა. თვითგანახლებისას BB ამ ფაილს ცვლის; Suliko-მ მისი წარმომავლობა ვერ დაადასტურა. თუ თქვენი BB მონაცემებით სარგებლობის გაგრძელება გსურთ, ეს ფაილი შეინახეთ: Suliko აყენებს BB 0.49.0-ს, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას.' >&2
   fi
   rm -f -- "$owner" "$old_owner"
   [[ ! -d "$stage_dir" ]] || rmdir "$stage_dir" 2>/dev/null || true
@@ -116,9 +127,25 @@ fi
 if occupied "$stage" && ! occupied "$owner"; then
   refuse 'Refusing preexisting stage/launcher without verified ownership' \
     'Nothing was changed. This BB file is not tracked by Suliko; an earlier uninstall may have left it.' \
-    "Move it to the Trash or to another folder, then run the same command again: $stage" \
+    'Suliko installs BB 0.49.0, which may not start with data that a newer BB has already used. If you still want to install it, keep this file:' \
+    "Move it to another folder, then run the same command again: $stage" \
     'არაფერი შეცვლილა. ამ BB ფაილს Suliko არ აღრიცხავს; შესაძლოა ის წინა დეინსტალაციის შემდეგ დარჩა.' \
-    "გადაიტანეთ ის სანაგვეში ან სხვა საქაღალდეში და იგივე ბრძანება ხელახლა გაუშვით: $stage"
+    'Suliko აყენებს BB 0.49.0-ს, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას. თუ მისი დაყენება მაინც გსურთ, ეს ფაილი შეინახეთ:' \
+    "გადაიტანეთ ის სხვა საქაღალდეში და იგივე ბრძანება ხელახლა გაუშვით: $stage"
+fi
+# From here on BB 0.49.0 can be put in place. A newer BB migrates its data in a way
+# that 0.49.0 cannot read (suliko-ide#112), so a newer file here is a reason to stop.
+# Seam for #112: the check of the data itself, for every OS, belongs at this point,
+# before the first change; data can be newer without such a file.
+if ! occupied "$stage"; then
+  find_newer_bb
+  [[ -z "$newer_bb" ]] || refuse \
+    "Nothing was changed. A newer BB is already here, most likely because BB updated itself: $newer_bb" \
+    'Suliko cannot install or repair BB here: it would put back BB 0.49.0, which may not start with data that a newer BB has already used.' \
+    'The uninstall command works: it removes only the files of Suliko and keeps this BB and your BB data. If you open this BB file directly, the settings of Suliko (telemetry off, its own data folder) do not apply.' \
+    "არაფერი შეცვლილა. აქ უკვე არის უფრო ახალი BB, სავარაუდოდ იმიტომ, რომ BB თავად განახლდა: $newer_bb" \
+    'Suliko აქ BB-ს ვერ დააყენებს და ვერ გაასწორებს: ის ისევ BB 0.49.0-ს დააბრუნებდა, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას.' \
+    'დეინსტალაციის ბრძანება მუშაობს: ის მხოლოდ Suliko-ს ფაილებს შლის, ეს BB და თქვენი BB მონაცემები კი რჩება. თუ ამ BB ფაილს პირდაპირ გახსნით, Suliko-ს პარამეტრები (გამორთული ტელემეტრია, საკუთარი მონაცემთა საქაღალდე) არ იმოქმედებს.'
 fi
 # The launcher in an older plugin setup starts the old file name. Moving the file
 # under it would break it, and only its own uninstall may change that folder.
@@ -184,9 +211,9 @@ if occupied "$old_owner"; then
 fi
 if [[ "$result" = changed ]]; then
   printf '%s\n' "Kept the BB that is already there: $stage" \
-    'It is no longer the pinned BB 0.49.0 file, most likely because BB updated itself. Suliko could not verify it. If BB does not start, run the uninstall command, move that file to the Trash and install again.' \
+    'It is no longer the pinned BB 0.49.0 file, most likely because BB updated itself. Suliko could not verify it, and the Suliko launcher starts it as it is. Going back to BB 0.49.0 may not work: it may not start with data that a newer BB has already used.' \
     "უკვე არსებული BB შენარჩუნდა: $stage" \
-    'ეს BB 0.49.0-ის თავდაპირველი ფაილი აღარ არის, სავარაუდოდ იმიტომ, რომ BB თავად განახლდა. Suliko-მ ის ვერ დაადასტურა. თუ BB არ იხსნება, გაუშვით დეინსტალაციის ბრძანება, გადაიტანეთ ეს ფაილი სანაგვეში და Suliko ხელახლა დააყენეთ.' >&2
+    'ეს BB 0.49.0-ის თავდაპირველი ფაილი აღარ არის, სავარაუდოდ იმიტომ, რომ BB თავად განახლდა. Suliko-მ ის ვერ დაადასტურა და Suliko-ს გამშვები მას ისე ხსნის, როგორიც არის. BB 0.49.0-ზე დაბრუნებამ შეიძლება არ იმუშაოს: უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით ის შეიძლება არ გაიხსნას.' >&2
 else
   echo 'PREVIEW: official BB AppImage SHA-256 verified and staged for this user.'
 fi

@@ -372,13 +372,11 @@ case "$mode" in
       { printf '%s\n' 'Unsupported user setup platform/CPU' >&2; exit 2; }
     [[ "$EUID" -ne 0 ]] || { printf '%s\n' 'Non-privileged user required; no sudo or service creation.' >&2; exit 2; }
     ensure_managed_cache_path
-    if [[ ! -e "$destination" && ! -L "$destination" && ! -e "$marker" && ! -L "$marker" ]]; then
-      bash "$0" --download-verified >/dev/null
-    fi
+    # The stage script downloads the verified file itself, after its own refusals.
     bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --stage
     if [[ -n "$plugin_sha" ]]; then
       node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
-      printf '%s\n' 'D165 official Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'
+      printf '%s\n' 'D165 Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'
     else
       printf '%s\n' 'D141 Linux AppImage staged user-only; SEC02/Hello/RC are NOT installed by this command.'
       printf '%s\n' "Quit any running BB, then start it with the Suliko launcher: $HOME/.local/bin/suliko-bb-desktop" \

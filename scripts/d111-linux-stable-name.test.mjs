@@ -90,7 +90,11 @@ const refused=(f,r,...texts)=>{
  assert.notEqual(r.status,0,r.all);
  for(const t of texts)assert.ok(r.all.includes(t),t+" missing in: "+r.all);
 };
-const moveStep=f=>["Move it to the Trash or to another folder, then run the same command again: "+f.stage,"გადაიტანეთ ის სანაგვეში ან სხვა საქაღალდეში"];
+const moveStep=f=>["Move it to another folder, then run the same command again: "+f.stage,"გადაიტანეთ ის სხვა საქაღალდეში"];
+// 0.49.0 does not start with data that a newer BB migrated (suliko-ide#112).
+const olderData=["may not start with data that a newer BB has already used","უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით"];
+// No text may offer a reinstall of 0.49.0 as a cure, or tell the user to throw the newer BB away.
+const noFalsePromise=r=>assert.doesNotMatch(r.all,/Trash|სანაგვე|install again|Before you install/);
 
 scenario("launchers survive a BB self-update, with telemetry still off",f=>{
  f.fillCache();ok(f.install());
@@ -103,21 +107,23 @@ scenario("launchers survive a BB self-update, with telemetry still off",f=>{
  assert.equal(f.launch().stdout,"0.52.0|false|unset|a b");
  assert.doesNotMatch(r.all,/SHA-256 verified|verified official/);
  assert.match(r.all,/could not verify/);assert.match(r.all,/ვერ დაადასტურა/);
+ for(const t of olderData)assert.ok(r.all.includes(t),r.all);
+ noFalsePromise(r);
 });
 scenario("uninstall after a self-update leaves and names the changed file; the named step makes reinstall work",f=>{
  f.fillCache();ok(f.install());f.putSetup("new");f.selfUpdate(f.stage);
  const r=ok(f.uninstall());
- for(const t of ["Left in place, not deleted: "+f.stage,"ადგილზე დარჩა, არ წაშლილა: "+f.stage])assert.ok(r.stderr.includes(t),r.all);
+ for(const t of ["Left in place, not deleted: "+f.stage,"ადგილზე დარჩა, არ წაშლილა: "+f.stage,...olderData])assert.ok(r.stderr.includes(t),r.all);
+ noFalsePromise(r);
  assert.equal(fs.readFileSync(f.stage,"utf8"),bb("0.52.0"));
  for(const p of [f.owner,f.link,f.setup,path.join(f.cache,asset)])assert.equal(exists(p),false,p);
  assert.equal(fs.readFileSync(path.join(f.data,"keep"),"utf8"),"user");
- // The leftover blocks neither a second uninstall nor, silently, an install.
+ // The leftover does not block a second uninstall. An install stops, without a download.
  ok(f.uninstall(),"second uninstall");
- f.fillCache();
- const before=f.tree();
- refused(f,f.install(),...moveStep(f));
+ const before=f.tree(),again=f.install();
+ refused(f,again,...moveStep(f),...olderData);noFalsePromise(again);
  assert.deepEqual(f.tree(),before);
- fs.renameSync(f.stage,path.join(f.home,"moved"));
+ f.fillCache();fs.renameSync(f.stage,path.join(f.home,"moved"));
  ok(f.install());
  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
  assert.equal(fs.readFileSync(path.join(f.home,"moved"),"utf8"),bb("0.52.0"));
@@ -141,32 +147,54 @@ for(const kind of ["rc.1","D298"]){
   assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
   ok(f.uninstall());assert.equal(exists(f.sub),false);
  });
- scenario(kind+" install after a self-update is repaired and its update is left and named",f=>{
+ scenario(kind+" install after a self-update: install changes nothing and names the newer BB, uninstall works",f=>{
   f.old(kind);const other=f.selfUpdate(f.oldStage);
   assert.equal(path.basename(other),updated);
   assert.notEqual(f.launch().status,0,"this is the defect");
-  const r=ok(f.install());
-  assert.ok(r.stderr.includes(other),r.all);
-  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+  const stops=what=>{
+   const before=f.tree(),r=f.install();
+   refused(f,r,"Nothing was changed.","არაფერი შეცვლილა.",": "+other,...olderData);noFalsePromise(r);
+   assert.deepEqual(f.tree(),before,what);
+  };
+  stops("old install");
+  const u=ok(f.uninstall());
+  assert.ok(u.stderr.includes(other),u.all);
+  assert.deepEqual(fs.readdirSync(f.sub),[updated]);assert.equal(exists(f.link),false);
   assert.equal(fs.readFileSync(other,"utf8"),bb("0.52.0"));
-  assert.equal(exists(f.oldOwner),false);
-  ok(f.uninstall());assert.deepEqual(fs.readdirSync(f.sub),[updated]);
+  stops("after uninstall, with no downloaded file left");
  });
  for(const after of [false,true])scenario(kind+" plugin setup"+(after?" after a self-update":"")+": install changes nothing and names uninstall, which works",f=>{
   f.old(kind);f.putSetup(kind);
   if(after)f.selfUpdate(f.oldStage);
   const before=f.tree(),r=f.install();
-  refused(f,r,"Run the uninstall command first, then the same install command again","ჯერ დეინსტალაციის ბრძანება გაუშვით");
+  if(after)refused(f,r,": "+path.join(f.sub,updated),"The uninstall command works","დეინსტალაციის ბრძანება მუშაობს",...olderData);
+  else refused(f,r,"Run the uninstall command first, then the same install command again","ჯერ დეინსტალაციის ბრძანება გაუშვით");
   assert.deepEqual(f.tree(),before);
   const u=ok(f.uninstall());
   for(const p of [f.setup,f.oldStage,f.oldOwner,f.link])assert.equal(exists(p),false,p);
   assert.equal(u.stderr.includes(path.join(f.sub,updated)),after);
   assert.equal(exists(path.join(f.sub,updated)),after);
   assert.equal(fs.readFileSync(path.join(f.data,"keep"),"utf8"),"user");
-  f.fillCache();ok(f.install());
+  f.fillCache();
+  if(after)return refused(f,f.install(),...olderData);
+  ok(f.install());
   assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
  });
 }
+scenario("only a newer versioned BB stops an install, and never one that is already in place",f=>{
+ const other=v=>path.join(f.sub,v);
+ f.fillCache();
+ for(const v of ["bb-0.48.9-x86_64.AppImage","bb-0.5.0-x86_64.AppImage","bb-notes-x86_64.AppImage","my.AppImage"])f.put(other(v),"x");
+ ok(f.install());ok(f.uninstall());
+ for(const v of ["bb-0.49.1-x86_64.AppImage","bb-0.100.0-x86_64.AppImage","bb-1.0.0-x86_64.AppImage"]){
+  f.fillCache();f.put(other(v),"x");
+  refused(f,f.install(),": "+other(v),...olderData);
+  fs.unlinkSync(other(v));
+ }
+ ok(f.install());f.put(other(updated),"x");
+ ok(f.install(),"already in place");
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+});
 scenario("an interrupted move to the stable name can be finished or uninstalled",f=>{
  const v2="SULIKO-IDE-STAGE-v2 "+stable+" "+asset+" "+sha+"\n";
  for(const step of ["marker","file"])for(const next of ["install","uninstall"]){
@@ -203,7 +231,22 @@ scenario("foreign files, markers and launchers are neither adopted nor deleted",
 scenario("the first install still demands the pinned bytes",f=>{
  f.fillCache();fs.appendFileSync(path.join(f.cache,asset),"x");
  refused(f,f.install(),"checksum mismatch");
- for(const p of [f.stage,f.owner,f.link])assert.equal(exists(p),false,p);
+ for(const p of [f.sub,f.link])assert.equal(exists(p),false,p);
+ // The right bytes in a cache that Suliko did not mark are somebody else's.
+ f.fillCache();fs.unlinkSync(path.join(f.cache,".suliko-managed-"+asset+".sha256"));
+ refused(f,f.install(),"Refusing cache without genuine Suliko ownership record");
+ assert.equal(exists(f.sub),false);
+ // Damaged while it is copied into place.
+ f.fillCache();
+ const bin=path.join(f.tmp,"bin");
+ f.put(path.join(bin,"cp"),'#!/bin/bash\n/bin/cp "$@" && echo x >>"${!#}"\n',0o755);
+ refused(f,f.run("bash",[path.join(f.tmp,"repo","scripts","suliko-stage-linux.sh"),"--stage"],{PATH:bin+":/usr/bin:/bin"}),"copy checksum mismatch");
+ assert.deepEqual(fs.readdirSync(f.sub),[]);assert.equal(exists(f.link),false);
+});
+scenario("uninstall leaves even the pinned bytes when Suliko's marker is not there",f=>{
+ f.put(f.stage,bb("0.49.0"),0o700);
+ assert.ok(ok(f.uninstall()).stderr.includes("Left in place, not deleted: "+f.stage));
+ assert.equal(fs.readFileSync(f.stage,"utf8"),bb("0.49.0"));
 });
 scenario("a file that BB replaces while uninstall checks it is not deleted",f=>{
  f.fillCache();ok(f.install());
