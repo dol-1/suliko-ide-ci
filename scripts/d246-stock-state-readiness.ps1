@@ -52,7 +52,7 @@ function Get-D246PublicSnapshotTrace {
       if ($row.enabled) { $enabled = 'true' } else { $enabled = 'false' }
     }
     $status = 'unknown'
-    if ($null -ne $row.PSObject.Properties['status'] -and $row.status -is [string] -and $row.status -cin @('disabled','running','needs-configuration','error')) { $status = $row.status }
+    if ($null -ne $row.PSObject.Properties['status'] -and $row.status -is [string] -and $row.status -cin @('starting','disabled','running','degraded','needs-configuration','incompatible','missing','error')) { $status = $row.status }
     $parts += "${id}=enabled-${enabled}/status-${status}"
   }
   return ($parts -join ';')

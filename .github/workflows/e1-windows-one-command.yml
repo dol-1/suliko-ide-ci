@@ -14,6 +14,9 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d246-stock-state-readiness.ps1'
       - 'scripts/d246-stock-state-readiness.test.ps1'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d291-stock-startup-settled.test.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - '.github/workflows/e1-windows-one-command.yml'
       - 'tests/parity/d129-windows-installed-desktop.mjs'
       - 'scripts/suliko-setup.ps1'
@@ -80,6 +83,9 @@ jobs:
       - name: D246 pure strict state negative fixtures
         shell: pwsh
         run: ./scripts/d246-stock-state-readiness.test.ps1
+      - name: D291 startup load wait fixtures
+        shell: bash
+        run: node --test scripts/d291-stock-startup-settled.test.mjs
       - name: Official fixed-SHA NSIS per-user install + real installed own Hello panel and cleanup
         shell: pwsh
         run: |
@@ -137,6 +143,10 @@ jobs:
                 if ($null -ne $parsed.plugins) { $ready = $true; break }
               }
               if (-not $ready) { throw 'D126 stock CLI not ready' }
+              # D291: a disable during BB's startup load pass is overwritten; wait it out first.
+              $json = & node ./scripts/d291-stock-startup-settled.mjs $bbCli
+              if ($LASTEXITCODE -ne 0) { throw 'D291 stock startup load not settled' }
+              $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop
               . ./scripts/d246-stock-state-readiness.ps1
               Write-Host ('D246_PRE_DISABLE ' + (Get-D246PublicSnapshotTrace -Snapshot $parsed))
               foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
@@ -153,7 +163,7 @@ jobs:
               }
               & node $bbCli plugin install ./plugins/suliko-hello --yes *> $null
               if ($LASTEXITCODE -ne 0) { throw 'D126 own plugin install failed' }
-              # D246 proven strict read-only convergence; no mutation retries.
+              # D246 strict bounded read-only check; it does not repair state (D291 orders the disable).
               . ./scripts/d246-stock-state-readiness.ps1
               $readLiveState = {
                 $json = & node $bbCli plugin list --json 2>$null
