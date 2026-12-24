@@ -115,12 +115,15 @@ jobs:
             echo "QA-01: stock BB loopback HTTP readiness failed; never skip parity assertions." >&2
             if kill -0 "$server_pid" 2>/dev/null; then echo "BB launcher process still alive" >&2; else echo "BB launcher exited" >&2; fi
             # Print only known error-category indicators, never full logs, paths or secrets.
-            node - "$RUNNER_TEMP/qa01-web.log" <<'NODE'
-          const fs=require('node:fs');
-          const content=fs.existsSync(process.argv[2])?fs.readFileSync(process.argv[2],'utf8'):'';
+            node - "$RUNNER_TEMP/qa01-web.log" "$web_dir" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path');
+          const read=p=>fs.existsSync(p)?fs.readFileSync(p,'utf8'):'';
+          const logs=path.join(process.argv[3],'logs');
+          const content=[process.argv[2],...['server-stdio.log','host-daemon-stdio.log'].map(n=>path.join(logs,n))].map(read).join('\n');
           for(const code of ['EADDRINUSE','EACCES','ECONNREFUSED','MODULE_NOT_FOUND','ERR_MODULE_NOT_FOUND','NODE_MODULE_VERSION']){
             if(content.includes(code)) console.error('QA-01 BB startup category:',code);
           }
+          if(/local API port \d+ is already in use/.test(content)) console.error('QA-01 BB startup category: HOST_DAEMON_PORT_IN_USE');
           NODE
             exit 1
           fi
