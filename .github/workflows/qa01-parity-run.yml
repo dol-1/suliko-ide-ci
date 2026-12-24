@@ -198,7 +198,8 @@ jobs:
         run: |
           set -euo pipefail
           appimage="$(find stock-bb/apps/desktop/release -name '*.AppImage' -type f -print -quit)"
-          test -n "$appimage" && test -s "$appimage"
+          test -n "$appimage"
+          test -s "$appimage"
           chmod +x "$appimage"
           export BB_PARITY_WEB_URL="http://127.0.0.1:38887"
           export BB_PARITY_ELECTRON_BINARY="$GITHUB_WORKSPACE/$appimage"

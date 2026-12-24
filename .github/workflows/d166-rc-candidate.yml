@@ -149,8 +149,10 @@ jobs:
           test "$(find "$RUNNER_TEMP/d166-downloaded" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
           archive="suliko-hello-v0.1.0-rc.1.tar.gz"
           for d in "$a" "$b"; do
-            test -f "$d/$archive" && test ! -L "$d/$archive"
-            test -f "$d/candidate.sha256" && test ! -L "$d/candidate.sha256"
+            test -f "$d/$archive"
+            test ! -L "$d/$archive"
+            test -f "$d/candidate.sha256"
+            test ! -L "$d/candidate.sha256"
             expected="$(cat "$d/candidate.sha256")"
             [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
             test "$(sha256sum "$d/$archive" | cut -d' ' -f1)" = "$expected"
@@ -169,7 +171,8 @@ jobs:
             throw Error('D166_FAIL_CLOSED: candidate metadata mismatch');
           NODE
           # A reviewer-tracked candidate SHA is NEVER the approved RC/tag.
-          test -f marketplace/rc/EXPECTED_SHA.candidate && test ! -L marketplace/rc/EXPECTED_SHA.candidate
+          test -f marketplace/rc/EXPECTED_SHA.candidate
+          test ! -L marketplace/rc/EXPECTED_SHA.candidate
           reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
           [[ "$reviewed" =~ ^[a-f0-9]{64}$ ]]
           test "$reviewed" = "$(cat "$a/candidate.sha256")" || {

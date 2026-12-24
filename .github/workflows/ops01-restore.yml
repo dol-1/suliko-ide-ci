@@ -46,7 +46,9 @@ jobs:
           source_dir="$RUNNER_TEMP/ops01-source"
           restore_dir="$RUNNER_TEMP/ops01-restored"
           archive="$RUNNER_TEMP/ops01-backup.tar.gz"
-          test ! -e "$source_dir" && test ! -e "$restore_dir" && test ! -e "$archive"
+          test ! -e "$source_dir"
+          test ! -e "$restore_dir"
+          test ! -e "$archive"
           cleanup() {
             node packages/bb-app/dist/bb-app.js stop --data-dir "$source_dir" >/dev/null 2>&1 || true
             node packages/bb-app/dist/bb-app.js stop --data-dir "$restore_dir" >/dev/null 2>&1 || true

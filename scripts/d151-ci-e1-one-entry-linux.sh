@@ -60,7 +60,9 @@ bash scripts/suliko-setup.sh --install >/dev/null
 app="$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
 launcher="$HOME/.local/bin/suliko-bb-desktop"
 test -x "$app"
-test -f "$launcher" && test ! -L "$launcher" && test -x "$launcher"
+test -f "$launcher"
+test ! -L "$launcher"
+test -x "$launcher"
 printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
 printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
 
@@ -137,7 +139,10 @@ grep -Eq '127[.]0[.]0[.]1:38906([[:space:]]|$)' "$RUNNER_TEMP/d151-listeners"
 grep -Eq '127[.]0[.]0[.]1:38907([[:space:]]|$)' "$RUNNER_TEMP/d151-listeners"
 bb-app stop --data-dir "$BB_DATA_DIR" >/dev/null
 bash scripts/suliko-setup.sh --uninstall >/dev/null
-test ! -e "$app" && test ! -e "$launcher" && test ! -L "$launcher" && test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
+test ! -e "$app"
+test ! -e "$launcher"
+test ! -L "$launcher"
+test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
 elapsed="$(($(date +%s)-begin))"
 echo "D151_NATIVE_CI_ONE_ENTRY_PARTIAL=PASS" >>"$GITHUB_STEP_SUMMARY"
 echo "D151_SETUP_ELAPSED_SECONDS=$elapsed" >>"$GITHUB_STEP_SUMMARY"
