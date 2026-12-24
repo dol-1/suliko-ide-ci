@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, writeFileSync, openSync, closeSync, fstatSync, constants } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { testedRange } from "./d113-tested-bb.mjs";
 const ROOTS=["plugins/suliko-hello","plugins/suliko-remote-panel"];
 const CATALOG="marketplace/marketplace.json";
 function sha(data){return createHash("sha256").update(data).digest("hex");}
@@ -51,7 +52,7 @@ export function previewManifest(root) {
   files.sort((a,b)=>a.path.localeCompare(b.path,"en"));
   const pluginVersions=ROOTS.map(p=>{
     const pkg=JSON.parse(readCheckedFile(join(abs,p,"package.json"),"utf8"));
-    if(pkg.engines?.bb!==">=0.49.0 <0.49.1"||pkg.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132")throw Error("Unreviewed BB or SDK plugin pin");
+    if(pkg.engines?.bb!==(p==="plugins/suliko-hello"?testedRange():">=0.49.0 <0.49.1")||pkg.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132")throw Error("Unreviewed BB or SDK plugin pin");
     return{path:p,name:pkg.name,version:pkg.version,bb:pkg.engines.bb,sdk:pkg.engines.bbPluginSdk};
   });
   const info={schema:1,channel:"beta-preview-only",status:"not-released",is_public_beta:false,source_only:true,complete_sbom:false,attested:false,manifest_source:CATALOG,plugins:pluginVersions,files};

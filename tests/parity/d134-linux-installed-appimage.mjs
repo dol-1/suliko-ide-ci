@@ -10,7 +10,7 @@ if (env.CI !== "true" || env.GITHUB_ACTIONS !== "true" || env.RUNNER_OS !== "Lin
     env.BB_TELEMETRY !== "false" || !tmp || !bin || !isAbsolute(bin) || !data ||
     !resolve(bin).startsWith(resolve(tmp) + sep) ||
     !resolve(data).startsWith(resolve(tmp) + sep) ||
-    basename(bin) !== "bb-0.49.0-x86_64.AppImage" ||
+    basename(bin) !== "bb-x86_64.AppImage" ||
     env.D134_BB_WEB_URL !== "http://127.0.0.1:38906/" ||
     env.APPIMAGE_EXTRACT_AND_RUN !== "1") {
   throw Error("D134 refuses non-disposable official Linux AppImage GUI test");

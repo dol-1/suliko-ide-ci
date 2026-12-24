@@ -35,6 +35,20 @@ jobs:
           fi
           test "$(cat "$fake")" = 'FOREIGN-LINUX-SENTINEL'
           test ! -e "$stage/.suliko-owned-stage-bb-0.49.0-x86_64.AppImage.sha256"
+          # D111: the same for the name that Suliko uses now. Uninstall has nothing of its
+          # own to remove there; install must refuse before it downloads or changes anything.
+          rm -- "$fake"
+          fake="$stage/bb-x86_64.AppImage"
+          printf '%s\n' 'FOREIGN-LINUX-SENTINEL' >"$fake"
+          bash scripts/suliko-setup.sh --uninstall >"$RUNNER_TEMP/d141-negative-output" 2>&1
+          grep -Fq "Left in place, not deleted: $fake" "$RUNNER_TEMP/d141-negative-output"
+          if bash scripts/suliko-stage-linux.sh --stage >"$RUNNER_TEMP/d141-negative-output" 2>&1; then
+            echo 'Untracked foreign Linux AppImage wrongly adopted' >&2; exit 1
+          fi
+          test "$(cat "$fake")" = 'FOREIGN-LINUX-SENTINEL'
+          test ! -e "$stage/.suliko-owned-stage-bb-x86_64.AppImage.sha256"
+          test ! -e "$HOME/.local/bin/suliko-bb-desktop"
+          test ! -e "$HOME/.cache/suliko-ide"
           echo 'D141_LINUX_FOREIGN_STAGE_PRESERVED=PASS' >>"$GITHUB_STEP_SUMMARY"
   bash-macos:
     if: github.repository == 'dol-1/suliko-ide-ci'

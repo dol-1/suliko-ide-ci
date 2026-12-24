@@ -734,6 +734,26 @@ if ($Uninstall) {
   $supportOnStop = $true
   # D293: first check of -Install, before any download, file, registry or provision change.
   Assert-NoForeignBbBeforeInstall $false
+  # D112: refuse BB data that a newer BB has used, before any change. Read-only.
+  # user-data: what Suliko's launcher opens; default: what BB opens without it.
+  $dataMode = if ([string]::IsNullOrEmpty($PluginSha)) { 'default' } else { 'user-data' }
+  $dataCheck = 5
+  try { & node (Join-Path $PSScriptRoot 'd112-bb-data-guard.mjs') $dataMode | Out-Null; $dataCheck = $LASTEXITCODE } catch { $dataCheck = 5 }
+  if ($dataCheck -eq 4) {
+    # The check has printed the reason and what the user can do.
+    $supportOnStop = $false
+    throw 'D112 BB data check refused the installation; nothing was changed'
+  }
+  if ($dataCheck -ne 0) {
+    if ($dataMode -ceq 'user-data') { throw 'D112 BB data check did not run; nothing was changed' }
+    # Without -PluginSha setup requires no Node, and it does not open or change BB data itself.
+    $bbData = if ([string]::IsNullOrWhiteSpace($env:BB_DATA_DIR)) { Join-Path $env:USERPROFILE '.bb' } else { $env:BB_DATA_DIR }
+    if (Test-Path -LiteralPath (Join-Path $bbData 'bb.db')) {
+      Write-RefusalText @('Warning: Suliko could not check whether a newer version of BB has already used your BB data; the check needs Node.js 22.19.0. Setup itself does not open or change that data. If you have used a BB newer than 0.49.0 on this computer, do not open this older one with the same data; keep using the newer BB.',
+        'გაფრთხილება: Suliko-მ ვერ შეამოწმა, გამოიყენა თუ არა თქვენი BB მონაცემები BB-ის უფრო ახალმა ვერსიამ; შემოწმებას Node.js 22.19.0 სჭირდება. დაყენება ამ მონაცემებს თავად არ ხსნის და არ ცვლის. თუ ამ კომპიუტერზე 0.49.0-ზე ახალი BB გამოგიყენებიათ, იმავე მონაცემებით ეს უფრო ძველი ვერსია არ გახსნათ; გააგრძელეთ უფრო ახალი BB-ის გამოყენება.')
+      $supportOnStop = $true
+    }
+  }
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
   if (-not (Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $marker)) {

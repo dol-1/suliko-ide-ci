@@ -33,8 +33,12 @@ export function inspect(input) {
   if(manifests.some(p=>inRange(mainVersion,p.engines.bbPluginSdk)))throw Error("Unexpected main compatibility; inspect SDK gate");
   return{state:"newer-upstream",mainSha,mainVersion};
 }
+// Without a token GitHub's API limit is shared by everyone on the runner's address (HTTP 403).
+// The job's read-only token goes to api.github.com only.
+export const headersFor=(url,token=process.env.GH_TOKEN)=>({"User-Agent":"suliko-d064-read-only",
+  ...(token&&new URL(url).origin==="https://api.github.com"?{Authorization:"Bearer "+token}:{})});
 async function getJson(url) {
-  const r=await fetch(url,{headers:{"User-Agent":"suliko-d064-read-only"}});
+  const r=await fetch(url,{headers:headersFor(url),redirect:"error"});
   if(!r.ok)throw Error("Upstream HTTP "+r.status);
   return r.json();
 }

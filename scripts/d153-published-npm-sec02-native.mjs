@@ -122,8 +122,9 @@ try {
   if (!workspace || !path.isAbsolute(workspace)) category("missing-public-workspace");
   const fixture = path.join(workspace, "plugins", "suliko-hello");
   const fixturePackage = JSON.parse(fs.readFileSync(path.join(fixture, "package.json"), "utf8"));
+  const { testedRange } = await import("./d113-tested-bb.mjs");
   if (fixturePackage.name !== "bb-plugin-suliko-hello" ||
-      fixturePackage.engines?.bb !== ">=0.49.0 <0.49.1" ||
+      fixturePackage.engines?.bb !== testedRange() ||
       fixturePackage.devDependencies?.["@get-bb/plugin-sdk"] !== "0.6.132") {
     category("unreviewed-own-plugin-fixture");
   }
@@ -157,7 +158,7 @@ try {
     }
   }
   const hello = after.plugins.filter(x => x.id === "suliko-hello" || x.id === "bb-plugin-suliko-hello");
-  if (hello.length !== 1 || hello[0].enabled !== true) category("own-hello-not-enabled");
+  if (hello.length !== 1 || hello[0].enabled !== true || hello[0].status !== "running") category("own-hello-not-running");
   console.log("D153_PUBLISHED_NATIVE_SEC02_HELLO=PASS");
   console.log("D153_PUBLISHED_NPM_NATIVE_LOOPBACK=PASS");
   console.log("D153_PUBLISHED_NPM_OS=" + (process.platform === "win32" ? "windows-2025" : process.platform === "darwin" ? "macos-15" : "ubuntu-24.04"));

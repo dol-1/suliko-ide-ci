@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findWeakChains, lintShellChains, lintWorkflowExpressions, scanShellGuards } from "./d152-workflow-expression-check.mjs";
+import { findWeakChains, lintShellChains, lintWorkflowExpressions, scanShellGuards, scanWorkflowDirectory } from "./d152-workflow-expression-check.mjs";
 const prefix="$"+"{{";
 const escaped="\\"+prefix;
 test("real native matrix expression passes",()=>{
@@ -22,6 +25,19 @@ test("untrusted shell strings are neither echoed nor blocked",()=>{
 test("empty runner and malformed source extension fail closed",()=>{
   assert.deepEqual(lintWorkflowExpressions("sample.yml","runs-on:  "),["empty-runner:line-1"]);
   assert.deepEqual(lintWorkflowExpressions("x.txt","runs-on: ubuntu-24.04"),["unsupported-workflow-input"]);
+});
+test("two workflows with one name are rejected; job and step names do not count",()=>{
+  const scan=files=>{
+    const dir=mkdtempSync(join(tmpdir(),"d152-"));
+    try{
+      for(const [file,text] of Object.entries(files))writeFileSync(join(dir,file),text);
+      return scanWorkflowDirectory(dir).errors;
+    }finally{rmSync(dir,{recursive:true,force:true})}
+  };
+  const step="jobs:\n  a:\n    name: Same\n    steps:\n      - name: Same\n";
+  assert.deepEqual(scan({"a.yml":"name: One\n"+step,"b.yml":"name: Two\n"+step,"c.yml":step,"d.yml":step}),[]);
+  for(const other of ["name: Same","name: 'Same'",'name: "Same"  # note',"name:   same  ","# x\nname: Same\r"])
+    assert.deepEqual(scan({"a.yml":"name: Same\n"+step,"b.yaml":other+"\n"+step}),[{file:"b.yaml",reason:"duplicate-name:a.yml"}],other);
 });
 test("an && guard whose failure is ignored is rejected",()=>{
   for(const s of ["test -f a && test -x a\necho ok","{ test -f a && test -x a; }\necho ok",

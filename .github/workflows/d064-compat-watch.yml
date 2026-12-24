@@ -24,3 +24,5 @@ jobs:
           node-version: '22.19.0'
       - run: node --test scripts/d064-compat-watch.test.mjs
       - run: node scripts/d064-compat-watch.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
