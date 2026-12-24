@@ -30,6 +30,8 @@ jobs:
         run: node --test scripts/d152-workflow-expression-check.test.mjs
       - name: D291 D297 every gate and the user setup wait for BB startup before disabling
         run: node --test scripts/d291-stock-startup-settled.test.mjs scripts/d297-user-setup-startup-wait.test.mjs
+      - name: D166 rc.1 tagged source contract of every gate that builds the candidate
+        run: node --test scripts/d166-rc1-source.test.mjs
       - name: Lint all public CI workflow group and runs-on expressions
         run: node scripts/d152-workflow-expression-check.mjs .github/workflows
       - name: Verify callable QA cannot cancel standalone QA via shared group
