@@ -32,6 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Upstream main declares pnpm 12, which Node 22.19.0's bundled corepack cannot start.
+          npm install --global corepack@0.34.7
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
