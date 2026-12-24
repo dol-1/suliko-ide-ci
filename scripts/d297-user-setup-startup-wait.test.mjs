@@ -77,7 +77,7 @@ function fixture(waitMs=5000){
  const archive=path.join(tmp,"c.tar.gz"),sha=crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
  fs.writeFileSync(path.join(rc,"EXPECTED_SHA"),"a".repeat(40)+"\n");
  fs.writeFileSync(path.join(rc,"EXPECTED_SHA.candidate"),"sha256="+sha+"\n");
- fs.writeFileSync(path.join(sub,"bb-0.49.0-x86_64.AppImage"),"stand-in, never executed");
+ fs.writeFileSync(path.join(sub,"bb-x86_64.AppImage"),"stand-in, never executed");
  fs.writeFileSync(path.join(sub,"UserData","keep"),"user");
  // Setup finds npm next to the running Node, so a copied Node gets the stand-in npm.
  const node=path.join(tmp,"bin","node");

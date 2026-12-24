@@ -142,7 +142,7 @@ try{
   if(!fs.existsSync("/usr/bin/xvfb-run"))fail("linux-native-xvfb-missing");
   execute("bash",[path.join(workspace,"scripts","suliko-setup.sh"),
     "--install"],"official-linux-user-setup",350000);
-  official=path.join(home,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
+  official=path.join(home,".local","share","suliko-ide","bb-x86_64.AppImage");
  }
  installed=true;
  // Assert the expected official launcher after setup, do not follow symlink.
@@ -157,7 +157,7 @@ try{
    try{if(fs.fstatSync(fd).isFile())launcherText=fs.readFileSync(fd,"utf8")}finally{fs.closeSync(fd)}
   }catch{}
   if(launcherText!==
-    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"\n')
+    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"\n')
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];
   if(digest!=="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770")

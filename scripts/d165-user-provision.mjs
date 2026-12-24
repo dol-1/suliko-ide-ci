@@ -151,16 +151,18 @@ function verifyAllExtracted(dir){
 }
 const gui=win?path.join(base,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(base,"Applications","bb.app","Contents","MacOS","bb"):
- path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
+ path.join(base,".local","share","suliko-ide","bb-x86_64.AppImage");
+// D111: the versioned name that Linux setups used before; BB's updater dropped it.
+const oldGui=linux?path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage"):gui;
 // D298: beforeD298=true gives the exact text written up to and including rc.1.
 // It only recognizes an owned older launcher for uninstall; it is never written.
-function launcherText(beforeD298=false){
+function launcherText(beforeD298=false,app=gui){
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(gui)+"\nexit $LASTEXITCODE\n";
+  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(app)+"\nexit $LASTEXITCODE\n";
  }
  const quote=x=>"'"+x.replaceAll("'","'\\''")+"'";
- return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(gui)+" \"$@\"\n";
+ return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(app)+" \"$@\"\n";
 }
 // D298: env.json in BB's data dir wins over the process environment. It is read
 // before anything is created, so a file BB would reject leaves setup retryable.
@@ -267,7 +269,7 @@ if(args.mode==="dry-run"){
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
    // Byte comparison: decoding would map different invalid bytes to one text.
    const launchBytes=readRegular(launch,2000);
-   if(![launcherText(),launcherText(true)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
+   if(![launcherText(),launcherText(false,oldGui),launcherText(true,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
     fail("modified-launcher-preserved");
    for(const f of [prefix,candidateRoot]){
     // cli is removed first, so a removal that stopped half way can have left none.

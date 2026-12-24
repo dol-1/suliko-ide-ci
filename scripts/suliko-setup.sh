@@ -296,7 +296,6 @@ d273_stop() {
     mac_deleting=0
   fi
   if [[ "$mac_deleting" = 0 ]]; then mac_restore_aside || true; fi
-  local stage="$HOME/.local/share/suliko-ide/$asset"
   if [[ "$mac_deleting" = 1 && -n "$mac_aside" ]]; then
     if [[ -e "$mac_aside/bb.app" ]]; then note_removed "part of the BB app; the rest is in $mac_aside" "BB აპის ნაწილი; დანარჩენი არის საქაღალდეში $mac_aside"
     elif [[ "$d273_removed_en" != *'the BB app (bb.app)'* ]]; then note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'; fi
@@ -307,11 +306,11 @@ d273_stop() {
   if [[ "$d165_started" = 1 && ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'
   elif [[ "$d165_started" = 1 ]]; then note_removed 'the Suliko plugin setup (UserSetup), possibly only in part' 'Suliko-ს პლაგინების საქაღალდე (UserSetup), შესაძლოა მხოლოდ ნაწილობრივ'; fi
   if [[ "$linux_link" = 1 && ! -e "$HOME/.local/bin/suliko-bb-desktop" && ! -L "$HOME/.local/bin/suliko-bb-desktop" ]]; then note_removed 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
-  if [[ "$linux_staged" = 1 && ! -e "$stage" ]]; then note_removed 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
+  if [[ -n "$linux_app" && ! -e "$linux_app" ]]; then note_removed 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
   if [[ "$cache_present" = 1 && ! -e "$destination" ]]; then note_removed 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
   if [[ -z "$d273_removed_en" ]]; then [[ "$code" = 3 ]] || d273_refusal; exit "$code"; fi
   if [[ "$asset" = *.dmg && ( -e "$mac_app" || -L "$mac_app" ) ]]; then note_kept 'bb.app in ~/Applications' 'bb.app საქაღალდეში ~/Applications'; fi
-  if [[ "$asset" = *.AppImage && ( -e "$stage" || -L "$stage" ) ]]; then note_kept 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
+  if [[ -n "$linux_app" && ( -e "$linux_app" || -L "$linux_app" ) ]]; then note_kept 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
   if [[ "$linux_link" = 1 && ( -e "$HOME/.local/bin/suliko-bb-desktop" || -L "$HOME/.local/bin/suliko-bb-desktop" ) ]]; then note_kept 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
   if [[ "$d165_started" = 0 && -d "$d165_root" ]]; then note_kept 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
   if [[ -e "$destination" || -L "$destination" ]]; then note_kept 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
@@ -381,7 +380,7 @@ case "$mode" in
       node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
       printf '%s\n' 'D165 official Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'
     else
-      printf '%s\n' 'D141 Linux verified official AppImage staged user-only; SEC02/Hello/RC are NOT installed by this command.'
+      printf '%s\n' 'D141 Linux AppImage staged user-only; SEC02/Hello/RC are NOT installed by this command.'
       printf '%s\n' "Quit any running BB, then start it with the Suliko launcher: $HOME/.local/bin/suliko-bb-desktop" \
         "დახურეთ გაშვებული BB და გახსენით Suliko-ს გამშვებით: $HOME/.local/bin/suliko-bb-desktop"
     fi
@@ -417,7 +416,7 @@ case "$mode" in
     # D292 phase 1: every ownership decision for every tracked item. No deletion.
     script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
     d165_root="$HOME/.local/share/suliko-ide/UserSetup"
-    d165_present=0 d165_started=0 linux_staged=0 linux_link=0 cache_present=0
+    d165_present=0 d165_started=0 linux_app="" linux_link=0 cache_present=0
     cache_check || { d273_refusal; exit 1; }
     if [[ -d "$d165_root" && ! -L "$d165_root" ]]; then
       d165_present=1
@@ -436,7 +435,12 @@ case "$mode" in
     # Phase 2: deletion. The macOS app is decided and removed first, because BB's
     # updater can still change it; any later stop reports what is already gone.
     # The traps cover every OS and marker state: no silent partial uninstall.
-    if [[ "$asset" = *.AppImage && -e "$HOME/.local/share/suliko-ide/$asset" ]]; then linux_staged=1; fi
+    if [[ "$asset" = *.AppImage ]]; then
+      # The staged BB: its name since D111, or the older one.
+      for candidate in "$HOME/.local/share/suliko-ide/$asset" "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage"; do
+        if [[ -e "$candidate" || -L "$candidate" ]]; then linux_app="$candidate"; fi
+      done
+    fi
     if [[ "$asset" = *.AppImage && ( -e "$HOME/.local/bin/suliko-bb-desktop" || -L "$HOME/.local/bin/suliko-bb-desktop" ) ]]; then linux_link=1; fi
     if [[ -e "$marker" && -e "$destination" ]]; then cache_present=1; fi
     trap mac_restore_aside EXIT

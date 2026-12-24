@@ -25,7 +25,7 @@ const base=win?local:home,sub=win?path.join(base,"SulikoIDE"):path.join(base,".l
 const userData=path.join(sub,"UserData"),setupRoot=path.join(sub,"UserSetup");
 const data=userData,official=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):
- path.join(home,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
+ path.join(home,".local","share","suliko-ide","bb-x86_64.AppImage");
 const archive=path.join(root,"d166-verified-candidate","suliko-hello-v0.1.0-rc.1.tar.gz");
 const pinFile=path.join(workspace,"marketplace","rc","EXPECTED_SHA.candidate");
 let d230Clock=process.hrtime.bigint();

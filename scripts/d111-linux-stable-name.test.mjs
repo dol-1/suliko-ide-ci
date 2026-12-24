@@ -1,0 +1,247 @@
+// D111: BB's updater keeps an AppImage's file name only if the name holds no version.
+// Suliko therefore stages it as bb-x86_64.AppImage. These tests run the real setup,
+// stage and provision scripts; only the pinned digest and the Node pin are replaced,
+// so a small stand-in takes BB's place. The real BB is covered by
+// d111-linux-selfupdate-proof.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+const dir=path.dirname(fileURLToPath(import.meta.url));
+const root=process.getuid?.()===0;
+const linux=process.platform==="linux"&&process.arch==="x64";
+// CI sets D111_REQUIRE=1: an environment that would skip must then fail instead.
+if(process.env.D111_REQUIRE==="1")assert.ok(linux,"D111 needs Linux x64");
+const it=(name,fn)=>test("D111 "+name,{skip:!linux},fn);
+const pinned="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770";
+const asset="bb-0.49.0-x86_64.AppImage",stable="bb-x86_64.AppImage",updated="bb-0.52.0-x86_64.AppImage";
+const bb=v=>'#!/usr/bin/env bash\nprintf "'+v+'|%s|%s|%s" "${BB_TELEMETRY-unset}" "${BB_DATA_DIR-unset}" "$*"\n';
+const sha=crypto.createHash("sha256").update(bb("0.49.0")).digest("hex");
+const exists=f=>{try{fs.lstatSync(f);return true}catch{return false}};
+
+function fixture(){
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d111-")),repo=path.join(tmp,"repo","scripts"),home=path.join(tmp,"home o'x");
+ fs.cpSync(dir,repo,{recursive:true});
+ const patch=(name,from,to)=>{
+  const f=path.join(repo,name),text=fs.readFileSync(f,"utf8");
+  assert.ok(text.includes(from),name+": "+from);fs.writeFileSync(f,text.replaceAll(from,to));
+ };
+ for(const name of ["suliko-setup.sh","suliko-stage-linux.sh","suliko-linux-preview.sh"])patch(name,pinned,sha);
+ patch("d165-user-provision.mjs",'process.versions.node!=="22.19.0"','process.versions.node!=="'+process.versions.node+'"');
+ patch("suliko-setup.sh",'"v22.19.0"','"'+process.version+'"');
+ const sub=path.join(home,".local","share","suliko-ide"),cache=path.join(home,".cache","suliko-ide");
+ const f={tmp,home,sub,cache,stage:path.join(sub,stable),owner:path.join(sub,".suliko-owned-stage-"+stable+".sha256"),
+  oldStage:path.join(sub,asset),oldOwner:path.join(sub,".suliko-owned-stage-"+asset+".sha256"),
+  link:path.join(home,".local","bin","suliko-bb-desktop"),setup:path.join(sub,"UserSetup"),data:path.join(sub,"UserData"),
+  put(file,text,mode=0o600){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text,{mode});},
+  fillCache(){
+   f.put(path.join(cache,asset),bb("0.49.0"));
+   f.put(path.join(cache,".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
+  },
+  run(cmd,args,env={}){
+   if(root)assert.equal(spawnSync("chown",["-R","-h","65534:65534",tmp]).status,0);
+   const r=spawnSync(cmd,args,{cwd:tmp,encoding:"utf8",timeout:60000,
+    env:{PATH:path.dirname(process.execPath)+":/usr/bin:/bin",HOME:home,...env},...(root?{uid:65534,gid:65534}:{})});
+   assert.ok(!r.error,String(r.error));
+   return {...r,all:r.stdout+r.stderr};
+  },
+  script:(name,...args)=>f.run("bash",[path.join(repo,name),...args]),
+  install:()=>f.script("suliko-setup.sh","--install"),
+  uninstall:()=>f.script("suliko-setup.sh","--uninstall"),
+  launch:(file=f.link,env={BB_TELEMETRY:"true"})=>f.run("bash",[file,"a b"],env),
+  // The naming rule of electron-updater 6.8.11, AppImageUpdater.doInstall.
+  selfUpdate(file){
+   fs.unlinkSync(file);
+   const target=/\d+\.\d+\.\d+/.test(path.basename(file))?path.join(path.dirname(file),updated):file;
+   f.put(target,bb("0.52.0"),0o755);
+   return target;
+  },
+  // What rc.1 (a bare link) and the scripts up to D111 (a wrapper) left behind.
+  old(kind){
+   f.put(f.oldStage,bb("0.49.0"),0o700);f.put(f.oldOwner,"SULIKO-IDE-STAGE-v1 "+asset+" "+sha+"\n");
+   fs.mkdirSync(path.dirname(f.link),{recursive:true});
+   if(kind==="rc.1")fs.symlinkSync(f.oldStage,f.link);
+   else f.put(f.link,'#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/'+asset+'" "$@"\n',0o700);
+   f.fillCache();
+  },
+  // An owned plugin setup with the launcher that the given script version wrote.
+  putSetup(kind){
+   const q=x=>"'"+x.replaceAll("'","'\\''")+"'",telemetry=kind==="rc.1"?"":"export BB_TELEMETRY=false\n";
+   const gui=kind==="new"?f.stage:f.oldStage;
+   f.put(path.join(f.setup,"launch-suliko.sh"),"#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+q(f.data)+"\n"+telemetry+"exec "+q(gui)+' "$@"\n',0o700);
+   f.put(path.join(f.setup,".suliko-owned-v1"),"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n");
+   f.put(path.join(f.setup,"cli","package.json"),"{}");f.put(path.join(f.setup,"candidate","suliko-hello","package.json"),"{}");
+   f.put(path.join(f.data,"keep"),"user");
+  },
+  tree:()=>fs.readdirSync(home,{recursive:true}).sort().map(x=>{
+   const p=path.join(home,x),s=fs.lstatSync(p);
+   return x+" "+(s.isSymbolicLink()?"-> "+fs.readlinkSync(p):s.isFile()?fs.readFileSync(p,"utf8"):"dir");
+  })};
+ fs.mkdirSync(home,{mode:0o700});
+ return f;
+}
+const scenario=(name,fn)=>it(name,()=>{const f=fixture();try{fn(f)}finally{fs.rmSync(f.tmp,{recursive:true,force:true})}});
+const ok=(r,what="")=>{assert.equal(r.status,0,what+" "+r.all);return r;};
+const refused=(f,r,...texts)=>{
+ assert.notEqual(r.status,0,r.all);
+ for(const t of texts)assert.ok(r.all.includes(t),t+" missing in: "+r.all);
+};
+const moveStep=f=>["Move it to the Trash or to another folder, then run the same command again: "+f.stage,"გადაიტანეთ ის სანაგვეში ან სხვა საქაღალდეში"];
+
+scenario("launchers survive a BB self-update, with telemetry still off",f=>{
+ f.fillCache();ok(f.install());
+ assert.equal(fs.existsSync(f.oldStage),false);
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+ assert.equal(f.selfUpdate(f.stage),f.stage);
+ assert.equal(f.launch().stdout,"0.52.0|false|unset|a b");
+ // Installing again keeps the updated BB and does not call it verified.
+ const r=ok(f.install());
+ assert.equal(f.launch().stdout,"0.52.0|false|unset|a b");
+ assert.doesNotMatch(r.all,/SHA-256 verified|verified official/);
+ assert.match(r.all,/could not verify/);assert.match(r.all,/ვერ დაადასტურა/);
+});
+scenario("uninstall after a self-update leaves and names the changed file; the named step makes reinstall work",f=>{
+ f.fillCache();ok(f.install());f.putSetup("new");f.selfUpdate(f.stage);
+ const r=ok(f.uninstall());
+ for(const t of ["Left in place, not deleted: "+f.stage,"ადგილზე დარჩა, არ წაშლილა: "+f.stage])assert.ok(r.stderr.includes(t),r.all);
+ assert.equal(fs.readFileSync(f.stage,"utf8"),bb("0.52.0"));
+ for(const p of [f.owner,f.link,f.setup,path.join(f.cache,asset)])assert.equal(exists(p),false,p);
+ assert.equal(fs.readFileSync(path.join(f.data,"keep"),"utf8"),"user");
+ // The leftover blocks neither a second uninstall nor, silently, an install.
+ ok(f.uninstall(),"second uninstall");
+ f.fillCache();
+ const before=f.tree();
+ refused(f,f.install(),...moveStep(f));
+ assert.deepEqual(f.tree(),before);
+ fs.renameSync(f.stage,path.join(f.home,"moved"));
+ ok(f.install());
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+ assert.equal(fs.readFileSync(path.join(f.home,"moved"),"utf8"),bb("0.52.0"));
+});
+scenario("an unchanged install is removed completely",f=>{
+ f.fillCache();ok(f.install());
+ const r=ok(f.uninstall());
+ assert.doesNotMatch(r.all,/Left in place/);
+ assert.equal(exists(f.sub),false);assert.equal(exists(f.link),false);
+});
+scenario("an interrupted update that left no file is repaired by installing again",f=>{
+ f.fillCache();ok(f.install());fs.unlinkSync(f.stage);
+ assert.notEqual(f.launch().status,0);
+ ok(f.install());
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+});
+for(const kind of ["rc.1","D298"]){
+ scenario(kind+" install moves to the stable name",f=>{
+  f.old(kind);ok(f.install());
+  for(const p of [f.oldStage,f.oldOwner])assert.equal(exists(p),false,p);
+  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+  ok(f.uninstall());assert.equal(exists(f.sub),false);
+ });
+ scenario(kind+" install after a self-update is repaired and its update is left and named",f=>{
+  f.old(kind);const other=f.selfUpdate(f.oldStage);
+  assert.equal(path.basename(other),updated);
+  assert.notEqual(f.launch().status,0,"this is the defect");
+  const r=ok(f.install());
+  assert.ok(r.stderr.includes(other),r.all);
+  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+  assert.equal(fs.readFileSync(other,"utf8"),bb("0.52.0"));
+  assert.equal(exists(f.oldOwner),false);
+  ok(f.uninstall());assert.deepEqual(fs.readdirSync(f.sub),[updated]);
+ });
+ for(const after of [false,true])scenario(kind+" plugin setup"+(after?" after a self-update":"")+": install changes nothing and names uninstall, which works",f=>{
+  f.old(kind);f.putSetup(kind);
+  if(after)f.selfUpdate(f.oldStage);
+  const before=f.tree(),r=f.install();
+  refused(f,r,"Run the uninstall command first, then the same install command again","ჯერ დეინსტალაციის ბრძანება გაუშვით");
+  assert.deepEqual(f.tree(),before);
+  const u=ok(f.uninstall());
+  for(const p of [f.setup,f.oldStage,f.oldOwner,f.link])assert.equal(exists(p),false,p);
+  assert.equal(u.stderr.includes(path.join(f.sub,updated)),after);
+  assert.equal(exists(path.join(f.sub,updated)),after);
+  assert.equal(fs.readFileSync(path.join(f.data,"keep"),"utf8"),"user");
+  f.fillCache();ok(f.install());
+  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+ });
+}
+scenario("an interrupted move to the stable name can be finished or uninstalled",f=>{
+ const v2="SULIKO-IDE-STAGE-v2 "+stable+" "+asset+" "+sha+"\n";
+ for(const step of ["marker","file"])for(const next of ["install","uninstall"]){
+  f.old("D298");f.put(f.owner,v2);
+  if(step==="file")f.put(f.stage,bb("0.49.0"),0o700);
+  ok(f[next](),step+" "+next);
+  for(const p of [f.oldStage,f.oldOwner])assert.equal(exists(p),false,step+" "+next+" "+p);
+  if(next==="install"){assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");ok(f.uninstall());}
+  assert.equal(exists(f.sub),false);
+ }
+});
+scenario("foreign files, markers and launchers are neither adopted nor deleted",f=>{
+ const cases=[
+  ["same bytes under the stable name",()=>f.put(f.stage,bb("0.49.0"),0o700),["install"]],
+  ["same bytes under the old name",()=>f.put(f.oldStage,bb("0.49.0"),0o700),["install","uninstall"]],
+  ["changed file under the old name",()=>{f.old("D298");f.put(f.oldStage,"changed");},["install","uninstall"]],
+  ["forged new marker",()=>{f.put(f.stage,bb("0.49.0"),0o700);f.put(f.owner,"FORGED\n");},["install","uninstall"]],
+  ["old record in the new marker",()=>{f.put(f.stage,bb("0.49.0"),0o700);f.put(f.owner,"SULIKO-IDE-STAGE-v1 "+asset+" "+sha+"\n");},["install","uninstall"]],
+  ["forged old marker",()=>{f.old("D298");f.put(f.oldOwner,"FORGED\n");},["install","uninstall"]],
+  ["launcher without a marker",()=>{f.fillCache();f.put(f.link,'#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/'+stable+'" "$@"\n',0o700);},["install","uninstall"]],
+  ["foreign launcher",()=>{f.fillCache();ok(f.install());f.put(f.link,"foreign\n",0o700);},["install","uninstall"]],
+  ["old launcher with only the new marker",()=>{f.old("D298");const text=fs.readFileSync(f.link,"utf8");ok(f.install());f.put(f.link,text,0o700);},["install","uninstall"]],
+  ["link in place of the staged file",()=>{f.fillCache();ok(f.install());fs.unlinkSync(f.stage);f.put(path.join(f.home,"mine"),"mine");fs.symlinkSync(path.join(f.home,"mine"),f.stage);},["install","uninstall"]]];
+ for(const [name,make,modes] of cases){
+  fs.rmSync(f.home,{recursive:true});fs.mkdirSync(f.home,{mode:0o700});
+  f.fillCache();make();
+  for(const mode of modes){
+   const before=f.tree(),r=f[mode]();
+   assert.notEqual(r.status,0,name+" "+mode+": "+r.all);
+   assert.deepEqual(f.tree(),before,name+" "+mode);
+  }
+ }
+});
+scenario("the first install still demands the pinned bytes",f=>{
+ f.fillCache();fs.appendFileSync(path.join(f.cache,asset),"x");
+ refused(f,f.install(),"checksum mismatch");
+ for(const p of [f.stage,f.owner,f.link])assert.equal(exists(p),false,p);
+});
+scenario("a file that BB replaces while uninstall checks it is not deleted",f=>{
+ f.fillCache();ok(f.install());
+ // The hash tool stands in for the moment between the check and the removal.
+ const bin=path.join(f.tmp,"bin");
+ f.put(path.join(bin,"sha256sum"),'#!/bin/bash\n/usr/bin/sha256sum "$@"\nprintf new >"'+f.sub+'/n"; mv -f "'+f.sub+'/n" "'+f.stage+'"\n',0o755);
+ const r=f.run("bash",[path.join(f.tmp,"repo","scripts","suliko-stage-linux.sh"),"--remove-stage"],{PATH:bin+":/usr/bin:/bin"});
+ assert.equal(fs.readFileSync(f.stage,"utf8"),"new",r.all);
+ assert.ok(r.stderr.includes(f.stage),r.all);
+});
+scenario("a staged file that cannot be deleted is an error, not a changed file, and keeps its marker",f=>{
+ f.fillCache();ok(f.install());
+ const bin=path.join(f.tmp,"bin");
+ f.put(path.join(bin,"rm"),'#!/bin/bash\n[[ "${!#}" != "'+f.stage+'" ]] || exit 1\nexec /bin/rm "$@"\n',0o755);
+ const r=f.run("bash",[path.join(f.tmp,"repo","scripts","suliko-setup.sh"),"--uninstall"],{PATH:bin+":/usr/bin:/bin"});
+ refused(f,r,"D273 uninstall incomplete:","Preserved: the BB AppImage");
+ assert.doesNotMatch(r.all,/Left in place/);assert.ok(exists(f.owner)&&exists(f.stage));
+ ok(f.uninstall());assert.equal(exists(f.sub),false);
+});
+scenario("a file that appears while staging is not adopted, and the new marker does not stay",f=>{
+ f.fillCache();
+ const bin=path.join(f.tmp,"bin");
+ f.put(path.join(bin,"ln"),'#!/bin/bash\nprintf mine >"'+f.stage+'"\nexec /bin/ln "$@"\n',0o755);
+ const r=f.run("bash",[path.join(f.tmp,"repo","scripts","suliko-stage-linux.sh"),"--stage"],{PATH:bin+":/usr/bin:/bin"});
+ refused(f,r,"Stage target appeared");
+ assert.deepEqual(fs.readdirSync(f.sub),[stable]);assert.equal(fs.readFileSync(f.stage,"utf8"),"mine");
+});
+scenario("the plugin setup launcher uses the stable name, and only exact old texts are recognized",f=>{
+ const src=fs.readFileSync(path.join(dir,"d165-user-provision.mjs"),"utf8");
+ assert.ok(src.includes('"suliko-ide","'+stable+'")'));
+ f.fillCache();ok(f.install());f.putSetup("new");
+ const file=path.join(f.setup,"launch-suliko.sh"),good=fs.readFileSync(file,"utf8");
+ assert.equal(f.launch(file).stdout,"0.49.0|false|"+f.data+"|a b");
+ f.selfUpdate(f.stage);
+ assert.equal(f.launch(file).stdout,"0.52.0|false|"+f.data+"|a b");
+ // rc.1's text never named the stable file, so that mixture was not written by Suliko.
+ f.put(file,good.replace("export BB_TELEMETRY=false\n",""),0o700);
+ const before=f.tree();
+ refused(f,f.uninstall(),"D273 uninstall refused:");
+ assert.deepEqual(f.tree(),before);
+});
