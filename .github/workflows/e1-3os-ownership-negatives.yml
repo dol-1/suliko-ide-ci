@@ -1,7 +1,8 @@
 name: D-141 3OS one-command ownership negative fixtures (NO install)
 on:
   push:
-    branches: [feat/d141-3os-ownership-negative]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/e1-3os-ownership-negatives.yml'
   workflow_dispatch:

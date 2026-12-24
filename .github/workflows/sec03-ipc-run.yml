@@ -6,7 +6,8 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/d049-sec03-expected-finding]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['.github/workflows/sec03-ipc-run.yml', 'tests/sec03/**']
 permissions:
   contents: read

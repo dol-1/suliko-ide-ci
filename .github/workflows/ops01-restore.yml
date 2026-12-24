@@ -6,7 +6,8 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['.github/workflows/ops01-restore.yml']
 permissions:
   contents: read
