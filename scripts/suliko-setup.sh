@@ -48,7 +48,8 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) asset="bb-0.49.0-arm64.dmg"; sha="5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17" ;;
   *) printf '%s\n' 'Unsupported platform/CPU. See official BB README for npx fallback.' >&2; exit 2 ;;
 esac
-[[ -n "${HOME:-}" ]] ||
+# --dry-run and --verify-file read nothing under HOME, so an empty one stays accepted there.
+[[ -n "${HOME:-}" || ( -n "${HOME+set}" && ( "$mode" = dry-run || "$mode" = verify-file ) ) ]] ||
   { printf '%s\n' 'HOME is not set, so Suliko cannot tell where your files are. Nothing was changed. Set HOME to your home folder and run the same command again.' 'HOME ცვლადი მითითებული არ არის, ამიტომ Suliko ვერ ადგენს, სად არის თქვენი ფაილები. არაფერი შეცვლილა. HOME-ში თქვენი საშინაო საქაღალდე მიუთითეთ და იგივე ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
 cache="$HOME/.cache/suliko-ide"
 destination="$cache/$asset"
@@ -300,6 +301,9 @@ d273_stop() {
     if [[ -e "$mac_aside/bb.app" ]]; then note_removed "part of the BB app; the rest is in $mac_aside" "BB აპის ნაწილი; დანარჩენი არის საქაღალდეში $mac_aside"
     else note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'; fi
   fi
+  # A signal can arrive between a removal and its note: add a missing one, never one twice.
+  if [[ "$mac_tracked" = 2 && ! -e "$mac_owner" && ! -L "$mac_owner" && "$d273_removed_en" != *'record of the BB app'* ]]; then note_removed "Suliko's record of the BB app" 'Suliko-ს ჩანაწერი BB აპზე'; fi
+  [[ "$d273_removed_en" != *'(UserSetup)'* ]] || d165_started=0
   if [[ "$d165_started" = 1 && ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'
   elif [[ "$d165_started" = 1 ]]; then note_removed 'the Suliko plugin setup (UserSetup), possibly only in part' 'Suliko-ს პლაგინების საქაღალდე (UserSetup), შესაძლოა მხოლოდ ნაწილობრივ'; fi
   if [[ "$linux_link" = 1 && ! -e "$HOME/.local/bin/suliko-bb-desktop" && ! -L "$HOME/.local/bin/suliko-bb-desktop" ]]; then note_removed 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
@@ -308,6 +312,7 @@ d273_stop() {
   if [[ -z "$d273_removed_en" ]]; then d273_refusal; exit "$code"; fi
   if [[ "$asset" = *.dmg && ( -e "$mac_app" || -L "$mac_app" ) ]]; then note_kept 'bb.app in ~/Applications' 'bb.app საქაღალდეში ~/Applications'; fi
   if [[ "$asset" = *.AppImage && ( -e "$stage" || -L "$stage" ) ]]; then note_kept 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
+  if [[ "$linux_link" = 1 && ( -e "$HOME/.local/bin/suliko-bb-desktop" || -L "$HOME/.local/bin/suliko-bb-desktop" ) ]]; then note_kept 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
   if [[ "$d165_started" = 0 && -d "$d165_root" ]]; then note_kept 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
   if [[ -e "$destination" || -L "$destination" ]]; then note_kept 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
   note_kept 'BB user data (UserData) and any foreign BB' 'BB-ის მონაცემები (UserData) და უცხო BB'
