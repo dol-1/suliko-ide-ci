@@ -1,5 +1,5 @@
 // D166: prove that a checkout really is the immutable rc.1 source before it is built.
-// The commit and the archive digest are literal here AND in marketplace/rc, so editing
+// The commit and the archive digest are literal in rc-candidates.mjs AND in marketplace/rc, so editing
 // only one side fails closed. The public tag is read again on every run: a moved,
 // deleted or re-created (annotated) tag also fails closed. Read-only, no credentials.
 //
@@ -10,15 +10,17 @@
 // - D-166 and D-293's candidate job have no head-plugin coverage.
 // - D-165 and D-293's candidate job do not run the plugin's dependency install scripts;
 //   D-085 still does.
-// - rc.2 needs its own reviewed digest.
+// - rc.2 needs its own reviewed digest and is not checked here; see rc-candidates.mjs.
 import fs from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {validateRcPins} from "./d215-rc-pin.mjs";
-export const RC1_TAG="refs/tags/suliko-hello/v0.1.0-rc.1";
-export const RC1_COMMIT="1c7470934ab694ce69ac92e70de300d6f6c50743";
-export const RC1_DIGEST="8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a";
+import {candidate,RC1_VERSION} from "./rc-candidates.mjs";
+const rc1=candidate(RC1_VERSION);
+export const RC1_TAG=rc1.tag;
+export const RC1_COMMIT=rc1.sourceCommit;
+export const RC1_DIGEST=rc1.digest;
 export const RC1_REMOTE="https://github.com/dol-1/suliko-ide-ci.git";
 const git=(args,cwd)=>execFileSync("git",args,{cwd,encoding:"utf8",timeout:60000,maxBuffer:1000000,
  stdio:["ignore","pipe","pipe"],env:{...process.env,GIT_TERMINAL_PROMPT:"0"}});
