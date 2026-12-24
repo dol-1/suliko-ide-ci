@@ -4,12 +4,6 @@
 set -euo pipefail
 mode="${1:-}"
 [[ $# -eq 1 && ( "$mode" = user-data || "$mode" = default ) ]] || { printf '%s\n' 'Usage: d112-bb-data-check.sh user-data|default' >&2; exit 2; }
-# D111: with a BB already staged and tracked, a BB-only run only repairs Suliko's launcher and
-# never puts 0.49.0 back, so older or newer data is no reason to stop. The stage script checks
-# again before it puts a BB in place. A run with the plugin starts 0.49.0's own CLI: always checked.
-stage="$HOME/.local/share/suliko-ide"
-if [[ "$mode" = default && "$(uname -s)" = Linux && -f "$stage/bb-x86_64.AppImage" &&
-      -f "$stage/.suliko-owned-stage-bb-x86_64.AppImage.sha256" ]]; then exit 0; fi
 code=5
 if command -v node >/dev/null 2>&1; then
   # A database that BB left open is read from a private copy: never leave that behind.

@@ -30,7 +30,6 @@ case "$mode" in
     printf '%s\n' 'PREVIEW: no changes performed; SEC02/plugin/marketplace not installed.'
     ;;
   --install-preview)
-    bash "$root/d112-bb-data-check.sh" default
     # Both cache and matching ownership marker must be absent or genuine.
     if [[ -e "$cache" || -L "$cache" || -e "$marker" || -L "$marker" ]]; then
       if [[ ! -f "$cache" || -L "$cache" || ! -f "$marker" || -L "$marker" ||

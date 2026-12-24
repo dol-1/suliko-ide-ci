@@ -181,12 +181,17 @@ async function main(){
   const again=[path.join(workspace,"scripts","suliko-setup.sh"),"--install"];
   expect(bash(c,again,1).includes("then run the same command again: "+c.stage),"current-reinstall-step");
   fs.renameSync(c.stage,path.join(c.home,"moved.AppImage"));
+  // D112: BB's own data folder was used by the newer BB, so 0.49.0 is still not put in place.
+  const untouched=listing(c);
+  expect(bash(c,again,1).includes("a newer version of BB has already used the BB data"),"current-newer-data-not-refused");
+  expect(listing(c)===untouched,"current-newer-data-refusal-changed-files");
+  fs.renameSync(path.join(c.home,".bb"),path.join(c.home,"newer-bb-data"));
   setup(c,"--install");
-  // Fresh data on purpose: 0.49.0 over data of a newer BB is suliko-ide#112, not claimed here.
+  // Fresh data on purpose: 0.49.0 does not start on data of a newer BB.
   const fresh=path.join(c.home,"fresh-bb");
   await withBb(c,c.link,c.stage,PINNED,{data:fresh,extra:{BB_DATA_DIR:fresh},updates:false,work:async p=>telemetryOff(c,p)});
   setup(c,"--uninstall");
-  say("uninstall kept and named the updated BB; after the named step 0.49.0 was installed and runs with fresh data");
+  say("uninstall kept and named the updated BB; after the named step setup still refused the data of the newer BB; without that data 0.49.0 was installed and runs");
 
   // BB_TELEMETRY=false is given only where rc.1's own launcher, which does not set it, or BB
   // itself is started. The new launchers get nothing and must set it themselves.

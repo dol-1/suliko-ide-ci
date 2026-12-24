@@ -356,9 +356,13 @@ linux_check() {
 
 case "$mode" in
   install)
-    # D112: before any change, refuse BB data that a newer BB has used.
+    # D112: before any change, refuse BB data that a newer BB has used. A BB-only run on Linux
+    # leaves this to the stage script: it asks only when it would put 0.49.0 in place, also
+    # before any change, and not when it just repairs the launcher of an updated BB (D111).
     data_mode=default; if [[ -n "$plugin_sha" ]]; then data_mode=user-data; fi
-    bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "$data_mode"
+    if [[ "$data_mode" = user-data || "$(uname -s)" != Linux ]]; then
+      bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "$data_mode"
+    fi
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then

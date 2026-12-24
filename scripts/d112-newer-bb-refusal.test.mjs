@@ -247,9 +247,9 @@ test("D112 BB-only setup without a usable Node warns about existing data and sta
  r=setup(path.join(tmp,"b"),{candidate:false,node:"none"}).run();
  assert.match(r.stderr,passed);assert.doesNotMatch(r.stdout+r.stderr,/could not check/);
 }));
-test("D112 the one-file preview commands check too",()=>{
- for(const f of ["suliko-linux-preview.sh","suliko-macos-preview.sh"])
-  assert.match(fs.readFileSync(path.join(dir,f),"utf8"),/  --install-preview\)\n    bash "\$root\/d112-bb-data-check\.sh" default\n/,f);
+// The Linux preview command goes through the stage script: d111-linux-stable-name.test.mjs runs it.
+test("D112 the macOS preview command checks too",()=>{
+ assert.match(fs.readFileSync(path.join(dir,"suliko-macos-preview.sh"),"utf8"),/  --install-preview\)\r?\n    bash "\$root\/d112-bb-data-check\.sh" default\r?\n/);
 });
 test("D112 the doctor calls Hello enabled only when it runs, and a stock plugin also when it does not",()=>{
  assert.equal(pluginState("suliko-hello",{enabled:true,status:"running"}),"enabled");

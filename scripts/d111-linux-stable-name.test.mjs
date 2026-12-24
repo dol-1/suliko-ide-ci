@@ -317,7 +317,8 @@ for(const way of ["setup","preview","stage"]){
    f.fillCache();make();bbData(f,1);
    const before=f.tree(),r=ways(f)[way]();
    assert.notEqual(r.status,0,name+r.all);assert.deepEqual(f.tree(),before,name+r.all);
-   if(!["file without its marker","older names, updated away"].includes(name)||way!=="stage")assert.match(r.all,/newer/,name);
+   // Without the marker the older ownership refusal comes first and names no version.
+   if(name!=="file without its marker")assert.match(r.all,/newer/,name);
   }
  });
  scenario("D112 same-version data does not stop the first install: "+way,f=>{
