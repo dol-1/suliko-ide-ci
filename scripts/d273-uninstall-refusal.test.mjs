@@ -78,7 +78,9 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  // profile outside the measured fixture; LOCALAPPDATA and APPDATA remain
  // inside it, as do all Suliko, foreign BB and UserData sentinels.
  const profile=win?path.join(root,"pwsh-profile-"+scenario):home;
- if(win)fs.mkdirSync(profile);
+ // G-05: the profile is not snapshotted, so it carries its own sentinels.
+ const sentinels=win?[".bb","foreign-bb"].map(x=>path.join(profile,x,"sentinel")):[];
+ if(win){fs.mkdirSync(profile);for(const f of sentinels)put(f,"profile data preserved");}
  const before=snapshot(home);
  const cmd=win?"pwsh":"bash",args=win?["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"]:[path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.sh"),"--uninstall"];
  const r=spawnSync(cmd,args,{env:{...e,HOME:home,USERPROFILE:profile,LOCALAPPDATA:local,APPDATA:roam},encoding:"utf8",timeout:60000,windowsHide:true});
@@ -88,6 +90,7 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  console.log("D273_MESSAGE_DIAG "+scenario+" en="+en+" ka="+ka+" path-refusal="+output.includes("Refusing linked/non-directory Suliko installation path")+" d202-refusal="+output.includes("D202 refused changed uninstaller executable")+" marker-refusal="+output.includes("ownership marker")+" unsupported-path="+output.includes("NSIS target path has unsupported whitespace/quote"));
  assert(en&&ka,"fixed bilingual refusal missing");
  assert.deepEqual(snapshot(home),before,"refusal changed files");
+ for(const f of sentinels)assert.equal(fs.readFileSync(f,"utf8"),"profile data preserved","refusal changed the user profile");
  console.log("D273_NATIVE_"+scenario.toUpperCase()+"_REFUSAL_NO_FILE_CHANGE=PASS");
 }
 if(win){
@@ -330,6 +333,40 @@ if(!win&&!mac){
   assert(fs.lstatSync(link).isFile()&&fs.readFileSync(link,"utf8").includes("\nexport BB_TELEMETRY=false\n"),name+": restage launcher");
   console.log("D298_LINUX_"+name.toUpperCase()+"_UNINSTALL_RESTAGE=PASS");
  }
+ // G-03, N-03: what a Linux uninstall says about its launcher and an untracked AppImage.
+ const stubs=path.join(root,"linux-stubs");
+ const tool=(dir,name,text)=>{const f=path.join(stubs,dir,name);put(f,"#!/bin/bash\n"+text);fs.chmodSync(f,0o700);};
+ tool("rm-fails","rm",`for a in "$@"; do [[ "$a" = */suliko-ide/${asset} ]] && exit 1; done\nexec /bin/rm "$@"\n`);
+ tool("setup-fails","node",`[[ "$2" = --uninstall ]] && exit 1\nexec "${process.execPath}" "$@"\n`);
+ const staged=name=>{
+  const home=path.join(root,"linux-"+name),sub=path.join(home,".local","share","suliko-ide"),cache=path.join(home,".cache","suliko-ide");
+  putOwnedSetup(sub,home,undefined,true);
+  put(path.join(cache,asset),bytes);
+  put(path.join(cache,".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
+  const r=spawnSync("bash",[path.join(copy,"suliko-stage-linux.sh"),"--stage"],{env:{...e,HOME:home},encoding:"utf8",timeout:60000});
+  assert.equal(r.status,0,name+": "+r.stdout+r.stderr);
+  return {home,sub,link:path.join(home,".local","bin","suliko-bb-desktop")};
+ };
+ const remove=(h,dir)=>spawnSync("bash",[path.join(copy,"suliko-setup.sh"),"--uninstall"],{env:{...e,HOME:h.home,...(dir?{PATH:path.join(stubs,dir)+path.delimiter+e.PATH}:{})},encoding:"utf8",timeout:60000});
+ {
+  const h=staged("untracked-appimage"),other=path.join(h.sub,"bb-9.9.9-x86_64.AppImage");put(other,"untracked");
+  const r=remove(h);
+  assert(r.status===0&&r.stderr.includes("Left in place (not tracked by Suliko, not deleted): "+other)&&r.stderr.includes("ადგილზე დარჩა"),"untracked AppImage: "+r.stderr);
+  assert(fs.existsSync(other));
+  console.log("D273_LINUX_UNTRACKED_APPIMAGE_NAMED=PASS");
+ }
+ {
+  const h=staged("launcher-removed"),r=remove(h,"rm-fails");
+  assert(r.status!==0&&/Already removed: [^\n]*the Suliko launcher \(suliko-bb-desktop\)[^\n]*\. Preserved:/.test(r.stderr),"removed launcher: "+r.stderr);
+  assert(!fs.existsSync(h.link));
+  console.log("D273_LINUX_LAUNCHER_REMOVED_REPORTED=PASS");
+ }
+ {
+  const h=staged("launcher-kept"),r=remove(h,"setup-fails");
+  assert(r.status!==0&&/Preserved: [^\n]*the Suliko launcher \(suliko-bb-desktop\)/.test(r.stderr),"kept launcher: "+r.stderr);
+  assert(fs.existsSync(h.link));
+  console.log("D273_LINUX_LAUNCHER_KEPT_REPORTED=PASS");
+ }
 }
 // D292 macOS removal rule. Each case has a valid Suliko marker, an owned plugin
 // setup and a verified-looking bundle; only signer identity and timing differ.
@@ -418,12 +455,14 @@ read -r team id <"$app/SIGNER"
 `);
  // The app folder is the only target these two failures apply to.
  tool("rm",`case "\${D292_RM_FAIL:-} $*" in
+ respawn*.suliko-owned-bb-*) /bin/rm "$@"; /bin/mkdir -p "$HOME/Applications/bb.app"; exit 0;;
+ term*.suliko-owned-bb-*) /bin/rm "$@"; kill -TERM "$PPID"; exit 0;;
  whole*.suliko-uninstall.*) exit 1;;
  part*.suliko-uninstall.*) for a in "$@"; do last="$a"; done; /bin/rm -f -- "$last/SIGNER"; exit 1;;
 esac
 exec /bin/rm "$@"
 `);
- tool("node",`[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/cli"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
+ tool("node",`[[ -n "\${D292_NODE_VERSION:-}" && "$1" = --version ]] && { echo "$D292_NODE_VERSION"; exit 0; }\n[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/cli"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
  const good=team+" dev.bb.desktop";
  const make=(name,signer,extra={})=>{
   const h=macHome("stub-"+name,name==="current-launcher");
@@ -475,6 +514,39 @@ exec /bin/rm "$@"
   const r=assertRefusedUntouched("stub-unpinned-build",...make("unpinned-build",good));
   assert(r.output.includes("Team ID is not pinned")&&r.output.includes("Team ID მითითებული არ არის"),"empty pin: reason missing");
   script=saved;
+ }
+ {
+  // F-08: the wrong Node version is named as such, not as changed integrity.
+  const r=assertRefusedUntouched("stub-wrong-node",...make("wrong-node",good,{D292_NODE_VERSION:"v0.0.0"}),2);
+  for(const part of ["can only be removed with Node.js 22.19.0","საჭიროა Node.js 22.19.0"])assert(r.output.includes(part),"wrong node: text missing: "+part);
+  assert(!r.output.includes("integrity changed"),"wrong node: false reason");
+ }
+ {
+  // G-14: no HOME stops the uninstall with a text; --dry-run still accepts an empty one.
+  const run=(arg,home)=>{const env={...e,HOME:home};if(home===undefined)delete env.HOME;return spawnSync("bash",[script,arg],{env,encoding:"utf8",timeout:60000});};
+  for(const home of ["",undefined]){
+   const r=run("--uninstall",home);
+   assert(r.status===2&&r.stderr.includes("HOME is not set")&&r.stderr.includes("HOME ცვლადი მითითებული არ არის"),"no HOME: "+r.stderr);
+  }
+  const dry=run("--dry-run","");
+  assert.equal(dry.status,0,"dry-run with empty HOME: "+dry.stderr);
+  console.log("D292_NO_HOME_REPORTED=PASS");
+ }
+ {
+  // N-02: the app comes back while its marker is removed.
+  const [h,extra]=make("app-reappeared",good,{D292_RM_FAIL:"respawn"});fs.rmSync(h.app,{recursive:true});
+  const r=uninstall(h,extra);
+  assert(r.status===0&&r.output.includes("bb.app appeared again")&&r.output.includes("bb.app კვლავ გაჩნდა"),"reappeared app: "+r.output);
+  assert(fs.existsSync(h.app)&&!fs.existsSync(h.owner));
+  console.log("D292_STUB_APP_REAPPEARED_REPORTED=PASS");
+ }
+ {
+  // N-03: interrupted right after the marker is removed: it is reported as removed.
+  const [h,extra]=make("marker-interrupted",good,{D292_RM_FAIL:"term"});fs.rmSync(h.app,{recursive:true});
+  const r=uninstall(h,extra);
+  assert(r.status===143&&r.partial&&!r.refused,"marker interrupt: "+r.output);
+  assert(r.output.includes("Already removed: Suliko's record of the BB app."),"marker interrupt: "+r.output);
+  console.log("D292_STUB_MARKER_INTERRUPT_REPORTED=PASS");
  }
  // G-01: the verdict changes between the check and the removal.
  assertRefusedUntouched("stub-late-invalid",...make("late-invalid",good,{D292_SECOND:"invalid"}));
