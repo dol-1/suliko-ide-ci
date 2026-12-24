@@ -2,6 +2,15 @@
 // The commit and the archive digest are literal here AND in marketplace/rc, so editing
 // only one side fails closed. The public tag is read again on every run: a moved,
 // deleted or re-created (annotated) tag also fails closed. Read-only, no credentials.
+//
+// Coverage of the rc.1 gates since they build the tagged source:
+// - Nothing in them now requires approval of the head package's contents: an extra file, new
+//   dependency or changed output passes D-165 if two head builds agree (and typecheck, tests and
+//   the manifest name, version, SDK and BB pins still hold).
+// - D-166 and D-293's candidate job have no head-plugin coverage.
+// - D-165 and D-293's candidate job do not run the plugin's dependency install scripts;
+//   D-085 still does.
+// - rc.2 needs its own reviewed digest.
 import fs from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";

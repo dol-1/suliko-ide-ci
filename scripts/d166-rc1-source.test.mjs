@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
-import {verifyRc1Source,RC1_COMMIT,RC1_DIGEST,RC1_TAG} from "./d166-rc1-source.mjs";
+import {createHash} from "node:crypto";
+import {verifyRc1Source,RC1_COMMIT,RC1_DIGEST,RC1_TAG,RC1_REMOTE} from "./d166-rc1-source.mjs";
 const git=(cwd,...args)=>execFileSync("git",["-c","user.name=t","-c","user.email=t@example.invalid",
  "-c","commit.gpgsign=false","-c","tag.gpgsign=false",...args],{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
 function fixture(t){
@@ -122,4 +123,54 @@ test("D166 workflow contract and negatives: d293-windows-existing-bb-gate.yml",(
  for(const [from,to] of [[RC1_COMMIT,"main"],[cd,"cd plugins/suliko-hello"],[check,"true"],
   ['"$GITHUB_WORKSPACE/rc1-source" "$stage"','"$GITHUB_WORKSPACE" "$stage"'],[exact,"| cut -d' ' -f1)\" != \"$reviewed\""]]){
   assert(s.includes(from),from);assert.throws(()=>gate(s.replace(from,to)),undefined,from)}
+});
+test("D166 public remote and tag literals are unchanged",()=>{
+ assert.equal(RC1_REMOTE,"https://github.com/dol-1/suliko-ide-ci.git");
+ assert.equal(RC1_TAG,"refs/tags/suliko-hello/v0.1.0-rc.1");
+});
+const workflow=n=>fs.readFileSync(new URL("../.github/workflows/"+n,import.meta.url),"utf8");
+test("D293 gate source check and digest comparison are these exact lines",()=>{
+ const s=workflow("d293-windows-existing-bb-gate.yml");
+ for(const block of [[
+  "        run: |",
+  "          set -euo pipefail",
+  "          node --test scripts/d166-rc1-source.test.mjs",
+  '          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"',
+  "      - name: Build the reviewed Hello candidate (same steps as D165) and require its pinned SHA-256",
+  "        shell: bash",
+  "        run: |",
+  "          set -euo pipefail",
+  "          corepack enable"],[
+  `          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"`,
+  `          test "$(sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1)" = "$reviewed"`,
+  "      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f"]])
+  assert(s.includes("\n"+block.join("\n")+"\n"),block[0]);
+});
+// Whole gating jobs are pinned: any added, removed or edited line (|| true, a dropped set -e, a
+// copy over rc1-source, a hard-coded result) fails here. A reviewed job change updates its digest.
+function jobDigest(text,name){
+ const lines=text.split("\n"),start=lines.indexOf("  "+name+":");
+ assert(start>=0,"JOB_MISSING "+name);
+ let end=start+1;
+ while(end<lines.length&&!/^ {0,2}[A-Za-z0-9_-]+:/.test(lines[end]))end++;
+ const body=lines.slice(start,end).filter(l=>l.trim()!==""&&!/^ {0,2}#/.test(l)).join("\n");
+ return createHash("sha256").update(body).digest("hex");
+}
+const PINNED={
+ "d165-e1-one-command-3os.yml":{independent_builds:"a9aa6877b7763fb7a14c7c056b96fcad5c2193669276572ce6595fbd33c59631",verify:"d88ad38f69d1653a2668de29f8bddd4e1584df320e458bfd2a955f425e41c229",head_builds:"e503159af1a0d874d5457b5ff695e25b4e30b036295f07ada2134daf761ea8ab",head_verify:"42e30b95539e4d88ecd1ff0e0cced4f6b2505248f8f58c967ad68935eebe8fbd",strict_three_os_fan_in:"184a3209175aedd6d4eb87d447e27a8b545097abfcad1e775ae4b33fd12bb6dd"},
+ "d166-rc-candidate.yml":{independent_builds:"29892e826f86e3243ac3b9e74bbcb8da228783b294677886147f705ace2fa2a9",verify:"e38561a7747c0e853833b2294d736319c3d6955cc403415b40dcaea796784349"},
+ "d293-windows-existing-bb-gate.yml":{candidate:"907ff4b84c659c83f3379aa430e1f0cda6fe7ef159530f594abf9a2f078eb3cd"}
+};
+for(const [name,jobs] of Object.entries(PINNED))
+ test("D166 gating jobs are unchanged: "+name,()=>{
+  const s=workflow(name);
+  assert(!/^(defaults|env):/m.test(s),"WORKFLOW_LEVEL_OVERRIDE");
+  for(const [job,digest] of Object.entries(jobs))assert.equal(jobDigest(s,job),digest,name+" job "+job);
+ });
+test("D166 duplicated digest line or symlinked pin file fails closed",t=>{
+ const f=fixture(t),p=path.join(f.pinDir,"EXPECTED_SHA.candidate"),line="sha256="+RC1_DIGEST+"\n";
+ fs.writeFileSync(p,line+line);assert.throws(()=>f.run(),/ambiguous-candidate-pin/);
+ fs.writeFileSync(p,line);assert.equal(f.run(),f.commit);
+ const real=path.join(f.base,"real-pin");fs.renameSync(p,real);fs.symlinkSync(real,p);
+ assert.throws(()=>f.run(),/nonregular-pin-file/);
 });

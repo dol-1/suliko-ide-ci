@@ -1,4 +1,4 @@
-name: D-166 two independent Hello RC candidate builds, SPDX and attestation (NO release)
+name: D-166 two independent builds of the tagged rc.1 source (not this head), SPDX and attestation (NO release)
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
