@@ -24,9 +24,14 @@ const git=(args,cwd)=>execFileSync("git",args,{cwd,encoding:"utf8",timeout:60000
  stdio:["ignore","pipe","pipe"],env:{...process.env,GIT_TERMINAL_PROMPT:"0"}});
 const fail=reason=>{throw new Error("D166_RC1_SOURCE_FAIL_CLOSED: "+reason)};
 function pin(file){
- const st=fs.lstatSync(file);
- if(!st.isFile()||st.isSymbolicLink())fail("nonregular-pin-file");
- return fs.readFileSync(file,"utf8");
+ // Open once and judge the opened file; Windows has no O_NOFOLLOW, so the link check stays.
+ let fd;
+ try{fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0))}
+ catch(err){if(err.code==="ELOOP")fail("nonregular-pin-file");throw err}
+ try{
+  if(!fs.fstatSync(fd).isFile()||fs.lstatSync(file).isSymbolicLink())fail("nonregular-pin-file");
+  return fs.readFileSync(fd,"utf8");
+ }finally{fs.closeSync(fd)}
 }
 export function verifyRc1Source({source,pinDir,remote=RC1_REMOTE,commit=RC1_COMMIT,digest=RC1_DIGEST}){
  const approved=pin(path.join(pinDir,"EXPECTED_SHA")).trim();
