@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {createTiming} from "./d230-first15-metrics.mjs";
+import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 const e=process.env,root=e.RUNNER_TEMP,workspace=e.GITHUB_WORKSPACE,win=process.platform==="win32",
  mac=process.platform==="darwin",linux=process.platform==="linux";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -27,7 +28,8 @@ const data=userData,official=win?path.join(local,"SulikoIDE","InstalledBB","bb.e
  path.join(home,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
 const archive=path.join(root,"d166-verified-candidate","suliko-hello-v0.1.0-rc.1.tar.gz");
 const pinFile=path.join(workspace,"marketplace","rc","EXPECTED_SHA.candidate");
-const started=Date.now(),d230Clock=process.hrtime.bigint(),d230Points={},
+let d230Clock=process.hrtime.bigint();
+const started=Date.now(),d230Points={},
  markD230=stage=>{if(e.D230_REHEARSAL==='1')d230Points[stage]=Number((process.hrtime.bigint()-d230Clock)/1000000n)};
 const port=win?38895:mac?38914:38906,daemonPort=win?38896:mac?38915:38907;
 const env={...e,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roaming,
@@ -260,7 +262,7 @@ try{
  const gui=path.join(workspace,"tests","parity",win?"d174-windows-gui-no-cli-project.mjs":
   mac?"d135-macos-official-installed-hello.mjs":"d134-linux-installed-appimage.mjs");
  traceUninstaller("before-gui");
- const guiBinaryBefore=win?sha(official):null;
+ const guiBinaryBefore=sha(official);
  const result=linux?shell("xvfb-run",["-a",process.execPath,gui],"d165-actual-electron-hello",180000):
  shell(process.execPath,[gui],"d165-actual-electron-hello",180000);
  if(win){
@@ -276,7 +278,8 @@ try{
   console.log("D174_REAL_WINDOWS_GUI_FINAL_STAGE="+(progress.at(-1)||"not-reported"));
  }
  traceUninstaller("after-gui");
- if(win&&sha(official)!==guiBinaryBefore)fail("pinned-official-gui-binary-changed");
+ if(!fs.existsSync(official))fail("pinned-official-gui-binary-missing");
+ if(sha(official)!==guiBinaryBefore)fail("pinned-official-gui-binary-changed");
  if(!result.includes("PASS"))fail("d165-no-genuine-installed-gui-pass");
  console.log("D165_USER_SINGLE_SETUP_REAL_GUI_HELLO_3OS_NATIVE=PASS");
  markD230("hello");
@@ -327,6 +330,12 @@ try{
 
  // Stop only the owned child and prove listeners released before D202 uninstall.
  await stopOwnedRuntime();
+ // D298: nothing above starts BB through Suliko's launcher. Its time is not part
+ // of the D230 user journey, so the D230 clock is moved forward by it.
+ const d298Begin=process.hrtime.bigint();
+ await proveLauncherTelemetryOff({launcher:path.join(setupRoot,win?"launch-suliko.ps1":"launch-suliko.sh"),
+  official,data,ports:[port,daemonPort],env,scratch:root});
+ d230Clock+=process.hrtime.bigint()-d298Begin;
  traceUninstaller("before-uninstall");
  const uninstallArgs=win?["-NoProfile","-NonInteractive","-File",setupScript,"-Uninstall"]:
  [setupScript,"--uninstall"];

@@ -19,6 +19,8 @@ on:
       - 'scripts/d165-setup-args.test.mjs'
       - 'scripts/d165-user-provision.mjs'
       - 'scripts/d298-telemetry-off.test.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.test.mjs'
       - 'scripts/d215-rc-pin.mjs'
       - 'scripts/d215-rc-pin.test.mjs'
       - '.gitattributes'
@@ -29,6 +31,7 @@ on:
       - 'scripts/suliko-doctor.mjs'
       - 'scripts/d165-native-one-command.mjs'
       - 'tests/parity/d174-windows-gui-no-cli-project.mjs'
+      - 'tests/parity/d134-linux-installed-appimage.mjs'
       - 'config/hardened/.env.hardened'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
@@ -388,6 +391,7 @@ jobs:
           node --check scripts/d165-native-one-command.mjs
           node --test scripts/d165-setup-args.test.mjs
           D298_REQUIRE=1 node --test scripts/d298-telemetry-off.test.mjs
+          node --test scripts/d298-launcher-telemetry-proof.test.mjs
           node --test scripts/d163-strict-native-plugin-state.test.mjs scripts/d164-native-listener-guard.test.mjs
           test "$VERIFIED_CANDIDATE_SHA" != ""
           node - <<'NODE'
@@ -472,7 +476,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$NATIVE" = success && test "$FAN" = success && test "$TAG" = success
+          test "$NATIVE" = success
+          test "$FAN" = success
+          test "$TAG" = success
           node scripts/d230-first15-metrics.mjs --self-test
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:

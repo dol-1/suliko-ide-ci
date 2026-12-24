@@ -1,0 +1,164 @@
+// D298: tests of the launcher telemetry proof. No BB code runs here: the full
+// sequence uses a small fake BB that follows the same observable rules.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {LIMITS,isVendor,judge,launchEnv,openSink,ownedRecord,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
+const dir=path.dirname(fileURLToPath(import.meta.url)),win=process.platform==="win32";
+const off={control:false,ready:true,channel:true,vendorRequests:0,idFile:false};
+
+test("D298 proof: a launcher run passes only when both signals are absent and the sink was used",()=>{
+ assert.equal(judge(off),null);
+ for(const bad of [{vendorRequests:1},{idFile:true},{vendorRequests:1,ready:false,channel:false}])
+  assert.equal(judge({...off,...bad}),"d298-telemetry-on-through-launcher");
+ assert.match(judge({...off,ready:false}),/not-proven$/);
+ assert.match(judge({...off,channel:false}),/not-proven$/);
+});
+test("D298 proof: an undetected control is a failure, not a pass",()=>{
+ const on={control:true,ready:true,channel:true,vendorRequests:1,idFile:true};
+ assert.equal(judge(on),null);
+ for(const bad of [{vendorRequests:0},{idFile:false},{ready:false},{channel:false}])
+  assert.match(judge({...on,...bad}),/not-proven$/);
+});
+test("D298 proof: the sink names the destination, refuses the tunnel and connects nowhere",async()=>{
+ const sink=await openSink();
+ try{
+  const ask=text=>new Promise((ok,no)=>{
+   let got="";const s=net.connect(Number(new URL(sink.url).port),"127.0.0.1",()=>s.write(text));
+   s.on("data",d=>{got+=d}).on("close",()=>ok(got)).on("error",no);
+  });
+  assert.match(await ask("CONNECT us.i.posthog.com:443 HTTP/1.1\r\n\r\n"),/^HTTP\/1\.1 403 /);
+  await ask("GET http://Example.test/x HTTP/1.1\r\n\r\n");
+  await ask("garbage\r\n");
+  assert.deepEqual(sink.hosts,["us.i.posthog.com","example.test","unparsed"]);
+ }finally{await sink.close()}
+});
+test("D298 proof: BB inherits no telemetry choice, only the sink and an invalid key",()=>{
+ const e=launchEnv({PATH:"p",BB_TELEMETRY:"false",bb_telemetry:"0",BB_DATA_DIR:"d",https_proxy:"http://real",NO_PROXY:"*",
+  BB_DESKTOP_APP_URL:"u",NODE_OPTIONS:"-r x",BB_SERVER_PORT:"1"},"http://127.0.0.1:9");
+ assert.deepEqual(e,{PATH:"p",BB_SERVER_PORT:"1",HTTPS_PROXY:"http://127.0.0.1:9",HTTP_PROXY:"http://127.0.0.1:9",
+  NO_PROXY:"127.0.0.1,localhost,::1",BB_POSTHOG_API_KEY:"invalid"});
+});
+test("D298 proof: the control is the real launcher minus exactly its telemetry line",()=>{
+ const src=fs.readFileSync(path.join(dir,"d165-user-provision.mjs"),"utf8");
+ const from=src.indexOf("function launcherText("),to=src.indexOf("function userSetTelemetry(");
+ assert.ok(from>=0&&to>from);
+ const make=new Function("win","gui","data",src.slice(from,to)+"return launcherText;")(win,"/g","/d");
+ assert.equal(withoutTelemetryLine(make()),make(true));
+ assert.throws(()=>withoutTelemetryLine(make(true)),/telemetry-line-missing/);
+});
+test("D298 proof: only PostHog hosts count as the vendor",()=>{
+ for(const h of ["posthog.com","us.i.posthog.com","eu.posthog.com"])assert.equal(isVendor(h),true,h);
+ for(const h of ["getbb.app","notposthog.com","posthog.com.example.test","unparsed"])assert.equal(isVendor(h),false,h);
+});
+test("D298 proof: a server counts only with our process, port, start time, version and desktop surface",()=>{
+ const since=Date.parse("2026-01-01T00:00:10Z"),now={since,port:5,pids:new Set([7])};
+ const good={surface:"desktop",version:"0.49.0",startedAt:"2026-01-01T00:00:11Z",serverUrl:"http://127.0.0.1:5",pid:7};
+ assert.equal(ownedRecord(good,now),true);
+ for(const bad of [{pid:8},{startedAt:"2026-01-01T00:00:01Z"},{startedAt:"x"},{serverUrl:"http://127.0.0.1:6"},
+  {serverUrl:"x"},{version:"0.50.0"},{surface:"web"}])
+  assert.equal(ownedRecord({...good,...bad},now),false,JSON.stringify(bad));
+ assert.equal(ownedRecord(null,now),false);
+});
+test("D298 proof: the D165 gate runs it with the default limits before uninstall",()=>{
+ assert.ok(LIMITS.settleMs>=10000&&LIMITS.readyMs>=60000&&LIMITS.stopMs>=30000);
+ const src=fs.readFileSync(path.join(dir,"d165-native-one-command.mjs"),"utf8");
+ const call=/^ await proveLauncherTelemetryOff\(\{([^}]*)\}\);\r?$/m.exec(src);
+ assert.ok(call,"call missing");
+ assert.doesNotMatch(call[1],/Ms\b/);
+ assert.ok(call.index<src.indexOf('"d165-single-user-uninstall",180000'));
+});
+
+// The fake BB: env.json wins over the environment, default on; telemetry on creates
+// telemetry-id and asks the proxy for PostHog; the catalog request always follows.
+const FAKE=String.raw`#!/usr/bin/env node
+const fs=require("fs"),net=require("net"),http=require("http"),path=require("path");
+const mode="MODE",data=process.env.BB_DATA_DIR,file=n=>path.join(data,n),port=Number(process.env.BB_SERVER_PORT);
+let saved;try{saved=JSON.parse(fs.readFileSync(file("env.json"),"utf8")).env.BB_TELEMETRY}catch{}
+fs.appendFileSync("LOG",JSON.stringify({env:process.env.BB_TELEMETRY??null,saved:saved??null})+"\n");
+let on=(saved??process.env.BB_TELEMETRY)!=="false";
+if(mode==="mute")on=false;
+if(mode==="ignores"||mode==="late")on=on||saved===undefined;
+const ask=host=>{const u=new URL(process.env.HTTPS_PROXY),s=net.connect(u.port,u.hostname,()=>s.write("CONNECT "+host+":443 HTTP/1.1\r\n\r\n"));s.on("error",()=>{});s.resume()};
+const send=()=>{if(!on)return;fs.writeFileSync(file("telemetry-id"),"x");ask("us.i.posthog.com")};
+if(mode==="swaps")fs.appendFileSync(process.argv[2],"# changed\n");
+if(mode==="stubborn")process.on("SIGTERM",()=>{});
+http.createServer((q,r)=>r.end('{"ok":true}')).listen(port,"127.0.0.1",()=>{
+ fs.writeFileSync(file("bb-app-runtime.json"),JSON.stringify({entryPath:"x",surface:"desktop",version:"0.49.0",
+  serverUrl:"http://127.0.0.1:"+port,pid:mode==="foreign"?1:process.pid,
+  startedAt:new Date(Date.now()-(mode==="stale"?60000:0)).toISOString()}));
+ if(mode==="late")setTimeout(send,1200);else send();
+ if(mode!=="nochannel")ask("getbb.app");
+});
+`;
+const freePort=()=>new Promise(ok=>{const s=net.createServer().listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>ok(p))})});
+async function sequence(mode,{settleMs=300,readyMs=30000,stopMs=15000,before=()=>{},during}={}){
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d298-fake-"));
+ try{
+  const data=path.join(tmp,"data"),scratch=path.join(tmp,"scratch"),log=path.join(tmp,"log");
+  const fake=path.join(tmp,"fake.cjs"),official=path.join(tmp,"bb"),launcher=path.join(tmp,"launch-suliko.sh");
+  fs.mkdirSync(data);fs.mkdirSync(scratch);fs.writeFileSync(log,"");
+  fs.writeFileSync(fake,FAKE.replace("MODE",mode).replace("LOG",log));
+  fs.writeFileSync(official,'#!/usr/bin/env bash\nexec "'+process.execPath+'" "'+fake+'" "$0"\n',{mode:0o700});
+  fs.writeFileSync(launcher,"#!/usr/bin/env bash\nexport BB_DATA_DIR='"+data+"'\nexport BB_TELEMETRY=false\nexec '"+official+"' \"$@\"\n",{mode:0o700});
+  const saved='{"env":{"BB_TELEMETRY":"false"}}\n',envFile=path.join(data,"env.json");
+  fs.writeFileSync(envFile,saved);
+  const ports=[await freePort(),await freePort()],lines=[];
+  before({data,official});
+  const done=during?.({data,ports});
+  let category=null;
+  try{await proveLauncherTelemetryOff({launcher,official,data,ports,scratch,settleMs,readyMs,stopMs,log:l=>lines.push(l),
+   env:{...process.env,HOME:tmp,BB_SERVER_PORT:String(ports[0]),BB_HOST_DAEMON_PORT:String(ports[1])}})}
+  catch(err){category=err.category??String(err.stack)}
+  await done?.();
+  assert.equal(fs.readFileSync(envFile,"utf8"),saved,"env.json restored");
+  assert.deepEqual(fs.readdirSync(scratch),[],"scratch cleaned");
+  const starts=fs.readFileSync(log,"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));
+  return {category,starts,lines};
+ }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+// Windows is covered by the real app only: its launcher needs a bb.exe.
+const skip=win;
+const installed={env:"false",saved:"false"},only={env:"false",saved:null},control={env:null,saved:null};
+
+test("D298 sequence: installed, launcher-only and control all run, in this order",{skip},async()=>{
+ const r=await sequence("ok");
+ assert.equal(r.category,null);
+ assert.deepEqual(r.starts,[installed,only,control]);
+ assert.deepEqual(r.lines.map(l=>/ run=(\S+) .*result=(\S+)$/.exec(l)?.slice(1)??l),
+  [["installed","off"],["launcher-only","off"],["control","on-as-expected"],"D298_REAL_BB_THROUGH_SULIKO_LAUNCHER_TELEMETRY_OFF=PASS"]);
+});
+for(const [mode,category,starts,options] of [
+ ["mute","d298-control-not-detected-not-proven",3],
+ ["ignores","d298-telemetry-on-through-launcher",2],
+ ["late","d298-telemetry-on-through-launcher",2,{settleMs:2500}],
+ ["nochannel","d298-sink-not-in-use-not-proven",1,{readyMs:4000}],
+ ["foreign","d298-launcher-server-not-proven",1,{readyMs:4000}],
+ ["stale","d298-launcher-server-not-proven",1,{readyMs:4000}],
+ ["swaps","d298-installed-files-changed",3]])
+test("D298 sequence: "+mode+" is refused",{skip},async()=>{
+ const r=await sequence(mode,options);
+ assert.equal(r.category,category);assert.equal(r.starts.length,starts);
+ assert.ok(!r.lines.some(l=>l.endsWith("=PASS")));
+});
+test("D298 sequence: an app that ignores a normal stop is ended by force",{skip},async()=>{
+ assert.equal((await sequence("stubborn",{stopMs:6000})).category,null);
+});
+test("D298 sequence: an old telemetry-id or a missing app stops it before any start",{skip},async()=>{
+ const old=await sequence("ok",{before:({data})=>fs.writeFileSync(path.join(data,"telemetry-id"),"x")});
+ assert.deepEqual([old.category,old.starts],["d298-telemetry-id-exists-before-start",[]]);
+ const gone=await sequence("ok",{before:({official})=>fs.unlinkSync(official)});
+ assert.deepEqual([gone.category,gone.starts],["d298-installed-bb-missing",[]]);
+});
+test("D298 sequence: a port that stays open after the stop is a failure",{skip},async()=>{
+ const r=await sequence("ok",{stopMs:2500,during:({data,ports})=>{
+  const holder=net.createServer(s=>s.destroy());
+  const wait=setInterval(()=>{if(fs.existsSync(path.join(data,"bb-app-runtime.json"))){clearInterval(wait);holder.listen(ports[1],"127.0.0.1")}},20);
+  return ()=>new Promise(ok=>{clearInterval(wait);holder.close(()=>ok())});
+ }});
+ assert.equal(r.category,"d298-started-bb-not-stopped");assert.equal(r.starts.length,1);
+});
