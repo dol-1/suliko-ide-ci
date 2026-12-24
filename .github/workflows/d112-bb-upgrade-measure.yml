@@ -1,0 +1,94 @@
+name: D-112 newer published BB on Suliko's data (Linux, daily, NO release)
+# RED on a schedule: a new stable BB differs from config/bb-compat/recorded-newer-bb.json or breaks a
+# protection. The run title, annotation and summary say which. It stays red until a person records it.
+# A push measures only the BB release that is already recorded, so a new BB never turns a change red.
+on:
+  workflow_call:
+  push:
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d112-bb-upgrade-measure.yml'
+      - 'scripts/d112-bb-upgrade-measure.mjs'
+      - 'scripts/d112-bb-upgrade-measure.test.mjs'
+      - 'scripts/d112-bb-data-guard.mjs'
+      - 'scripts/d112-bb-data-check.sh'
+      - 'config/bb-compat/**'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d164-native-listener-guard.mjs'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d197-bb-cli-lock/**'
+      - 'marketplace/rc/EXPECTED_SHA.candidate'
+      - 'marketplace/rc/EXPECTED_SHA'
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published bb-app version, for example 0.52.0. Empty means the current stable one.
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: d112-measure-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Verdict rules, sink and trigger contract
+        run: node --test scripts/d112-bb-upgrade-measure.test.mjs
+      - name: Build the reviewed Hello candidate (same steps as D293) and require its pinned SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd rc1-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d166-stage"
+          mkdir -m 700 -p "$stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$RUNNER_TEMP/hello.tar" suliko-hello
+          )
+          gzip -n "$RUNNER_TEMP/hello.tar"
+          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$RUNNER_TEMP/hello.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - name: Pinned BB, then the newer published BB on the same data
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            push) wanted=recorded ;;
+            schedule) wanted=latest ;;
+            *) wanted="${VERSION:-latest}" ;;
+          esac
+          export D112_ARCHIVE="$RUNNER_TEMP/hello.tar.gz"
+          node scripts/d112-bb-upgrade-measure.mjs "$wanted"

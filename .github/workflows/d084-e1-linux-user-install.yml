@@ -58,8 +58,8 @@ jobs:
           trap cleanup EXIT
           bash scripts/suliko-setup.sh --download-verified >/dev/null
           # Matching official bytes do not mean an existing staged file is ours.
-          stage="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
-          owner="$home/.local/share/suliko-ide/.suliko-owned-stage-bb-0.49.0-x86_64.AppImage.sha256"
+          stage="$home/.local/share/suliko-ide/bb-x86_64.AppImage"
+          owner="$home/.local/share/suliko-ide/.suliko-owned-stage-bb-x86_64.AppImage.sha256"
           mkdir -p "$(dirname "$stage")"
           cp "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage" "$stage"
           if bash scripts/suliko-stage-linux.sh --stage > /dev/null 2>&1; then
@@ -76,13 +76,13 @@ jobs:
           fi
           test -s "$stage"
           printf '%s\n' "$saved_record" > "$owner"
-          app="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          app="$home/.local/share/suliko-ide/bb-x86_64.AppImage"
           launcher="$home/.local/bin/suliko-bb-desktop"
           test -x "$app"
           test -f "$launcher"
           test ! -L "$launcher"
           test -x "$launcher"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           (cd "$extract" && "$app" --appimage-extract >"$RUNNER_TEMP/d084-extract.log" 2>&1)
           test -x "$extract/squashfs-root/AppRun"

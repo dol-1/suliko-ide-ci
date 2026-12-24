@@ -19,9 +19,11 @@ export function inspectStrictNativePluginState(plugins){
  const own=plugins.filter(x=>x?.id==="suliko-hello"||x?.id==="bb-plugin-suliko-hello");
  if(own.length>1)reject("duplicate-own-plugin");
  const helloPresent=own.length===1;
- const helloActive=helloPresent&&own[0].enabled===true;
+ // D112: a refused plugin stays enabled=true with status "incompatible"; only running counts.
+ const helloEnabled=helloPresent&&own[0].enabled===true;
+ const helloActive=helloEnabled&&own[0].status==="running";
  // The Hello category takes precedence over forbidden categories, as in D160.
- const lastCategory=!helloActive?(helloPresent?"own-hello-not-enabled":"own-hello-missing"):
+ const lastCategory=!helloActive?(helloEnabled?"own-hello-not-running":helloPresent?"own-hello-not-enabled":"own-hello-missing"):
   offenders.length?offenders[offenders.length-1].category:"not-yet-observed";
  return {safe:offenders.length===0&&helloActive,forbiddenOffenders:offenders,
   helloPresent,helloActive,lastCategory};

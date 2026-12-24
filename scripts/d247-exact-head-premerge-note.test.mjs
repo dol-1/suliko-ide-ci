@@ -45,6 +45,20 @@ test('D247 cancelled and skipped count RED, not GREEN',()=>{
   assert.equal(r.green,false);assert.equal(r.rows[0].verdict,'RED');
  }
 });
+test('D247 a skipped job is named as not proven and changes no verdict',()=>{
+ const runs=[ok(a,100),ok(a,101),ok(b,102)],skip=name=>job(name,'skipped',[]);
+ const r=assess(inventory(),runs,{sha,branch},{
+  '100/1':attempt('success',[job('contract','success'),skip('real-self-update'),skip('later')]),
+  '101/1':attempt('success',[job('contract','success'),skip('real-self-update'),job('later','success')])});
+ assert.equal(r.green,true);assert.deepEqual(r.history,[]);
+ const lines=render(r).split('\n').filter(l=>l.includes('SKIPPED, not proven'));
+ assert.deepEqual(lines,['SKIPPED, not proven (does not block; some jobs are skipped by design): '+a+': real-self-update']);
+ assert.doesNotMatch(render(assess(inventory(),runs,{sha,branch})),/SKIPPED, not proven/);
+});
+test('D247 its own evidence job, skipped by design on push, is not named',()=>{
+ const r=selfAssess([selfRuns[0]],pushed);
+ assert.doesNotMatch(render(r),/SKIPPED, not proven/);
+});
 test('D247 newer failed attempt supersedes previous successful attempt of same run',()=>{
  const r=assess(inventory(),[ok(a,100,1),{...ok(a,100,2),conclusion:'failure'},ok(b,101)],{sha,branch});
  assert.equal(r.rows[0].attempt,2);assert.equal(r.rows[0].verdict,'RED');

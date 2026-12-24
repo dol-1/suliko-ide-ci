@@ -45,19 +45,19 @@ jobs:
           # This runner is unprivileged: malicious PATH reporting UID 0 must
           # not influence the helper's actual kernel-backed EUID result.
           HOME="$test_home" PATH="$fakebin:$PATH" bash scripts/suliko-stage-linux.sh --stage >/dev/null
-          test -f "$test_home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          test -f "$test_home/.local/share/suliko-ide/bb-x86_64.AppImage"
           # A symlinked HOME may never redirect managed stage removal.
           ln -s "$test_home" "$RUNNER_TEMP/d110-linked-home"
           if HOME="$RUNNER_TEMP/d110-linked-home" bash scripts/suliko-stage-linux.sh --remove-stage >/dev/null 2>&1; then
             echo 'FAIL: helper followed symlinked HOME'; exit 1
           fi
-          app="$test_home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          app="$test_home/.local/share/suliko-ide/bb-x86_64.AppImage"
           alias="$test_home/.local/bin/suliko-bb-desktop"
           test -x "$app"
           test -f "$alias"
           test ! -L "$alias"
           test -x "$alias"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$alias"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$alias"
           echo '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770  '"$app" | sha256sum -c - >/dev/null
           HOME="$test_home" bash scripts/suliko-stage-linux.sh --stage >/dev/null
           HOME="$test_home" bash scripts/suliko-stage-linux.sh --remove-stage
@@ -90,5 +90,5 @@ jobs:
             echo 'FAIL: followed redirected .local'; exit 1
           fi
           test "$(cat "$foreign/share/suliko-ide/foreign.txt")" = preserve-foreign
-          test ! -f "$foreign/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          test ! -f "$foreign/share/suliko-ide/bb-x86_64.AppImage"
           echo 'D058 staged verified official Linux asset in a disposable HOME, never executed installer or touched real BB data.' >> "$GITHUB_STEP_SUMMARY"

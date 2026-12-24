@@ -86,10 +86,7 @@ export function collectOwnedLiveDoctor() {
    const rows=status.plugins.filter(x=>x&&x.id===id);
    if(rows.length>1)fail();
    if(rows.length===0){plugins[id]='absent';continue;}
-   const row=rows[0];
-   if(row.enabled===false && row.status==='disabled')plugins[id]='disabled';
-   else if(row.enabled===true && row.status!=='disabled')plugins[id]='enabled';
-   else plugins[id]='unknown';
+   plugins[id]=pluginState(id,rows[0]);
  }
  // Detect names only: *never* read, print or serialize a provider key VALUE.
  // This is explicit env-presence evidence, not a claim about BB's secret store.
@@ -100,4 +97,9 @@ export function collectOwnedLiveDoctor() {
   plugins,providerKeyPresent
  };
  }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage})}
+}
+// D112: Suliko's own plugin counts only when it runs; a stock one also when it does not.
+export function pluginState(id,row){
+ if(row.enabled===false&&row.status==='disabled')return 'disabled';
+ return row.enabled===true&&(id.startsWith('suliko-')?row.status==='running':row.status!=='disabled')?'enabled':'unknown';
 }

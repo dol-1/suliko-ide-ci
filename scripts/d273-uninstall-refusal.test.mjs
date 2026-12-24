@@ -34,7 +34,7 @@ const setupNames=["cli/node_modules/owned.txt","candidate/suliko-hello/owned.txt
 function putOwnedSetup(sub,home,local,current=false){
  const data=path.join(sub,"UserData"),setup=path.join(sub,"UserSetup");
  const gui=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
-  mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):path.join(sub,"bb-0.49.0-x86_64.AppImage");
+  mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):path.join(sub,current?"bb-x86_64.AppImage":"bb-0.49.0-x86_64.AppImage");
  const text=win?"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+data+"'\n"+(current?"$env:BB_TELEMETRY='false'\n":"")+"& '"+gui+"'\nexit $LASTEXITCODE\n":
   "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\n"+(current?"export BB_TELEMETRY=false\n":"")+"exec '"+gui+"' \"$@\"\n";
  const bytes=["owned cli","owned candidate",text,"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n"];
@@ -301,7 +301,7 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
 // user able to stage again. Copies differ only in the pinned digest, so a stand-in
 // file takes the AppImage's place; nothing staged is executed.
 if(!win&&!mac){
- const asset="bb-0.49.0-x86_64.AppImage",pinned="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770";
+ const asset="bb-0.49.0-x86_64.AppImage",stagedName="bb-x86_64.AppImage",pinned="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770";
  const bytes="synthetic stand-in AppImage",sha=crypto.createHash("sha256").update(bytes).digest("hex");
  const copy=path.join(root,"linux-restage","scripts");
  fs.cpSync(path.join(e.GITHUB_WORKSPACE,"scripts"),copy,{recursive:true});
@@ -334,7 +334,7 @@ if(!win&&!mac){
   putOwnedSetup(sub,home,undefined,current);
   fill();run("suliko-stage-linux.sh","--stage");
   run("suliko-setup.sh","--uninstall");
-  assert(!fs.existsSync(link)&&!fs.existsSync(path.join(sub,asset))&&!fs.existsSync(path.join(sub,"UserSetup")),name+": owned item left");
+  assert(!fs.existsSync(link)&&!fs.existsSync(path.join(sub,stagedName))&&!fs.existsSync(path.join(sub,"UserSetup")),name+": owned item left");
   assert(fs.existsSync(path.join(sub,"UserData","sentinel")),name+": user data touched");
   if(!fs.existsSync(path.join(cache,asset)))fill();
   run("suliko-stage-linux.sh","--stage");
@@ -344,7 +344,7 @@ if(!win&&!mac){
  // G-03, N-03: what a Linux uninstall says about its launcher and an untracked AppImage.
  const stubs=path.join(root,"linux-stubs");
  const tool=(dir,name,text)=>{const f=path.join(stubs,dir,name);put(f,"#!/bin/bash\n"+text);fs.chmodSync(f,0o700);};
- tool("rm-fails","rm",`for a in "$@"; do [[ "$a" = */suliko-ide/${asset} ]] && exit 1; done\nexec /bin/rm "$@"\n`);
+ tool("rm-fails","rm",`for a in "$@"; do [[ "$a" = */suliko-ide/${stagedName} ]] && exit 1; done\nexec /bin/rm "$@"\n`);
  tool("setup-fails","node",`[[ "$2" = --uninstall ]] && exit 1\nexec "${process.execPath}" "$@"\n`);
  const staged=name=>{
   const home=path.join(root,"linux-"+name),sub=path.join(home,".local","share","suliko-ide"),cache=path.join(home,".cache","suliko-ide");
