@@ -186,8 +186,9 @@ test('D297 no shell gate can ignore a failed wait',()=>{
  }
 });
 test('D297 a change to the wait runs every workflow whose script imports it',()=>{
- for(const f of ['d059-live-ci','d125-doctor-native','d159-installed-gui-published-native','d161-linux-installed-gui-published',
-  'd126-windows-same-run-sec02','e1-linux-published-npm-gui','d162-native-3os-same-run','d165-e1-one-command-3os','e1-npm-native-sec02-2os','d152-workflow-expression-guard']){
+ // D-159 runs through D-162, and the published CLI gate through D-157; the D152 test checks both links.
+ for(const f of ['d059-live-ci','d125-doctor-native','d161-linux-installed-gui-published',
+  'd126-windows-same-run-sec02','e1-linux-published-npm-gui','d162-native-3os-same-run','d165-e1-one-command-3os','d157-e1-same-run-gate','d152-workflow-expression-guard']){
   const paths=source('.github/workflows/'+f+'.yml').split('\n  workflow_dispatch:')[0];
   for(const s of ['d291-stock-startup-settled.mjs','d163-strict-native-plugin-state.mjs'])
    assert.ok(paths.includes('scripts/'+s),f+' '+s);

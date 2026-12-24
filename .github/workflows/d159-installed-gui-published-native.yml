@@ -6,18 +6,10 @@ on:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     # D256 exact-head full fan-in includes native teardown and SDK evidence; this workflow retains its own push path.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # D-162 runs every step of this file on the same head and OS labels, and Linux too.
+    # The former path list lives there; scripts/d152-workflow-expression-check.test.mjs guards it.
     paths:
-      - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d159-installed-gui-published-native.yml'
-      - 'scripts/d159-installed-gui-published-native.mjs'
-      - 'scripts/d159-installed-gui-published-native.test.mjs'
-      - 'scripts/d291-stock-startup-settled.mjs'
-      - 'scripts/d163-strict-native-plugin-state.mjs'
-      - 'scripts/suliko-setup.sh'
-      - 'scripts/suliko-setup.ps1'
-      - 'plugins/suliko-hello/**'
-      - 'tests/parity/d129-windows-installed-desktop.mjs'
-      - 'tests/parity/d135-macos-official-installed-hello.mjs'
   workflow_dispatch:
 concurrency:
   group: d159-native-published-gui-${{ github.ref }}
