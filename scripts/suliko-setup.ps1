@@ -188,13 +188,408 @@ function Assert-Hash([string]$Path) {
   if ($got -cne $sha) { throw 'SHA-256 mismatch; file rejected' }
   Write-Output 'Official release SHA-256 verified'
 }
-function Write-D273Refusal {
+# D293: BB's official per-user installer first removes the copy registered under this app id,
+# wherever it is, and its uninstaller takes its folder from the same registration (measured
+# natively with 0.49.0). Read-only: decide whose copy is registered before running either one.
+$bbAppId = '2d84d6a4-3903-54d3-a782-c944fbc4ea95'
+function Test-SamePath([string]$Left, [string]$Right) {
+  try { return [IO.Path]::GetFullPath($Left).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Right).TrimEnd('\') } catch { return $false }
+}
+function Get-BbRegistration {
+  # none | suliko-target | registered-elsewhere | registration-incomplete | registration-unreadable
+  $places = 0; $uninstallers = 0; $partial = $false
+  $expectedUninstaller = Join-Path $installTarget 'Uninstall bb.exe'
+  try {
+    foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryHive]::LocalMachine)) {
+      foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+        try {
+          foreach ($entry in @(@("Software\$bbAppId", 'InstallLocation'), @("Software\Microsoft\Windows\CurrentVersion\Uninstall\$bbAppId", 'UninstallString'))) {
+            $key = $base.OpenSubKey($entry[0])
+            # An empty leftover key registers nothing.
+            if ($null -eq $key) { continue }
+            try {
+              if ($key.ValueCount -eq 0) { continue }
+              $value = [string]$key.GetValue($entry[1])
+            } finally { $key.Dispose() }
+            if ([string]::IsNullOrWhiteSpace($value)) { $partial = $true; continue }
+            if ($entry[1] -ceq 'InstallLocation') {
+              if (-not (Test-SamePath $value $installTarget)) { return 'registered-elsewhere' }
+              $places++
+            } else {
+              if ($value -notmatch '^"([^"]+)"( /currentuser)?$' -or -not (Test-SamePath $Matches[1] $expectedUninstaller)) { return 'registered-elsewhere' }
+              $uninstallers++
+            }
+          }
+        } finally { $base.Dispose() }
+      }
+    }
+  } catch { return 'registration-unreadable' }
+  if ($partial) { return 'registration-incomplete' }
+  if ($places -eq 0 -and $uninstallers -eq 0) { return 'none' }
+  if ($places -eq 0 -or $uninstallers -eq 0) { return 'registration-incomplete' }
+  return 'suliko-target'
+}
+function Initialize-D293Native {
+  if ('SulikoD293.Native' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+namespace SulikoD293 {
+  [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellLinkW { void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, IntPtr data, uint flags); }
+  [ComImport, Guid("00000109-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPersistStream { void GetClassID(out Guid id); [PreserveSig] int IsDirty(); void Load(IStream stream); }
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+  class ShellLink { }
+  public static class Native {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Info { public uint Attributes, C1, C2, A1, A2, W1, W2, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
+    public static string FileId(SafeFileHandle handle) {
+      Info info;
+      if (!GetFileInformationByHandle(handle, out info)) throw new Win32Exception();
+      return info.IndexHigh.ToString("x8") + info.IndexLow.ToString("x8");
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint size, uint flags);
+    // Links, 8.3 names and substituted drives resolved. null: does not exist. Any other error throws.
+    public static string FinalPath(string path) {
+      // No access right requested, sharing everything, FILE_FLAG_BACKUP_SEMANTICS for folders.
+      using (SafeFileHandle handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+        if (handle.IsInvalid) {
+          int error = Marshal.GetLastWin32Error();
+          if (error == 2 || error == 3) return null;
+          throw new Win32Exception(error);
+        }
+        StringBuilder final = new StringBuilder(32768);
+        uint length = GetFinalPathNameByHandleW(handle, final, (uint)final.Capacity, 0);
+        if (length == 0 || length >= final.Capacity) throw new Win32Exception();
+        return final.ToString();
+      }
+    }
+    // WScript.Shell is not used: it loses non-ANSI characters, for example a Georgian user name.
+    [DllImport("shlwapi.dll")]
+    static extern IStream SHCreateMemStream(byte[] data, uint size);
+    // Takes the bytes of a shortcut, so the shell never opens the user's file itself.
+    public static string ShortcutTarget(byte[] data) {
+      object link = new ShellLink();
+      try {
+        ((IPersistStream)link).Load(SHCreateMemStream(data, (uint)data.Length));
+        StringBuilder target = new StringBuilder(1024);
+        ((IShellLinkW)link).GetPath(target, target.Capacity, IntPtr.Zero, 0);
+        return target.ToString();
+      } finally { Marshal.FinalReleaseComObject(link); }
+    }
+  }
+}
+'@
+}
+function Get-FileIdentity([string]$Path) {
+  # NTFS file ID: a deleted and re-created file gets a new one. Creation time is no use here: BB's
+  # installer stamps files with their build time, equal in every install (measured, run 51287510801).
+  Initialize-D293Native
+  $stream = [IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try { return [SulikoD293.Native]::FileId($stream.SafeFileHandle) } finally { $stream.Dispose() }
+}
+# D293: a random value that Suliko attaches to its own bb.exe and uninstaller as a named NTFS
+# stream, like Windows' own Zone.Identifier. The program bytes are not changed. Overwriting a file
+# in place (CREATE_ALWAYS, as BB's installer does) keeps the file ID but deletes its named streams.
+# Attribute, permission or other metadata changes keep the stream. The change time is deliberately
+# not used: such ordinary changes move it, and any program can set it back.
+# The value is an identifier, not a secret: this protects an honest user's own BB install or
+# update, not against malware running as that user, which could delete BB directly.
+$copyStream = 'suliko-installed-copy'
+function Set-CopyStream([string]$Path, [string]$Value) {
+  Set-Content -LiteralPath $Path -Stream $copyStream -Value $Value -NoNewline -Encoding Ascii -ErrorAction Stop
+}
+function Get-CopyStream([string]$Path) {
+  return [string](Get-Content -LiteralPath $Path -Stream $copyStream -Raw -ErrorAction Stop)
+}
+function Assert-WitnessSupported {
+  # Fail before the installer runs, not after it, if this drive has no file IDs or named streams.
+  $probe = Join-Path $installRoot ('.suliko-probe-' + [guid]::NewGuid().ToString('n'))
+  try {
+    Write-NewRecord $probe 'probe'
+    Set-CopyStream $probe 'probe'
+    Get-FileIdentity $probe | Out-Null
+    if ((Get-CopyStream $probe) -cne 'probe') { throw 'named stream did not read back' }
+  } catch { throw "This drive cannot hold Suliko's ownership record (NTFS is required); BB's installer was not started" }
+  finally { if ([IO.File]::Exists($probe)) { [IO.File]::Delete($probe) } }
+}
+function Get-WitnessRecord([string]$Record, [string]$Value) {
+  return "$Record bb=$(Get-FileIdentity (Join-Path $installTarget 'bb.exe')) uninstaller=$(Get-FileIdentity (Join-Path $installTarget 'Uninstall bb.exe')) copy=$Value"
+}
+function Test-ForeignBbShortcut {
+  # BB's installer overwrites, and its uninstaller deletes, exactly these two shortcuts by name.
+  # True: one of them exists and does not provably open Suliko's own bb.exe.
+  $own = Join-Path $installTarget 'bb.exe'
+  foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+    if ([string]::IsNullOrEmpty($folder)) { continue }
+    $link = Join-Path $folder 'bb.lnk'
+    try {
+      # Only "not there" means no shortcut; one that cannot be read counts as foreign.
+      try { Get-Item -LiteralPath $link -Force -ErrorAction Stop | Out-Null }
+      catch [System.Management.Automation.ItemNotFoundException] { continue }
+      Initialize-D293Native
+      $opens = [SulikoD293.Native]::ShortcutTarget([IO.File]::ReadAllBytes($link))
+      if (Test-SamePath $opens $own) { continue }
+      # The same file under another spelling, for example an 8.3 short path. IDs are per drive.
+      if ([IO.Path]::GetPathRoot($opens) -ine [IO.Path]::GetPathRoot($own)) { return $true }
+      if ((Get-FileIdentity $opens) -cne (Get-FileIdentity $own)) { return $true }
+    } catch { return $true }
+  }
+  return $false
+}
+function Get-UninstallBlocker {
+  # A user who runs the official installer after Suliko gets BB in Suliko's folder with an identical
+  # registration and uninstaller (measured natively). The witness tells the copies apart:
+  # - witness file missing: the folder was emptied since Suliko's setup, as a normal BB install or
+  #   update does;
+  # - file IDs differ: bb.exe or its uninstaller was re-created, even if the witness file survived
+  #   because BB's installer could not run the old uninstaller first. Not redundant with the
+  #   stream: Windows' ReplaceFile gives the new file the old one's streams, but not its ID;
+  # - named stream missing or different: one of them was overwritten in place (E in run 51299807613).
+  # Anything that cannot be read or does not match means refusal. Not detected: a program that
+  # rewrites the bytes of an existing file without replacing or overwriting it as a whole.
+  $state = Get-BbRegistration
+  if ($state -ceq 'none') { return 'registration-missing' }
+  if ((Test-BbFolderAbsent) -and $state -cin 'suliko-target', 'registration-incomplete') { return 'program-folder-missing' }
+  if ($state -cne 'suliko-target') { return $state }
+  try {
+    $item = Get-Item -LiteralPath $installedWitness -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 512) { return 'copy-replaced' }
+    $witness = [IO.File]::ReadAllText($installedWitness).TrimEnd()
+    if ($witness -cnotmatch ' copy=([a-f0-9]{32})$') { return 'copy-replaced' }
+    $value = $Matches[1]
+    if ($witness -cne (Get-WitnessRecord ([IO.File]::ReadAllText($installedMarker).TrimEnd()) $value)) { return 'copy-replaced' }
+    foreach ($name in @('bb.exe','Uninstall bb.exe')) {
+      if ((Get-CopyStream (Join-Path $installTarget $name)) -cne $value) { return 'copy-replaced' }
+    }
+  } catch { return 'copy-replaced' }
+  if (Test-ForeignBbShortcut) { return 'shortcut-not-suliko' }
+  return 'none'
+}
+function Test-BbFolderAbsent {
+  # Only "not there" counts; a folder that cannot be looked up may still exist.
+  try { Get-Item -LiteralPath $installTarget -Force -ErrorAction Stop | Out-Null; return $false }
+  catch [System.Management.Automation.ItemNotFoundException] { return $true } catch { return $false }
+}
+function Test-BbAlreadyGone {
+  # Suliko's BB is gone: its folder does not exist, and Windows has no BB registration (the user
+  # removed it in Windows Settings) or one outside Suliko's folder (the user's own BB replaced it).
+  # Then no program is started. That BB is not inside another Suliko folder: see Test-BbOutsideSuliko.
+  return (Test-BbFolderAbsent) -and ((Get-BbRegistration) -cin 'none', 'registered-elsewhere')
+}
+# S-01: the plugin cleanup deletes folders under $installRoot recursively. A BB registered inside
+# one of them would go with it, so every registered path must provably be elsewhere. Anything that
+# cannot be read or resolved with certainty throws, and the caller refuses.
+function Get-BbRegisteredValues {
+  foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryHive]::LocalMachine)) {
+    foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+      try {
+        $registered = $false; $located = $false
+        foreach ($place in @("Software\$bbAppId", "Software\Microsoft\Windows\CurrentVersion\Uninstall\$bbAppId")) {
+          $key = $base.OpenSubKey($place)
+          if ($null -eq $key) { continue }
+          try {
+            $names = @($key.GetValueNames())
+            if ($names.Count -gt 0) { $registered = $true }
+            foreach ($name in @('InstallLocation', 'UninstallString', 'QuietUninstallString', 'DisplayIcon')) {
+              if ($names -inotcontains $name) { continue }
+              if ($key.GetValueKind($name) -notin [Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString) { throw 'unexpected registry value type' }
+              # Not expanded: variables would have to be those of another process.
+              $value = [string]$key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+              if ($name -in 'InstallLocation', 'UninstallString') { $located = $true }
+              [pscustomobject]@{ Name = $name; Value = $value }
+            }
+          } finally { $key.Dispose() }
+        }
+        if ($registered -and -not $located) { throw 'registration without a location' }
+      } finally { $base.Dispose() }
+    }
+  }
+}
+function ConvertTo-PlainPath([string]$Name, [string]$Value) {
+  # The one absolute drive path in a registry value, without its arguments or icon index.
+  $path = $Value
+  if ($Name -like '*UninstallString') {
+    # Without quotes the end of the path is a guess.
+    if ($path -notmatch '^"([^"]+)"(\s.*)?$') { throw 'ambiguous command' }
+    $path = $Matches[1]
+  } else {
+    if ($Name -ieq 'DisplayIcon') { $path = $path -replace ',\s*-?[0-9]+$', '' }
+    if ($path -match '^"([^"]+)"$') { $path = $Matches[1] }
+  }
+  $path = $path.Replace('/', '\') -replace '^\\\\\?\\(?=[A-Za-z]:\\)', ''
+  if ($path -notmatch '^[A-Za-z]:\\') { throw 'not an absolute drive path' }
+  $parts = @($path.Substring(3) -split '\\' | Where-Object { $_ -ne '' })
+  foreach ($part in $parts) {
+    # Windows drops trailing dots and spaces in some calls and keeps them in others; "." and ".." too.
+    if ($part -match '[<>:"|?*%\x00-\x1f]' -or $part -match '[. ]$') { throw 'path cannot be resolved with certainty' }
+  }
+  return $path.Substring(0, 3) + ($parts -join '\')
+}
+function Get-FinalPath([string]$Path) { Initialize-D293Native; return [SulikoD293.Native]::FinalPath($Path) }
+function Resolve-RegisteredPath([string]$Path) {
+  # The deepest existing folder decides where a path that is (partly) gone would be.
+  $rest = ''; $current = $Path
+  while ($true) {
+    $final = Get-FinalPath $current
+    if ($null -ne $final) { break }
+    $cut = $current.LastIndexOf('\')
+    if ($current.Length -le 3 -or $cut -lt 2) { throw 'drive not available' }
+    $leaf = $current.Substring($cut + 1)
+    # A missing 8.3 name cannot be expanded.
+    if ($leaf -match '~[0-9]') { throw 'short name cannot be resolved' }
+    $rest = "\$leaf$rest"
+    $current = if ($cut -eq 2) { $current.Substring(0, 3) } else { $current.Substring(0, $cut) }
+  }
+  # Network paths and volumes without a drive letter are refused here.
+  return ConvertTo-PlainPath 'InstallLocation' ($final.TrimEnd('\') + $rest + $(if ($rest) { '' } else { '\' }))
+}
+function Test-BbOutsideSuliko {
+  # True: no BB is registered, or every registered path is outside $installRoot. Suliko's own
+  # program folder is the one exception: no cleanup step touches it, and BB's uninstaller is
+  # started there only after Get-UninstallBlocker.
+  try {
+    $values = @(Get-BbRegisteredValues)
+    if ($values.Count -eq 0) { return $true }
+    $root = ConvertTo-PlainPath 'InstallLocation' $installRoot
+    $roots = @($root, (Resolve-RegisteredPath $root))
+    foreach ($entry in $values) {
+      $plain = ConvertTo-PlainPath $entry.Name $entry.Value
+      foreach ($path in @($plain, (Resolve-RegisteredPath $plain))) {
+        foreach ($base in $roots) {
+          if (-not "$path\".StartsWith("$base\", [StringComparison]::OrdinalIgnoreCase)) { continue }
+          $inside = $path.Substring($base.Length)
+          if ($inside -iin '\InstalledBB', '\InstalledBB\Uninstall bb.exe') { continue }
+          if ($entry.Name -ieq 'DisplayIcon' -and $inside.StartsWith('\InstalledBB\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+          return $false
+        }
+      }
+    }
+    return $true
+  } catch { return $false }
+}
+function Get-Rc1Step {
+  # An rc.1 copy is never removed by Suliko. Which entry of $d293Uninstall names the user's way out?
+  $state = Get-BbRegistration
+  if ($state -ceq 'none') { return 'registration-missing' }
+  if ($state -ceq 'registration-unreadable') { return $state }
+  if (Test-BbFolderAbsent) { return 'program-folder-missing-rc1' }
+  if ($state -ceq 'suliko-target') { return 'copy-replaced' }
+  return $state
+}
+function Write-NewRecord([string]$Path, [string]$Record) {
+  # Exclusive create: never overwrites a file that is already there.
+  $stream = [IO.FileStream]::new($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+  try { $writer = [IO.StreamWriter]::new($stream); try { $writer.WriteLine($Record); $writer.Flush() } finally { $writer.Dispose() } } finally { $stream.Dispose() }
+}
+function Write-RefusalText([string[]]$Lines) {
   # Encode the fixed bilingual text explicitly even when the host stderr codepage is not UTF-8.
-  $message = 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' + [Environment]::NewLine + 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' + [Environment]::NewLine
-  $bytes = [Text.Encoding]::UTF8.GetBytes($message)
+  $script:supportOnStop = $false
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($Lines -join [Environment]::NewLine) + [Environment]::NewLine)
   $stderr = [Console]::OpenStandardError()
   $stderr.Write($bytes, 0, $bytes.Length)
   $stderr.Flush()
+}
+# No support channel exists yet, so no text may send the user to one.
+$noChannel = @('There is no Suliko support channel yet.', 'Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.')
+$noHelp = @("If this does not help, change nothing by hand. $($noChannel[0])", "თუ ეს არ დაგეხმარათ, ხელით არაფერი შეცვალოთ. $($noChannel[1])")
+function Write-GeneralStop {
+  Write-RefusalText @("Suliko setup stopped. Follow the error message if it names a step; otherwise you can run the same command again. $($noHelp[0])",
+    "Suliko-ს დაყენების სკრიპტი შეჩერდა. თუ შეცდომის შეტყობინება კონკრეტულ ნაბიჯს ასახელებს, შეასრულეთ ის; თუ არა, შეგიძლიათ იგივე ბრძანება ხელახლა გაუშვათ. $($noHelp[1])")
+}
+function Write-D273Refusal([string[]]$Step = @()) {
+  # $Step (EN, KA): what the user can do now, if anything.
+  Write-RefusalText (@("D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData, and delete nothing by hand unless a step is named below. Never delete foreign BB or UserData. $($noChannel[0])",
+    "D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ ქვემოთ კონკრეტული ნაბიჯი არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. $($noChannel[1])") + $Step)
+}
+# D293: per category what the script really found (EN, KA). No text may advise deleting BB; removing
+# it in Windows Settings may be named only as the user's own choice.
+# $d293Uninstall: four entries each: finding (EN, KA) and what the user can do now (EN, KA).
+$d293Install = @{
+  'registered-elsewhere' = @("BB is already registered on this computer outside Suliko's folder. BB's installer, which Suliko runs, could remove that copy. If you use that BB, keep it and do not install Suliko's copy for now. If you decide yourself that you no longer need it, remove it in Windows Settings and run this setup again. If its files are already gone and Windows Settings cannot remove it, install BB again with its own official installer and then remove it there.",
+    'ამ კომპიუტერზე BB უკვე რეგისტრირებულია Suliko-ს საქაღალდის გარეთ. BB-ის ინსტალატორმა, რომელსაც Suliko უშვებს, შეიძლება ის ასლი წაშალოს. თუ იმ BB-ს იყენებთ, დატოვეთ და Suliko-ს ასლს ჯერჯერობით ნუ დააყენებთ. თუ თავად გადაწყვეტთ, რომ აღარ გჭირდებათ, წაშალეთ ის Windows-ის პარამეტრებიდან და დაყენება ხელახლა გაუშვით. თუ მისი ფაილები უკვე აღარ არსებობს და Windows-ის პარამეტრებიდან ვერ იშლება, BB მისივე ოფიციალური ინსტალატორით ხელახლა დააყენეთ და შემდეგ იქიდან წაშალეთ.')
+  'ownership-record-missing' = @("BB is registered in Suliko's folder, but Suliko's ownership record is missing or not valid. An earlier Suliko setup may have been interrupted, an older Suliko script may have installed this BB, or it may have been installed there separately; Suliko cannot tell which. If you use this BB, keep it. If it is ever removed in Windows Settings, run Suliko's uninstall and then this setup again.",
+    'BB რეგისტრირებულია Suliko-ს საქაღალდეში, მაგრამ Suliko-ს მფლობელობის ჩანაწერი არ არსებობს ან არასწორია. შესაძლოა, Suliko-ს წინა დაყენება შეწყდა, ეს BB Suliko-ს უფრო ძველმა სკრიპტმა დააყენა ან ის იქ ცალკე დააყენეს; Suliko ვერ ადგენს, რომელი მოხდა. თუ ამ BB-ს იყენებთ, დატოვეთ. თუ ის ოდესმე Windows-ის პარამეტრებიდან წაიშლება, გაუშვით Suliko-ს დეინსტალაცია და შემდეგ ხელახლა ეს დაყენება.')
+  'registration-incomplete' = @("BB's registration in Windows is incomplete, so Suliko cannot tell whose copy it belongs to. BB's own official installer can complete it; first copy any files of your own out of BB's folder, because the installer can delete them. This setup runs only when no BB is registered, so if you use BB, keep it and do not install Suliko's copy for now.",
+    'BB-ის რეგისტრაცია Windows-ში არასრულია, ამიტომ Suliko ვერ ადგენს, რომელ ასლს ეკუთვნის ის. მისი შევსება BB-ის საკუთარ ოფიციალურ ინსტალატორს შეუძლია; მანამდე BB-ის საქაღალდიდან თქვენი ფაილები სხვაგან გადააკოპირეთ, რადგან ინსტალატორმა შეიძლება ისინი წაშალოს. ეს დაყენება მხოლოდ მაშინ მუშაობს, როცა BB რეგისტრირებული არ არის; ამიტომ, თუ BB-ს იყენებთ, დატოვეთ და Suliko-ს ასლს ჯერჯერობით ნუ დააყენებთ.')
+  'registration-unreadable' = @("BB's registration in Windows could not be read, so Suliko cannot tell whether you already have BB. Restart Windows and run this setup again from the same Windows account.",
+    'BB-ის რეგისტრაციის წაკითხვა Windows-ში ვერ მოხერხდა, ამიტომ Suliko ვერ ადგენს, გაქვთ თუ არა უკვე BB. გადატვირთეთ Windows და დაყენება Windows-ის იმავე ანგარიშიდან ხელახლა გაუშვით.')
+  'shortcut-not-suliko' = @("A shortcut named bb on your desktop or in your Start menu does not open Suliko's BB, or it could not be read. BB's installer, which Suliko runs, would overwrite it. Rename that shortcut or move it elsewhere and run this setup again.",
+    'სამუშაო მაგიდაზე ან Start მენიუში არის მალსახმობი სახელით bb, რომელიც Suliko-ს BB-ს არ ხსნის, ან მისი წაკითხვა ვერ მოხერხდა. BB-ის ინსტალატორი, რომელსაც Suliko უშვებს, მას გადააწერდა. გადაარქვით ამ მალსახმობს სახელი ან გადაიტანეთ სხვა ადგილას და დაყენება ხელახლა გაუშვით.')
+}
+$folderStep = @("If Windows Settings lists the BB from Suliko's folder, remove it only there and run this uninstall again. If it is not listed, you do not need that folder and you keep no files of your own in it, you can move the folder to the Recycle Bin and run this uninstall again; Suliko then removes only its own remaining files: $installTarget",
+  "თუ Windows-ის პარამეტრებში Suliko-ს საქაღალდეში არსებული BB ჩანს, წაშალეთ ის მხოლოდ იქიდან და დეინსტალაცია ხელახლა გაუშვით. თუ იქ არ ჩანს, ეს საქაღალდე არ გჭირდებათ და მასში თქვენი ფაილები არ გაქვთ, შეგიძლიათ ის სანაგვეში (Recycle Bin) გადაიტანოთ და დეინსტალაცია ხელახლა გაუშვათ; Suliko მაშინ მხოლოდ საკუთარ დარჩენილ ფაილებს წაშლის: $installTarget")
+$d293Uninstall = @{
+  'registered-elsewhere' = @("the BB registered in Windows is outside Suliko's folder, and Suliko's BB folder still exists. You may have installed your own BB after Suliko.",
+    'Windows-ში რეგისტრირებული BB Suliko-ს საქაღალდის გარეთაა, Suliko-ს BB-ის საქაღალდე კი ისევ არსებობს. შესაძლოა, Suliko-ს შემდეგ საკუთარი BB დააყენეთ.',
+    $folderStep[0], $folderStep[1])
+  'copy-replaced' = @("the BB in Suliko's folder could not be matched with the record made at setup. BB may have been installed again or updated there, or it was installed by an older Suliko script.",
+    'ვერ დადასტურდა, რომ Suliko-ს საქაღალდეში არსებული BB დაყენებისას შექმნილ ჩანაწერს ემთხვევა. შესაძლოა, BB იქ ხელახლა დაყენდა ან განახლდა, ან ის Suliko-ს უფრო ძველმა სკრიპტმა დააყენა.',
+    "Whether to keep this BB is your decision. If it is ever removed through Windows Settings, running this uninstall again finishes Suliko's own cleanup.",
+    'ამ BB-ის შენარჩუნება თქვენი გადასაწყვეტია. თუ ის ოდესმე Windows-ის პარამეტრებიდან წაიშლება, ამ დეინსტალაციის ხელახლა გაშვება Suliko-ს საკუთარი ფაილების გასუფთავებას დაასრულებს.')
+  'shortcut-not-suliko' = @("a shortcut named bb on your desktop or in your Start menu does not open Suliko's BB, or it could not be read. BB's uninstaller would delete it.",
+    'სამუშაო მაგიდაზე ან Start მენიუში არის მალსახმობი სახელით bb, რომელიც Suliko-ს BB-ს არ ხსნის, ან მისი წაკითხვა ვერ მოხერხდა. BB-ის დეინსტალატორი მას წაშლიდა.',
+    'Rename that shortcut or move it elsewhere and run this uninstall again.',
+    'გადაარქვით ამ მალსახმობს სახელი ან გადაიტანეთ სხვა ადგილას და დეინსტალაცია ხელახლა გაუშვით.')
+  'program-folder-missing' = @("Windows still has a BB registration, but Suliko's BB folder is gone. It may have been deleted or moved by hand.",
+    'Windows-ში BB-ის რეგისტრაცია ისევ არსებობს, მაგრამ Suliko-ს BB-ის საქაღალდე აღარ არის. შესაძლოა, ის ხელით წაშალეს ან გადაიტანეს.',
+    "If the folder is in the Recycle Bin, restore it and run this uninstall again. If not, first rename your own shortcut if it is named bb, because BB's installer would overwrite it. Then install BB again with its own official installer, remove it in Windows Settings, and then run this uninstall again.",
+    'თუ საქაღალდე სანაგვეშია (Recycle Bin), აღადგინეთ და დეინსტალაცია ხელახლა გაუშვით. თუ არა, ჯერ საკუთარ მალსახმობს გადაარქვით სახელი, თუ მას bb ჰქვია, რადგან BB-ის ინსტალატორი მას გადააწერს. შემდეგ BB მისივე ოფიციალური ინსტალატორით ხელახლა დააყენეთ, წაშალეთ Windows-ის პარამეტრებიდან და შემდეგ ეს დეინსტალაცია ხელახლა გაუშვით.')
+  'program-folder-missing-rc1' = @("Windows still has a BB registration, but the BB folder that v0.1.0-rc.1 installed is gone.",
+    'Windows-ში BB-ის რეგისტრაცია ისევ არსებობს, მაგრამ v0.1.0-rc.1-ით დაყენებული BB-ის საქაღალდე აღარ არის.',
+    "Suliko does not remove a BB that rc.1 installed; Windows Settings can. If the folder is in the Recycle Bin, restore it. If not, first rename your own shortcut if it is named bb, because BB's installer would overwrite it, and then install BB again with its own official installer. After that, remove BB in Windows Settings and run this uninstall again.",
+    'rc.1-ით დაყენებულ BB-ს Suliko არ შლის; ის Windows-ის პარამეტრებიდან იშლება. თუ საქაღალდე სანაგვეშია (Recycle Bin), აღადგინეთ. თუ არა, ჯერ საკუთარ მალსახმობს გადაარქვით სახელი, თუ მას bb ჰქვია, რადგან BB-ის ინსტალატორი მას გადააწერს, და შემდეგ BB მისივე ოფიციალური ინსტალატორით ხელახლა დააყენეთ. ამის შემდეგ BB Windows-ის პარამეტრებიდან წაშალეთ და ეს დეინსტალაცია ხელახლა გაუშვით.')
+  'bb-inside-suliko' = @("a BB registered in Windows is inside Suliko's own folder, or its location could not be determined with certainty. Suliko's cleanup could delete it.",
+    'Windows-ში რეგისტრირებული BB Suliko-ს საკუთარ საქაღალდეშია, ან მისი მდებარეობა ზუსტად ვერ დადგინდა. Suliko-ს გასუფთავებამ შეიძლება ის წაშალოს.',
+    'If you use that BB, keep it and leave the remaining Suliko files as they are. If you decide yourself to remove it, first copy your own files out of its folder, then remove it in Windows Settings and run this uninstall again.',
+    'თუ იმ BB-ს იყენებთ, დატოვეთ და Suliko-ს დარჩენილი ფაილები უცვლელად დატოვეთ. თუ თავად გადაწყვეტთ მის წაშლას, ჯერ მისი საქაღალდიდან თქვენი ფაილები სხვაგან გადააკოპირეთ, შემდეგ BB Windows-ის პარამეტრებიდან წაშალეთ და ეს დეინსტალაცია ხელახლა გაუშვით.')
+  'registration-missing' = @("Suliko's BB folder still exists, but BB is not registered in Windows.",
+    'Suliko-ს BB-ის საქაღალდე ისევ არსებობს, მაგრამ BB Windows-ში რეგისტრირებული არ არის.',
+    $folderStep[0], $folderStep[1])
+  'registration-incomplete' = @("BB's registration in Windows is incomplete, so Suliko cannot tell whose copy it belongs to.",
+    'BB-ის რეგისტრაცია Windows-ში არასრულია, ამიტომ Suliko ვერ ადგენს, რომელ ასლს ეკუთვნის ის.',
+    "BB's own official installer can complete it; first copy any files of your own out of BB's folder. Whether to keep that BB is then your decision. If it is ever removed in Windows Settings, running this uninstall again finishes Suliko's own cleanup.",
+    'მისი შევსება BB-ის საკუთარ ოფიციალურ ინსტალატორს შეუძლია; მანამდე BB-ის საქაღალდიდან თქვენი ფაილები სხვაგან გადააკოპირეთ. შემდეგ იმ BB-ის შენარჩუნება თქვენი გადასაწყვეტია. თუ ის ოდესმე Windows-ის პარამეტრებიდან წაიშლება, ამ დეინსტალაციის ხელახლა გაშვება Suliko-ს საკუთარი ფაილების გასუფთავებას დაასრულებს.')
+  'registration-unreadable' = @("BB's registration in Windows could not be read, so Suliko cannot tell whose copy it belongs to.",
+    'BB-ის რეგისტრაციის წაკითხვა Windows-ში ვერ მოხერხდა, ამიტომ Suliko ვერ ადგენს, რომელ ასლს ეკუთვნის ის.',
+    'Restart Windows and run this uninstall again from the same Windows account.',
+    'გადატვირთეთ Windows და დეინსტალაცია Windows-ის იმავე ანგარიშიდან ხელახლა გაუშვით.')
+}
+function Assert-NoForeignBbBeforeInstall([bool]$Downloaded) {
+  $category = Get-BbRegistration
+  if ($category -ceq 'none') {
+    if (-not (Test-ForeignBbShortcut)) { return }
+    $category = 'shortcut-not-suliko'
+  }
+  if ($category -ceq 'suliko-target') {
+    try { Assert-OwnInstalledMarker | Out-Null; return } catch { $category = 'ownership-record-missing' }
+  }
+  $en = if ($Downloaded) { "BB's installer was not started; this run wrote only to Suliko's own folder." } else { 'Nothing was downloaded, installed or changed.' }
+  $ka = if ($Downloaded) { 'BB-ის ინსტალატორი არ გაშვებულა; ცვლილება შეეხო მხოლოდ Suliko-ს საკუთარ საქაღალდეს.' } else { 'არაფერი ჩამოტვირთულა, დაყენებულა ან შეცვლილა.' }
+  Write-RefusalText @("D293 install refused: $($d293Install[$category][0]) $en $($noHelp[0])", "D293 ინსტალაციაზე უარი: $($d293Install[$category][1]) $ka $($noHelp[1])")
+  throw "D293 install refused (category=$category)"
+}
+function Deny-D293Uninstall([string]$Category, [bool]$SetupRemoved) {
+  # This text already says exactly what is gone; no second closing text from Write-D273Incomplete.
+  $script:deleting = $false
+  $en = if ($SetupRemoved) { "Suliko's plugin setup (UserSetup) was already removed in this run. Nothing else was deleted and BB's uninstaller was not started." } else { "Nothing was deleted and BB's uninstaller was not started." }
+  $ka = if ($SetupRemoved) { 'Suliko-ს პლაგინების საქაღალდე (UserSetup) ამ გაშვებისას უკვე წაიშალა. სხვა არაფერი წაშლილა და BB-ის დეინსტალატორი არ გაშვებულა.' } else { 'არაფერი წაშლილა და BB-ის დეინსტალატორი არ გაშვებულა.' }
+  $text = $d293Uninstall[$Category]
+  Write-RefusalText @("D293 uninstall refused: $($text[0]) $en Do not delete your own BB or BB's data. $($text[2]) $($noHelp[0])",
+    "D293 დეინსტალაციაზე უარი: $($text[1]) $ka საკუთარი BB და BB-ის მონაცემები არ წაშალოთ. $($text[3]) $($noHelp[1])")
+  throw "D293 uninstall refused (category=$Category)"
 }
 if ($Uninstall) {
   $supportOnStop = $true
