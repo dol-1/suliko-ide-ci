@@ -39,10 +39,13 @@ function make(folder,whens,{crashed=false}={}){
 }
 // Every entry with its content and time: nothing created, changed or removed.
 function tree(folder){
- return fs.readdirSync(folder,{recursive:true}).map(String).sort().map(name=>{
-  const f=path.join(folder,name),s=fs.lstatSync(f,{bigint:true});
-  return [name,String(s.mtimeNs),s.isFile()?crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex"):"-"].join("|");
- });
+ return fs.readdirSync(folder,{recursive:true,withFileTypes:true}).map(e=>{
+  const f=path.join(e.parentPath,e.name),name=path.relative(folder,f);
+  if(!e.isFile())return [name,String(fs.lstatSync(f,{bigint:true}).mtimeNs),"-"].join("|");
+  const fd=fs.openSync(f,"r");
+  try{return [name,String(fs.fstatSync(fd,{bigint:true}).mtimeNs),crypto.createHash("sha256").update(fs.readFileSync(fd)).digest("hex")].join("|")}
+  finally{fs.closeSync(fd)}
+ }).sort();
 }
 const copies=()=>fs.readdirSync(os.tmpdir()).filter(x=>x.startsWith("suliko-d112-")).length;
 function state(folder,options=opts){

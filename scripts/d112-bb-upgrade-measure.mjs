@@ -72,10 +72,17 @@ export async function openSink(){
 }
 export function treeHash(dir){
  const h=crypto.createHash("sha256");
- for(const name of fs.readdirSync(dir,{recursive:true}).map(String).sort()){
-  const f=path.join(dir,name),s=fs.lstatSync(f,{bigint:true});
-  h.update(name+"|"+s.mode+"|"+s.mtimeNs+"|");
-  if(s.isFile())h.update(fs.readFileSync(f));else if(s.isSymbolicLink())h.update(fs.readlinkSync(f));
+ const list=fs.readdirSync(dir,{recursive:true,withFileTypes:true}).map(e=>[path.relative(dir,path.join(e.parentPath,e.name)),e]);
+ for(const [name,e] of list.sort(([a],[b])=>a<b?-1:1)){
+  const f=path.join(dir,name);
+  if(!e.isFile()){
+   const s=fs.lstatSync(f,{bigint:true});
+   h.update(name+"|"+s.mode+"|"+s.mtimeNs+"|"+(e.isSymbolicLink()?fs.readlinkSync(f):""));
+   continue;
+  }
+  // One descriptor for the details and the content, so both belong to the same file.
+  const fd=fs.openSync(f,"r");
+  try{const s=fs.fstatSync(fd,{bigint:true});h.update(name+"|"+s.mode+"|"+s.mtimeNs+"|");h.update(fs.readFileSync(fd))}finally{fs.closeSync(fd)}
  }
  return h.digest("hex");
 }
