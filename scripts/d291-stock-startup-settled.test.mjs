@@ -53,6 +53,23 @@ test('D291 categories are fixed and unfinished startup is never settled',()=>{
  assert.equal(startupLoadCategory([other,row('connect',true,'needs-configuration')]),'settled');
  assert.equal(startupLoadCategory([other,row('connect',false,'disabled')]),'settled'); // idempotent rerun
 });
+test('D297 an all-disabled profile settles only on a named disabled builtin',()=>{
+ const off=(id,name,provenance='builtin')=>({...row(id,false,'disabled'),name,provenance});
+ assert.equal(startupLoadCategory([off('agent-annotations',null),off('connect',null)]),'load-pass-not-started');
+ assert.equal(startupLoadCategory([off('agent-annotations',''),off('connect',null)]),'load-pass-not-started');
+ assert.equal(startupLoadCategory([off('agent-annotations','Annotations'),off('connect',null)]),'settled');
+ // Rollback recovery can name an npm or git plugin before the pass starts.
+ for(const provenance of ['npm','git'])
+  assert.equal(startupLoadCategory([off('some-plugin','Some',provenance),off('connect',null)]),'load-pass-not-started',provenance);
+ assert.equal(startupLoadCategory([off('agent-annotations','Annotations'),row('connect',true,'starting')]),'forbidden-still-starting');
+});
+test('D297 every wait that owns a server process ends when that process dies',()=>{
+ for(const f of ['d165-user-provision','d159-installed-gui-published-native','d059-native-ci-probe','d153-published-npm-sec02-native']){
+  const calls=[...source('scripts/'+f+'.mjs').matchAll(/await waitStartupSettled\(\{([\s\S]*?)\}\)[);]/g)];
+  assert.equal(calls.length,1,f);
+  assert.match(calls[0][1],/(^|,)\s*alive\s*(:|,|$)/,f);
+ }
+});
 test('D291 wait is bounded, fails closed with its category and refuses duplicates at once',async()=>{
  let clock=0,reads=0;
  const opts={timeoutMs:5,intervalMs:1,now:()=>clock,sleep:async ms=>{clock+=ms}};

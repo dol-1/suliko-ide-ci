@@ -138,6 +138,7 @@ try {
   // D291: a disable during BB's startup load pass is overwritten; wait it out first.
   found = await waitStartupSettled({
     read: () => JSON.parse(invokeBB(["plugin", "list", "--json"])).plugins,
+    alive: () => server.exitCode === null && server.signalCode === null,
   });
   const forbidden = ["bb--mcp", "account-pool", "connect", "bb--connect-next", "memory"];
   for (const id of forbidden) {

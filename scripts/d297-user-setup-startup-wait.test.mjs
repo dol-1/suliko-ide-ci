@@ -29,6 +29,8 @@ if(a[0]==="start"){
  const old=fs.existsSync(f)?read().rows:{},rows={"agent-annotations":true,...(mode==="absent"?{}:{connect:true}),...old};
  save({pid:process.pid,rows,stale:rows.connect??true,loaded:false,lists:0,log:[],
   status:mode==="absent"?{}:{"agent-annotations":"running"}});
+ // A user who turned every plugin off: BB names a row only when its load pass visits it.
+ if(mode==="all-off")save({...read(),rows:{"agent-annotations":false,connect:false},stale:false,status:{}});
  setInterval(()=>{},1000);
 }else if(a[0]==="env"){
  // "bb-app env set KEY VALUE", which D298 adds to setup before the server starts.
@@ -38,9 +40,10 @@ if(a[0]==="start"){
 }else{
  const s=read();try{process.kill(s.pid,0)}catch{process.exit(1)}
  if(a[1]==="list"){
-  if(++s.lists>=4&&mode!=="stuck"){s.status["agent-annotations"]="running";load(s)}
+  if(++s.lists>=4&&mode!=="stuck"){if(mode!=="all-off")s.status["agent-annotations"]="running";load(s)}
   if(mode==="dies"&&s.lists===2){process.kill(s.pid);process.exit(1)}
   const plugins=Object.entries(s.rows).map(([id,enabled])=>({id,enabled,status:s.status[id]??(enabled?"starting":"disabled")}));
+  if(mode==="all-off")for(const p of plugins)Object.assign(p,{provenance:"builtin",name:s.loaded?p.id:null});
   if(mode==="unknown")plugins.find(x=>x.id==="connect").status="held";
   if(mode==="unreadable"&&s.lists>1){save(s);console.log("{");process.exit(0)}
   if(mode==="duplicate")plugins.push(plugins.find(x=>x.id==="connect"));
@@ -108,6 +111,15 @@ test("D297 user setup reports PASS only with connect really off: connect first "
   assert.match(s.log[1],/^install /);assert.equal(s.log.length,2,"no repair was needed");
  }finally{f.remove()}
 });
+test("D297 user setup passes for a user who had turned every plugin off",{skip},()=>{
+ const f=fixture();
+ try{
+  const r=f.install("all-off"),s=f.stub();
+  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,passed);
+  assert.deepEqual([s.rows.connect,s.rows["agent-annotations"]],[false,false]);
+  assert.equal(s.log.length,1);assert.match(s.log[0],/^install /);
+ }finally{f.remove()}
+});
 test("D297 unfinished startup stops the setup with a fixed cause and steps that work",{skip},()=>{
  const f=fixture();
  try{
@@ -129,17 +141,36 @@ test("D297 unfinished startup stops the setup with a fixed cause and steps that 
   assert.equal(again.status,0,again.stderr);assert.match(again.stdout,passed);
  }finally{f.remove()}
 });
-for(const [mode,reason] of [["unknown","forbidden-unknown-status"],["unreadable","json-or-cli-unavailable"]])
-test("D297 a state Suliko cannot judge gets its own cause and no retry advice: "+mode,{skip},()=>{
+test("D297 a state Suliko cannot judge gets its own cause and no retry advice",{skip},()=>{
  const f=fixture();
  try{
-  const r=f.install(mode);
+  const r=f.install("unknown");
   assert.equal(r.status,1);assert.match(r.stderr,cause("stock-plugin-state-unrecognized"));
-  assert.ok(r.stderr.includes("D291_STARTUP_NOT_SETTLED reason="+reason+"\n"));
+  assert.ok(r.stderr.includes("D291_STARTUP_NOT_SETTLED reason=forbidden-unknown-status\n"));
   assert.match(r.stderr,/Running setup again does not help\. Do not change/);assert.match(r.stderr,/ხელით არ შეცვალოთ/);
   assert.doesNotMatch(r.stderr,/To try again|ხელახლა საცდელად|did not finish|support/i);
   assert.deepEqual(f.stub().log,[]);
  }finally{f.remove()}
+});
+test("D297 a plugin state not read in time gets retry steps without claiming BB was still loading",{skip},()=>{
+ const f=fixture();
+ try{
+  const r=f.install("unreadable");
+  assert.equal(r.status,1);assert.match(r.stderr,cause("stock-plugin-state-unreadable"));
+  assert.ok(r.stderr.includes("D291_STARTUP_NOT_SETTLED reason=json-or-cli-unavailable\n"));
+  assert.match(r.stderr,/could not read BB's plugin state in time, so it could not confirm its protection settings\. Your BB data \(UserData\) was not deleted\./);
+  assert.match(r.stderr,/To try again:.*uninstall command, and run the same install/);
+  assert.match(r.stderr,/პლაგინების მდგომარეობა დროულად ვერ წაიკითხა, ამიტომ დაცვის პარამეტრები ვერ დაადასტურა/);
+  assert.match(r.stderr,/ხელახლა საცდელად:.*დეინსტალაციის/);
+  assert.doesNotMatch(r.stderr,/did not finish|არ დაასრულა|does not help|support/i);
+  assert.deepEqual(f.stub().log,[]);
+ }finally{f.remove()}
+});
+test("D297 the one-command wrapper reports every startup cause of the user setup",()=>{
+ const wrapper=fs.readFileSync(path.join(dir,"d165-native-one-command.mjs"),"utf8");
+ const bounded=wrapper.match(/const boundedCause=new Set\(\[(.*)\]\);/)[1];
+ for(const c of ["stock-startup-not-settled","stock-plugin-state-unreadable","stock-plugin-state-unrecognized"])
+  assert.ok(bounded.includes('"'+c+'"'),c);
 });
 // The full 120 s limit stays here: the test's own 90 s limit proves that a dead server ends the wait early.
 for(const [mode,expected] of [["dies","published-cli-server-exited"],["duplicate","duplicate-forbidden-stock-plugin"]])

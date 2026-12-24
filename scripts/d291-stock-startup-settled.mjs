@@ -19,7 +19,10 @@ export function startupLoadCategory(plugins){
   return 'forbidden-unknown-status';
  // Rows are registered before the pass starts, so one enabled plugin that has left
  // `starting` proves the list is complete; until then a forbidden row may be missing.
- if(!plugins.some(x=>x?.enabled===true&&LEFT_STARTING.has(x.status)))
+ // A user may disable every plugin, so a named disabled builtin proves it too: `name` is
+ // only in memory, written by loadOne, and only npm/git rollback loads before the pass.
+ if(!plugins.some(x=>LEFT_STARTING.has(x?.status)&&(x.enabled===true||
+    x.enabled===false&&x.provenance==='builtin'&&typeof x.name==='string'&&x.name!=='')))
   return 'load-pass-not-started';
  if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&!LEFT_STARTING.has(x.status)))
   return 'forbidden-still-starting';
