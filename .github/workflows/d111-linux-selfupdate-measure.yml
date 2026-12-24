@@ -1,0 +1,123 @@
+# D111 (suliko-ide#111): MEASUREMENT ONLY, not a gate and not a pass/fail claim.
+# What does stock BB's own updater do to the AppImage that Suliko's Linux launcher starts?
+# Disposable runner, disposable HOME, official pinned AppImage, BB's own public update feed.
+# No secrets, no account. BB code is not changed. It ends green also when nothing could be measured.
+name: D-111 Linux BB self-update measurement (not a gate)
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/d111-measure]
+    paths: ['.github/workflows/d111-linux-selfupdate-measure.yml']
+permissions:
+  contents: read
+concurrency:
+  group: d111-measure-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install with Suliko, let BB update itself, record names and hashes
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          umask 077
+          export HOME="$RUNNER_TEMP/d111-home"
+          unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
+          mkdir -m 700 -p "$HOME"
+          out="$RUNNER_TEMP/d111-facts.txt"; : >"$out"
+          say() { printf 'D111 %s\n' "$*" | tee -a "$out"; }
+          stage_dir="$HOME/.local/share/suliko-ide"
+          stage="$stage_dir/bb-0.49.0-x86_64.AppImage"
+          launcher="$HOME/.local/bin/suliko-bb-desktop"
+          inventory() {
+            say "inventory $1"
+            (cd "$HOME" && find . \( -iname '*.appimage' -o -name 'suliko-bb-desktop' -o -name '.suliko*' -o -name '*.desktop' \) \( -type f -o -type l \) | sort |
+              while IFS= read -r f; do say "  $1 $f size=$(stat -c %s "$f") mode=$(stat -c %a "$f") sha256=$(sha256sum "$f" | cut -d' ' -f1)"; done)
+          }
+          # bb processes: pid, whether it is a main process, executable, and two env facts.
+          processes() {
+            local p cmd
+            for p in $(pgrep -u "$(id -u)" -f 'AppImage|\.mount_|appimage_extracted' || true); do
+              [[ -r /proc/$p/environ ]] || continue
+              cmd="$(tr '\0' ' ' </proc/$p/cmdline 2>/dev/null)"
+              [[ "$cmd" != *--type=* ]] || continue
+              printf 'pid=%s exe=%s APPIMAGE=%s BB_TELEMETRY=%s EXIT_AFTER_INSTALL=%s cmd=%.160s\n' "$p" \
+                "$(readlink /proc/$p/exe 2>/dev/null)" \
+                "$(tr '\0' '\n' </proc/$p/environ | sed -n 's/^APPIMAGE=//p')" \
+                "$(tr '\0' '\n' </proc/$p/environ | sed -n 's/^BB_TELEMETRY=//p')" \
+                "$(tr '\0' '\n' </proc/$p/environ | sed -n 's/^APPIMAGE_EXIT_AFTER_INSTALL=//p')" "$cmd"
+            done
+          }
+          logs() { { cat "$RUNNER_TEMP"/d111-app-*.log; find "$HOME" -name '*.log' -type f -exec cat {} +; } 2>/dev/null; }
+
+          say "feed $(curl -fsSL --max-time 60 https://github.com/get-bb/bb/releases/download/desktop-latest/latest-linux.yml | grep -E '^(version|path|releaseDate):' | tr '\n' ' ')"
+          bash scripts/suliko-setup.sh --install 2>&1 | sed 's/^/D111 install: /'
+          [[ -f "$launcher" && -f "$stage" ]] || { say "RESULT=SETUP_FAILED"; exit 0; }
+          inventory before
+
+          Xvfb :99 -screen 0 1280x900x24 >/dev/null 2>&1 &
+          xvfb=$!
+          export DISPLAY=:99
+          sleep 2
+          main_pid=""
+          for mode in fuse extract-and-run; do
+            [[ "$mode" = fuse ]] || export APPIMAGE_EXTRACT_AND_RUN=1
+            "$launcher" --no-sandbox >"$RUNNER_TEMP/d111-app-$mode.log" 2>&1 &
+            sleep 25
+            main_pid="$(processes | grep -- '--no-sandbox' | grep -E 'exe=[^ ]*/(bb|@bbdesktop) ' | head -1 | sed -E 's/^pid=([0-9]+).*/\1/')"
+            say "start mode=$mode main-pid=${main_pid:-none}"
+            [[ -z "$main_pid" ]] || break
+            tail -5 "$RUNNER_TEMP/d111-app-$mode.log" | sed 's/^/D111 start log: /'
+          done
+          processes | sed 's/^/D111 running: /'
+
+          state=timeout
+          for ((i=0;i<120;i++)); do
+            if logs | grep 'Desktop auto-update downloaded' >/dev/null; then state=downloaded; break; fi
+            if logs | grep 'Desktop auto-update not available' >/dev/null; then state=no-newer-release; break; fi
+            if logs | grep -E 'Desktop auto-update (download|check) failed' >/dev/null; then state=failed; break; fi
+            sleep 5
+          done
+          say "updater state=$state"
+          logs | grep -E 'Desktop auto-(update|install)' | cut -c1-240 | sort -u | head -20 | sed 's/^/D111 updater log: /'
+          inventory downloaded
+
+          # Normal quit, as a user closing BB: BB installs a downloaded update on quit.
+          if [[ -n "$main_pid" ]]; then kill -TERM "$main_pid"; say "sent TERM to pid=$main_pid"; fi
+          for ((i=0;i<45;i++)); do
+            sleep 2
+            now="$(processes)"
+            [[ -n "$now" ]] || break
+            (( i % 5 )) || printf '%s\n' "$now" | sed "s/^/D111 quit t=$((i*2))s: /"
+          done
+          say "processes left after quit: $(processes | wc -l)"
+          processes | sed 's/^/D111 left: /'
+          pkill -KILL -u "$(id -u)" -f 'AppImage|\.mount_|appimage_extracted' 2>/dev/null
+          logs | grep -iE 'auto-update|installer|appimage' | cut -c1-240 | sort -u | tail -15 | sed 's/^/D111 after-quit log: /'
+          inventory after
+
+          if [[ -e "$stage" ]]; then
+            say "launcher target=present sha256=$(sha256sum "$stage" | cut -d' ' -f1)"
+          else
+            say "launcher target=MISSING"
+            rc=0; text="$(timeout 20 "$launcher" --no-sandbox 2>&1)" || rc=$?
+            say "launcher run rc=$rc output=$(printf '%s' "$text" | tail -2 | tr '\n' ' ' | cut -c1-240)"
+          fi
+          for step in --check-remove-stage --stage; do
+            rc=0; text="$(bash scripts/suliko-stage-linux.sh "$step" 2>&1)" || rc=$?
+            say "stage $step rc=$rc output=$(printf '%s' "$text" | tr '\n' ' ' | cut -c1-500)"
+          done
+          rc=0; text="$(bash scripts/suliko-setup.sh --uninstall 2>&1)" || rc=$?
+          say "setup --uninstall rc=$rc output=$(printf '%s' "$text" | tr '\n' ' ' | cut -c1-600)"
+          inventory uninstalled
+          kill "$xvfb" 2>/dev/null
+          say "RESULT=$([[ "$state" = downloaded ]] && echo MEASURED || echo "NOT_MEASURED_$state")"
+          { echo '### D-111 measurement (not a gate)'; echo '```'; cat "$out"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit 0
