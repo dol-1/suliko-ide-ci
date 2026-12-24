@@ -12,6 +12,7 @@ on:
       - 'scripts/d159-installed-gui-published-native.mjs'
       - 'scripts/d159-installed-gui-published-native.test.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d291-stock-startup-settled.mjs'
       - 'scripts/d163-strict-native-plugin-state.test.mjs'
       - 'scripts/d164-native-listener-guard.mjs'
       - 'scripts/d164-native-listener-guard.test.mjs'

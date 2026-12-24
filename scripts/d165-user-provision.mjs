@@ -9,6 +9,7 @@ import {parseSetupArgs} from "./d165-setup-args.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
+import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
  "unsafe-user-parent","redirected-managed-root","redirected-user-data",
@@ -18,6 +19,7 @@ const safeProvisionCauses=new Set([
  "published-npm-install","pinned-npm-not-found","unreviewed-bb-app-metadata",
  "unreviewed-npm-lock-source","npm-lock-content-drift",
  "unreviewed-candidate-manifest","candidate-nonregular-member","published-cli-server-not-ready",
+ "stock-startup-not-settled","stock-plugin-state-unrecognized","duplicate-forbidden-stock-plugin","existing-provision-root-refused",
  "published-cli-server-exited","published-cli-live-state","real-local-listeners-not-proved-loopback",
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
@@ -29,7 +31,29 @@ function fatalProvision(err){
  const code=String(err?.code||"");
  console.error("D165_SAFE_PROVISION_CAUSE="+(safeProvisionCauses.has(category)?category:"unclassified")+
   " D165_SAFE_PROVISION_ERRNO="+(safeErrnos.has(code)?code:"other"));
+ if(category==="stock-startup-not-settled")startupAdvice(true);
+ if(category==="stock-plugin-state-unrecognized")startupAdvice(false);
  process.exit(1);
+}
+// D297: fixed text without the user's own paths. The uninstall step is needed because
+// Windows and macOS refuse to install over the BB app that this run already installed.
+function startupAdvice(retry){
+ const win=process.platform==="win32";
+ const folder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
+ const en=(win?"quit BB; ":"")+"move this folder to the "+(win?"Recycle Bin":"Trash")+": "+folder+"; then run the Suliko uninstall command";
+ const ka=(win?"დახურეთ BB; ":"")+"გადაიტანეთ ეს საქაღალდე სანაგვეში: "+folder+"; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება";
+ const kept="Your BB data (UserData) was not deleted.",keptKa="თქვენი BB მონაცემები (UserData) არ წაშლილა.";
+ if(retry){
+  console.error("Setup stopped: BB did not finish loading its plugins in time, so Suliko could not confirm its protection settings. "+kept+"\n"+
+   "To try again: "+en+", and run the same install command again. If it stops here again, more retries are unlikely to help.");
+  console.error("დაყენება შეჩერდა: BB-მ პლაგინების ჩატვირთვა დროულად არ დაასრულა, ამიტომ Suliko-მ დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
+   "ხელახლა საცდელად: "+ka+" და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თუ აქ ისევ შეჩერდა, კიდევ ცდა სავარაუდოდ ვერ დაგეხმარებათ.");
+ }else{
+  console.error("Setup stopped: Suliko could not read or did not recognize the state of BB's built-in plugins, so it could not confirm its protection settings. "+kept+"\n"+
+   "Running setup again does not help. Do not change BB's files or plugin settings by hand. To undo this setup: "+en+".");
+  console.error("დაყენება შეჩერდა: Suliko-მ BB-ის ჩაშენებული პლაგინების მდგომარეობა ვერ წაიკითხა ან ვერ ამოიცნო, ამიტომ დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
+   "დაყენების ხელახლა გაშვება არ დაგეხმარებათ. BB-ის ფაილები და პლაგინების პარამეტრები ხელით არ შეცვალოთ. ამ დაყენების გასაუქმებლად: "+ka+".");
+ }
 }
 process.on("uncaughtException",fatalProvision);
 process.on("unhandledRejection",fatalProvision);
@@ -273,6 +297,16 @@ if(args.mode==="dry-run"){
    await sleep(1500);
   }
   if(!plugins)fail("published-cli-server-not-ready");
+  // D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+  const alive=()=>server.exitCode===null&&server.signalCode===null;
+  try{({plugins}=await waitStartupSettled({read:getPlugins,alive}))}
+  catch(err){
+   if(!alive())fail("published-cli-server-exited");
+   if(err?.category==="forbidden-duplicate")fail("duplicate-forbidden-stock-plugin");
+   console.error("D291_STARTUP_NOT_SETTLED reason="+(err?.category??"runtime"));
+   fail(["load-pass-not-started","forbidden-still-starting"].includes(err?.category)?
+    "stock-startup-not-settled":"stock-plugin-state-unrecognized");
+  }
   for(const id of FORBIDDEN_IDS){
    const rows=plugins.filter(x=>x.id===id);
    if(rows.length>1)fail("duplicate-forbidden-stock-plugin");
