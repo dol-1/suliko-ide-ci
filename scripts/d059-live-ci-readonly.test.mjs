@@ -8,11 +8,13 @@ const config=(overrides={})=>({serverUrl:"http://127.0.0.1:38884",dataDir:"/ci/d
 const plugins=(more=[])=>({plugins:[
 {id:"bb--mcp",enabled:false},{id:"account-pool",enabled:false},
 {id:"connect",enabled:false},{id:"bb--connect-next",enabled:false},
-{id:"memory",enabled:false},{id:"suliko-hello",enabled:true},...more]});
+{id:"memory",enabled:false},{id:"suliko-hello",enabled:true,status:"running"},...more]});
 test("real-shaped CLI data reduces to explicit safe statuses",()=>{
   const r=inspectLive(config(),plugins(),"/ci/disposable",38884,"0.49.0\n","No bb-app env set.\n");
   assert.equal(r.status,"partial-runtime-pass");
   assert.equal(r.pluginStates["suliko-hello"],"enabled");
+  const refused={plugins:plugins().plugins.map(x=>x.id==="suliko-hello"?{...x,status:"incompatible"}:x)};
+  assert.equal(inspectLive(config(),refused,"/ci/disposable",38884,"0.49.0\n","No bb-app env set.\n").pluginStates["suliko-hello"],"unknown");
   assert.deepEqual(r.providerKeyPresence,{openai:"absent",anthropic:"absent"});
   assert.equal(r.providerSettingsAndHooks,"NOT_INSPECTED");
   assert.doesNotMatch(JSON.stringify(r),/SENTINEL|\/ci\/disposable/);

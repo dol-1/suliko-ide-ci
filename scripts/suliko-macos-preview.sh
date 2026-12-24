@@ -42,6 +42,7 @@ case "$mode" in
     echo 'D102 DRY RUN: zero user files changed.'
     ;;
   --install-preview)
+    bash "$root/d112-bb-data-check.sh" default
     if [[ -e "$app" || -L "$app" || -e "$marker" || -L "$marker" ]]; then
       verify_app || { echo 'D102 refused existing unowned or modified app' >&2; exit 1; }
       verify_cache || { echo 'D102 existing app but no verified owned DMG cache' >&2; exit 1; }

@@ -1,4 +1,4 @@
-import { inspect } from "./d064-compat-watch.mjs";
+import { headersFor, inspect } from "./d064-compat-watch.mjs";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 const pin="7b26cae79ec978fafd0a5db0e8517e94f12eb8f4",head="030b1b729f28acedc6f86cd65a71cb3678da8124";
@@ -11,4 +11,9 @@ test("unreadable upstream version fails closed",()=>{for(const v of[undefined,"0
 test("frozen pin divergence rejected",()=>assert.throws(()=>inspect(data("0.6.329",{pinVersion:"0.6.131"})),/Frozen SDK/));
 test("unrecognized plugin range rejected",()=>assert.throws(()=>inspect(data("0.6.329",{manifests:[{...plugin(),engines:{bbPluginSdk:">=0.6.132"}}]})),/range syntax/));
 test("unexpected dependency pin rejected",()=>assert.throws(()=>inspect(data("0.6.329",{manifests:[{...plugin(),devDependencies:{"@get-bb/plugin-sdk":"0.6.141"}}]})),/dependency pin/));
+test("the job token goes to the GitHub API only",()=>{
+  assert.equal(headersFor("https://api.github.com/repos/get-bb/bb/branches/main","t").Authorization,"Bearer t");
+  for(const url of["https://raw.githubusercontent.com/get-bb/bb/x","https://api.github.com.evil.test/x","http://api.github.com/x"])assert.equal("Authorization"in headersFor(url,"t"),false);
+  assert.equal("Authorization"in headersFor("https://api.github.com/x",""),false);
+});
 test("invalid branch SHA rejected",()=>assert.throws(()=>inspect(data("0.6.329",{mainSha:"invalid"})),/SHA/));

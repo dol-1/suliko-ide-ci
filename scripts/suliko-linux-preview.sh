@@ -38,12 +38,10 @@ case "$mode" in
         exit 1
       fi
       bash "$root/suliko-setup.sh" --verify-file "$cache" >/dev/null
-    else
-      bash "$root/suliko-setup.sh" --download-verified >/dev/null
     fi
-    # Helper rejects redirected dirs, forged ownership and launcher collisions.
+    # Helper downloads the verified file if needed; it rejects redirected dirs, forged ownership and launcher collisions.
     bash "$root/suliko-stage-linux.sh" --stage >/dev/null
-    printf '%s\n' 'PREVIEW ONLY: official BB AppImage staged under this user, pinned SHA-256 verified.'
+    printf '%s\n' 'PREVIEW ONLY: BB AppImage staged under this user; a new copy is staged only with the pinned SHA-256.'
     printf '%s\n' 'No launch, Suliko plugin, SEC02 runtime, marketplace or beta approval.'
     ;;
   --uninstall-preview)

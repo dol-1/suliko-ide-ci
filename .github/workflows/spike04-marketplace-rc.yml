@@ -137,7 +137,7 @@ jobs:
           node stock-bb/packages/bb-app/dist/bb.js plugin list --json >"$RUNNER_TEMP/d117-plugins.json"
           node - "$RUNNER_TEMP/d117-plugins.json" <<'NODE'
           const fs=require('node:fs'),p=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          if(!p.plugins?.some(x=>x.id.includes('suliko-hello')&&x.enabled===true))
+          if(!p.plugins?.some(x=>x.id.includes('suliko-hello')&&x.enabled===true&&x.status==='running'))
             throw Error('D117 tagged marketplace Hello not enabled');
           NODE
       - name: Require installed RC panel visible in actual Web and packaged Desktop
