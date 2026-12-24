@@ -35,6 +35,8 @@ jobs:
     timeout-minutes: 55
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -101,6 +103,7 @@ jobs:
           gzip -n "$archive"
           test -s "$archive.gz"
           printf 'path=%s\n' "$archive.gz" >> "$GITHUB_OUTPUT"
+          printf 'sha256=%s\n' "$(sha256sum "$archive.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "NONRELEASE preview bundle SHA256 $(sha256sum "$archive.gz" | cut -d' ' -f1); archive kept one day as a run artifact; not published." >> "$GITHUB_STEP_SUMMARY"
           [[ "$GITHUB_REF" = refs/heads/main ]] || echo 'D110: NOT signed, because only runs on main sign.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify pinned Syft and generate own-plugin SPDX 2.3 inventories
@@ -146,7 +149,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-      artifact-metadata: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -154,6 +156,14 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: d085-preview
+      - name: Require the exact bytes that the build job hashed
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.dry-run.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED" d065-own-plugins-preview.tar.gz | sha256sum -c -
       - name: Public-repo attestation only (this is not a release)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:

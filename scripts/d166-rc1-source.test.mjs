@@ -157,9 +157,9 @@ function jobDigest(text,name){
  return createHash("sha256").update(body).digest("hex");
 }
 const PINNED={
- "d165-e1-one-command-3os.yml":{independent_builds:"a9aa6877b7763fb7a14c7c056b96fcad5c2193669276572ce6595fbd33c59631",verify:"c32b222542f280a35b137746570e2ff0ba77dc634a30091902f6b06b0a86c07e",head_builds:"e503159af1a0d874d5457b5ff695e25b4e30b036295f07ada2134daf761ea8ab",head_verify:"62883cde409fd1889acf580b2200973c136dfc05c036184a762986b537ba5f6a",strict_three_os_fan_in:"7e1ed8457ef89631414b3ec34285254a20c1d21f22331e259a163ad41aa1f445",attest:"e8495547aed756ccd7357cf3dcd58ea8da03d7bbab223670e1dc27aa50c05e48"},
- "d166-rc-candidate.yml":{independent_builds:"29892e826f86e3243ac3b9e74bbcb8da228783b294677886147f705ace2fa2a9",verify:"50a3acbd51d5686bdb758ef2c3af204069fc1f881fbef979c33995a3ee5bd445",attest:"43e2e2b3b06e4a1b1f767eb251464380e8d97b81644b1f6d41e7398a9b6f6b3a"},
- "d218-tag-install-3os.yml":{verify:"7dc8d689d22a2f6db280869c818eac12abfc1a7f3b6bdd48baa182f878090af9",attest:"fa811dda14b3fb085bbfc47cba61832066721137b53adc60ca8d9e1e257ca29a",strict_three_os_fan_in:"72178299957a6cfb5280f46ec0156331b5767b47deea806a94f78272d07e7152"},
+ "d165-e1-one-command-3os.yml":{independent_builds:"a9aa6877b7763fb7a14c7c056b96fcad5c2193669276572ce6595fbd33c59631",verify:"c32b222542f280a35b137746570e2ff0ba77dc634a30091902f6b06b0a86c07e",head_builds:"e503159af1a0d874d5457b5ff695e25b4e30b036295f07ada2134daf761ea8ab",head_verify:"62883cde409fd1889acf580b2200973c136dfc05c036184a762986b537ba5f6a",strict_three_os_fan_in:"7e1ed8457ef89631414b3ec34285254a20c1d21f22331e259a163ad41aa1f445",attest:"9e5d08c6ff6097c14231714df953f32bb3ce61416d731893a3c9dc91814b0736"},
+ "d166-rc-candidate.yml":{independent_builds:"29892e826f86e3243ac3b9e74bbcb8da228783b294677886147f705ace2fa2a9",verify:"50a3acbd51d5686bdb758ef2c3af204069fc1f881fbef979c33995a3ee5bd445",attest:"f5f2250adb0c97738992a12d1cf56535c6c9d51213d8af92774d8d5bbe4af501"},
+ "d218-tag-install-3os.yml":{verify:"7dc8d689d22a2f6db280869c818eac12abfc1a7f3b6bdd48baa182f878090af9",attest:"e4c5b710ea61372e5d84d6498d33dfa5176463dc98c1db861b70771b23e32349",strict_three_os_fan_in:"72178299957a6cfb5280f46ec0156331b5767b47deea806a94f78272d07e7152"},
  "d293-windows-existing-bb-gate.yml":{candidate:"907ff4b84c659c83f3379aa430e1f0cda6fe7ef159530f594abf9a2f078eb3cd"}
 };
 for(const [name,jobs] of Object.entries(PINNED))

@@ -74,6 +74,20 @@ test("D110 every candidate signature carries the true source and is checked for 
   assert.equal(a.split(PREDICATE_TYPE).length,3,name+": signed and verified with the same type");
  }
 });
+test("D110 the rehearsal archives are signed only as the bytes that the build job hashed",()=>{
+ for(const [name,build] of [["d065-attested-preview.yml","preview"],["d085-release-dry-run.yml","dry-run"]]){
+  const all=jobs(read(name)),file="d065-own-plugins-preview.tar.gz";
+  assert(all[build].includes("      sha256: ${{ steps.build.outputs.sha256 }}\n"),name);
+  assert(all[build].includes(`printf 'sha256=%s\\n' "$(sha256sum "$archive.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"\n`),name);
+  const order=["EXPECTED: ${{ needs."+build+".outputs.sha256 }}\n",'[[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]\n',
+   `printf '%s  %s\\n' "$EXPECTED" ${file} | sha256sum -c -\n`,"actions/attest@","subject-path: "+file+"\n","PREVIEW: "+file+"\n",'gh attestation verify "$PREVIEW"'].map(x=>all.attest.indexOf(x));
+  assert(order.every((x,i)=>x>0&&(!i||x>order[i-1])),name+order);
+ }
+ const a=jobs(read("d085-release-dry-run.yml")).attest;
+ assert(a.includes(['          gh attestation verify "$PREVIEW" \\','--repo "$GITHUB_REPOSITORY" \\','--source-digest "$GITHUB_SHA" \\',
+  '--source-ref "$GITHUB_REF" \\','--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/d085-release-dry-run.yml" \\',
+  '--format=json >"$report"'].join("\n            ")+'\n          node scripts/d089-attestation-subject.mjs "$report" "$PREVIEW"'),"D085_VERIFY");
+});
 test("D110 the summary jobs demand a signature on main and name a run without one",()=>{
  for(const name of ["d165-e1-one-command-3os.yml","d218-tag-install-3os.yml"]){
   const fan=jobs(read(name)).strict_three_os_fan_in;

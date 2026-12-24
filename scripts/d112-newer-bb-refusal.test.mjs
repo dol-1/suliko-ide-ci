@@ -242,6 +242,13 @@ for(const candidate of [true,false]){
   }
  }));
 }
+import {warningText} from "./d112-bb-data-guard.mjs";
+test("D112 the warning names suliko-bb-desktop only on Linux, where it exists",()=>{
+ for(const state of ["newer","database-unreadable"]){
+  for(const t of warningText(state,"~/x",true))assert.ok(t.includes("suliko-bb-desktop"));
+  for(const t of warningText(state,"~/x",false)){assert.ok(!t.includes("suliko-bb-desktop"));assert.match(t,/do not open BB directly\.|BB პირდაპირ არ გახსნათ\./)}
+ }
+});
 // suliko-bb-desktop, and BB opened directly, use BB's own folder also after a setup with the plugin.
 test("D112 setup with the plugin candidate warns about newer data in BB's own folder and goes on",{skip:win||!required&&!supported},use(tmp=>{
  const run=(name,make)=>{const s=setup(path.join(tmp,name),{candidate:true});make(path.join(s.home,".bb"));return s.run().stderr};
