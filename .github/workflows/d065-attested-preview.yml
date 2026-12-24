@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d065-attested-preview, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d065-attested-preview, main]
     paths: ['.github/workflows/d065-attested-preview.yml', 'plugins/**']
   workflow_dispatch:
 permissions:
@@ -13,11 +13,6 @@ jobs:
   preview:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,7 +36,7 @@ jobs:
           NODE
           (cd plugins/suliko-hello && pnpm install --no-frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build)
           (cd plugins/suliko-remote-panel && pnpm install --no-frozen-lockfile --ignore-scripts && pnpm run typecheck && pnpm test && pnpm exec esbuild app.tsx --bundle --platform=browser --format=esm --jsx=automatic --packages=external --outfile=dist/mock-panel.js)
-      - name: Normalize and hash ephemeral rehearsal output; no upload
+      - name: Normalize and hash ephemeral rehearsal output
         id: build
         shell: bash
         run: |
@@ -56,28 +51,49 @@ jobs:
           cp -- plugins/suliko-remote-panel/dist/mock-panel.js "$stage/remote/mock-panel.js"
           # GitHub attestation action discovers subject-path from checkout
           # workspace; a RUNNER_TEMP absolute path was not resolved by its glob.
-          # This workspace file is never uploaded and is deleted after verification.
+          # It is handed to the attest job as a one-day run artifact.
           archive="$GITHUB_WORKSPACE/d065-own-plugins-preview.tar"
           (cd "$stage" && tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner -cf "$archive" hello remote)
           gzip -n "$archive"
           test -s "$archive.gz"
           printf 'path=%s\n' "$archive.gz" >> "$GITHUB_OUTPUT"
-          echo "NONRELEASE preview bundle SHA256 $(sha256sum "$archive.gz" | cut -d' ' -f1); archive not uploaded or published." >> "$GITHUB_STEP_SUMMARY"
+          echo "NONRELEASE preview bundle SHA256 $(sha256sum "$archive.gz" | cut -d' ' -f1); archive kept one day as a run artifact; not published." >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand the exact archive to the main-only signing job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: d065-preview
+          path: ${{ steps.build.outputs.path }}
+          if-no-files-found: error
+          retention-days: 1
+  attest:
+    needs: preview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d065-preview
       - name: Public-repo attestation only (this is not a release)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: ${{ steps.build.outputs.path }}
+          subject-path: d065-own-plugins-preview.tar.gz
           push-to-registry: false
           show-summary: false
       - name: Verify signed attestation against ephemeral exact same-run archive
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW: ${{ steps.build.outputs.path }}
+          PREVIEW: d065-own-plugins-preview.tar.gz
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/d065-attestation-verify.json"
-          trap 'rm -f -- "$report" "$PREVIEW"; rm -rf -- "$RUNNER_TEMP/d065-provenance-stage"' EXIT
+          trap 'rm -f -- "$report" "$PREVIEW"' EXIT
           gh attestation verify "$PREVIEW" --repo "$GITHUB_REPOSITORY" --format=json >"$report"
           node - "$report" <<'NODE'
           const fs=require('node:fs'), data=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));

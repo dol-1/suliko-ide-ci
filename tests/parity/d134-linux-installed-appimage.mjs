@@ -3,6 +3,7 @@
 // shell/terminal actions, BB core changes, app publishing or beta endorsement.
 import { _electron, expect } from "@playwright/test";
 import { basename, resolve, isAbsolute, sep } from "node:path";
+import { createServer } from "node:net";
 const env = process.env;
 const bin = env.D134_OFFICIAL_APPIMAGE, tmp = env.RUNNER_TEMP, data = env.BB_DATA_DIR;
 if (env.CI !== "true" || env.GITHUB_ACTIONS !== "true" || env.RUNNER_OS !== "Linux" ||
@@ -14,9 +15,16 @@ if (env.CI !== "true" || env.GITHUB_ACTIONS !== "true" || env.RUNNER_OS !== "Lin
     env.APPIMAGE_EXTRACT_AND_RUN !== "1") {
   throw Error("D134 refuses non-disposable official Linux AppImage GUI test");
 }
-const app = await _electron.launch({
+// D298: TEST-ONLY updater isolation, same non-forwarding loopback proxy as D174 and
+// D135. Stock BB downloads its successor in the background and, on quit, replaces
+// the AppImage under test. Real users are NOT isolated: their BB updates itself.
+const proxy = createServer(socket => socket.destroy());
+await new Promise((ok, no) => { proxy.once("error", no); proxy.listen(0, "127.0.0.1", ok); });
+let app = null;
+try {
+app = await _electron.launch({
   executablePath: resolve(bin),
-  args: [],
+  args: ["--proxy-server=http://127.0.0.1:" + proxy.address().port],
   timeout: 60000,
   env: {
     ...env,
@@ -30,7 +38,6 @@ const app = await _electron.launch({
     BB_TELEMETRY: "false"
   }
 });
-try {
   const page = await app.firstWindow();
   const projects = page.getByRole("button", { name: /projects?/i }).first();
   await projects.waitFor({state: "visible", timeout: 60000});
@@ -55,5 +62,6 @@ try {
   await expect(page.getByLabel("Suliko Hello panel")).toBeVisible();
   console.log("D134_OFFICIAL_INSTALLED_LINUX_GUI_15S=PASS");
 } finally {
-  await app.close();
+  try { if (app) await app.close(); }
+  finally { await new Promise((ok, no) => proxy.close(err => err ? no(err) : ok())); }
 }

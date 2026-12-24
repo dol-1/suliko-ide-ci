@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {createTiming} from "./d230-first15-metrics.mjs";
+import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 const e=process.env,root=e.RUNNER_TEMP,workspace=e.GITHUB_WORKSPACE,win=process.platform==="win32",
  mac=process.platform==="darwin",linux=process.platform==="linux";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -27,7 +28,8 @@ const data=userData,official=win?path.join(local,"SulikoIDE","InstalledBB","bb.e
  path.join(home,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
 const archive=path.join(root,"d166-verified-candidate","suliko-hello-v0.1.0-rc.1.tar.gz");
 const pinFile=path.join(workspace,"marketplace","rc","EXPECTED_SHA.candidate");
-const started=Date.now(),d230Clock=process.hrtime.bigint(),d230Points={},
+let d230Clock=process.hrtime.bigint();
+const started=Date.now(),d230Points={},
  markD230=stage=>{if(e.D230_REHEARSAL==='1')d230Points[stage]=Number((process.hrtime.bigint()-d230Clock)/1000000n)};
 const port=win?38895:mac?38914:38906,daemonPort=win?38896:mac?38915:38907;
 const env={...e,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,APPDATA:roaming,
@@ -47,7 +49,7 @@ const shell=(file,args,category,timeout=180000,cwd=workspace)=>{
     const captured=/D165_SAFE_PROVISION_CAUSE=([a-z0-9-]{2,60}) D165_SAFE_PROVISION_ERRNO=([A-Z]{2,15}|other)/.exec(raw);
     const causes=["published-npm-install","pinned-npm-not-found","published-cli-server-exited","published-cli-server-not-ready","published-cli-live-state","unreviewed-bb-app-metadata","unreviewed-candidate-manifest","live-sec02-hello-not-converged","real-local-listeners-not-proved-loopback","candidate-source-not-reviewed","candidate-digest-mismatch"];
     const code=causes.find(x=>raw.includes("Error: "+x))||"unclassified";
-    const boundedCause=new Set([...causes,"unreviewed-npm-lock-source","npm-lock-content-drift","unsafe-user-parent","unsafe-regular-file","invalid-candidate-archive","invalid-candidate-member-types","candidate-archive-traversal","candidate-archive-link-refused","candidate-digest-mismatch","extract-candidate-failed","staged-candidate-digest-mismatch","staged-candidate-nonregular"]);
+    const boundedCause=new Set([...causes,"stock-startup-not-settled","stock-plugin-state-unreadable","stock-plugin-state-unrecognized","duplicate-forbidden-stock-plugin","existing-provision-root-refused","unreviewed-npm-lock-source","npm-lock-content-drift","unsafe-user-parent","unsafe-regular-file","invalid-candidate-archive","invalid-candidate-member-types","candidate-archive-traversal","candidate-archive-link-refused","candidate-digest-mismatch","extract-candidate-failed","staged-candidate-digest-mismatch","staged-candidate-nonregular"]);
     const safeCode=captured&&boundedCause.has(captured[1])?captured[1]:code;
     const safeErrno=captured&&new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]).has(captured[2])?captured[2]:"other";
     console.error("D165_SAFE_STAGE="+latest+" D165_SAFE_CAUSE="+safeCode+" D165_SAFE_ERRNO="+safeErrno);
@@ -179,6 +181,9 @@ try{
   fail("d165-setup-did-not-report-success");
  if(!nonlink(official).isFile())fail("d165-gui-not-installed");
  if(!nonlink(path.join(setupRoot,".suliko-owned-v1")).isFile())fail("d165-ownership-marker-missing");
+ // D298: the real pinned "bb-app env set" must have saved the opt-out.
+ if(JSON.parse(fs.readFileSync(path.join(data,"env.json"),"utf8")).env?.BB_TELEMETRY!=="false")
+  fail("d298-persisted-telemetry-opt-out-missing");
  const setupSeconds=Math.ceil((Date.now()-started)/1000);
  if(setupSeconds>=900)fail("d165-single-user-command-exceeded-900s");
  sourceHash=digest;
@@ -257,7 +262,7 @@ try{
  const gui=path.join(workspace,"tests","parity",win?"d174-windows-gui-no-cli-project.mjs":
   mac?"d135-macos-official-installed-hello.mjs":"d134-linux-installed-appimage.mjs");
  traceUninstaller("before-gui");
- const guiBinaryBefore=win?sha(official):null;
+ const guiBinaryBefore=sha(official);
  const result=linux?shell("xvfb-run",["-a",process.execPath,gui],"d165-actual-electron-hello",180000):
  shell(process.execPath,[gui],"d165-actual-electron-hello",180000);
  if(win){
@@ -273,7 +278,8 @@ try{
   console.log("D174_REAL_WINDOWS_GUI_FINAL_STAGE="+(progress.at(-1)||"not-reported"));
  }
  traceUninstaller("after-gui");
- if(win&&sha(official)!==guiBinaryBefore)fail("pinned-official-gui-binary-changed");
+ if(!fs.existsSync(official))fail("pinned-official-gui-binary-missing");
+ if(sha(official)!==guiBinaryBefore)fail("pinned-official-gui-binary-changed");
  if(!result.includes("PASS"))fail("d165-no-genuine-installed-gui-pass");
  console.log("D165_USER_SINGLE_SETUP_REAL_GUI_HELLO_3OS_NATIVE=PASS");
  markD230("hello");
@@ -324,6 +330,12 @@ try{
 
  // Stop only the owned child and prove listeners released before D202 uninstall.
  await stopOwnedRuntime();
+ // D298: nothing above starts BB through Suliko's launcher. Its time is not part
+ // of the D230 user journey, so the D230 clock is moved forward by it.
+ const d298Begin=process.hrtime.bigint();
+ await proveLauncherTelemetryOff({launcher:path.join(setupRoot,win?"launch-suliko.ps1":"launch-suliko.sh"),
+  official,data,ports:[port,daemonPort],env,scratch:root});
+ d230Clock+=process.hrtime.bigint()-d298Begin;
  traceUninstaller("before-uninstall");
  const uninstallArgs=win?["-NoProfile","-NonInteractive","-File",setupScript,"-Uninstall"]:
  [setupScript,"--uninstall"];

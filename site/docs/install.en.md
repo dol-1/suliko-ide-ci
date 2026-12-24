@@ -6,6 +6,14 @@
 2. The public [Suliko setup preflight scripts](https://github.com/dol-1/suliko-ide-ci/tree/main/scripts) are **preview-only**, when available: `suliko-setup.sh --dry-run` or PowerShell `suliko-setup.ps1 -DryRun`. Optional verified downloads check a pinned SHA-256 and **never execute or install** downloaded assets. The scripts are under active CI testing; do not interpret a passing dry-run as an installed BB.
 3. A real automated hardened-profile installer and marketplace setup require additional independent checks. Until this gate passes, do not turn on a remote-access endpoint or handle real private customer data.
 
+## Starting BB and usage data
+
+BB 0.49.0 sends anonymous usage data unless it is turned off. In the experimental Suliko setup:
+
+- **Quit a running BB first, then start it with the Suliko launcher.** Setup prints the command at the end. On Linux or macOS it is `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. On Windows, in PowerShell 7, it is `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. The Linux staging-only mode uses `~/.local/bin/suliko-bb-desktop`.
+- **Opening BB directly** (app icon, Start menu, AppImage file) leaves BB's own setting in force. To turn it off, open BB's Settings and switch off **Share anonymous usage data**. BB may send data before you do, and switching it off sends one last `telemetry_disabled` event.
+- The full setup also saves `BB_TELEMETRY=false` in Suliko's own BB data (`UserData/env.json`), unless a value is already there. Uninstall keeps that file with your data.
+
 ## Windows: CLI only via WSL2; native GUI (D-174)
 
 The pinned [official BB 0.49.0 bb-app documentation](https://github.com/get-bb/bb/blob/desktop-v0.49.0/packages/bb-app/README.md) supports **Windows CLI only inside Ubuntu WSL2**, using Linux paths; native PowerShell `bb project create` is not promised. The **official Windows Desktop GUI runs natively**, and isolated public CI previously verified a real installed `bb.exe` displaying Suliko Hello. D-174's integrated one-command installed GUI/SEC-02/loopback/safe-uninstall acceptance **has now passed isolated public CI on all three operating systems**, both [exact source 43743127349](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743127349) and [merged main 43743593613](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743593613). This **does not constitute a published installer, publisher signature, or independent security approval**.
@@ -82,15 +90,17 @@ The D218 regression compares these exact KA/EN commands with the immutable tag's
 
 The uninstall checks everything it tracks before the first deletion. Suliko does not delete BB user data (`UserData`).
 
+**Plugin setup folder (unreleased, D299):** if it holds something that Suliko did not put there, the uninstall refuses, deletes nothing in that folder and names the items. Some files of yours are still deleted with it: files inside npm package folders, if the install has no file list (made before this change, including `v0.1.0-rc.1`); your content, if you wrote it over a Suliko file under the same name; and files named like operating-system metadata (`.DS_Store`, `Thumbs.db`, `desktop.ini`) or like BB's build output in the plugin's `dist` folder. Copy your own files elsewhere before you uninstall.
+
 - **macOS:** Suliko removes `~/Applications/bb.app` only if its own marker is there and the app has a valid signature of the pinned BB publisher and BB's bundle identifier. A BB that has updated itself passes this check and **is removed**. **So is your own official BB, if you put it at that same path.** To keep it, move it to another folder before you uninstall.
 - **Windows, uninstall:** Suliko removes BB only if the BB registered in Windows is the one in Suliko's folder and that copy still matches the record made at setup. The record covers the SHA-256 of BB's uninstaller and marks that show whether `bb.exe` or the uninstaller was replaced; the contents of `bb.exe` are not compared. A BB that was installed again or updated in that folder no longer matches, so the uninstall is refused and that BB stays. The same applies to a copy installed by an older Suliko script, including rc.1.
 - **Windows, install:** Suliko refuses if a BB is already registered in Windows outside its own folder, or if a shortcut named `bb` on your desktop or in your Start menu does not open Suliko's BB. Your BB and the shortcut stay unchanged. Not tested yet: a standard (non-administrator) account, and BB running during the install.
-- **Linux:** the AppImage must match its pinned SHA-256, so a file changed in place is refused. An update that BB saved under a different file name is left in place without a message.
+- **Linux:** the AppImage must match its pinned SHA-256, so a file changed in place is refused. An update that BB saved under a different file name is left in place; the script names it if it is an `.AppImage` file in Suliko's folder.
 
 If you already deleted the downloaded installer, or the BB app on macOS, the uninstall still works. On Windows it also works if you removed BB in Windows Settings: Suliko then cleans up only its own remaining files. If you only deleted BB's folder by hand, BB is still registered in Windows and the uninstall is refused; the message says how to continue. If you installed your own BB outside Suliko's folder and Suliko's copy is gone, the uninstall cleans up only Suliko's own files and does not touch your BB. If your BB is registered inside Suliko's folder, or its location cannot be determined with certainty, the uninstall is refused and nothing is deleted. These cleanups also work for a copy that rc.1 installed.
 
 **If the script prints "uninstall refused",** a check failed and nothing was deleted, unless the message says otherwise. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
 
 1. Follow only the step that the message gives, for example: quit BB and run the uninstall again, or move the named item to the Trash (Recycle Bin on Windows) and run it again. Suliko does not repair the installation or force a deletion by itself.
-2. If the message gives no such step, the step does not help, or the message says to use support, stop there and leave the remaining files as they are. There is no public support channel yet.
+2. If the message gives no such step, or the step does not help, stop there and leave the remaining files as they are. There is no public support channel yet.
 3. Do not edit a Suliko marker, and do not delete `UserData` or a BB that Suliko did not install.

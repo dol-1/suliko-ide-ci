@@ -1,10 +1,17 @@
 name: D-151 Linux one CI entry official GUI + published stock CLI SEC02/Hello (UNSHIPPED)
 on:
   push:
-    branches: [feat/d151-ci-linux-one-entry-configured]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/e1-ci-linux-one-entry-config.yml'
       - 'scripts/d151-ci-e1-one-entry-linux.sh'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/verify-hardened.sh'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'tests/parity/d134-linux-installed-appimage.mjs'
   workflow_dispatch:
 concurrency:
   group: d151-linux-ci-config-${{ github.ref }}

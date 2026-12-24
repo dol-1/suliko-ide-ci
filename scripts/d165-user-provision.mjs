@@ -9,6 +9,7 @@ import {parseSetupArgs} from "./d165-setup-args.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
+import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
  "unsafe-user-parent","redirected-managed-root","redirected-user-data",
@@ -18,10 +19,12 @@ const safeProvisionCauses=new Set([
  "published-npm-install","pinned-npm-not-found","unreviewed-bb-app-metadata",
  "unreviewed-npm-lock-source","npm-lock-content-drift",
  "unreviewed-candidate-manifest","candidate-nonregular-member","published-cli-server-not-ready",
+ "stock-startup-not-settled","stock-plugin-state-unreadable","stock-plugin-state-unrecognized","duplicate-forbidden-stock-plugin","existing-provision-root-refused",
  "published-cli-server-exited","published-cli-live-state","real-local-listeners-not-proved-loopback",
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
- "staged-candidate-digest-mismatch","staged-candidate-nonregular"
+ "staged-candidate-digest-mismatch","staged-candidate-nonregular",
+ "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 function fatalProvision(err){
@@ -29,7 +32,35 @@ function fatalProvision(err){
  const code=String(err?.code||"");
  console.error("D165_SAFE_PROVISION_CAUSE="+(safeProvisionCauses.has(category)?category:"unclassified")+
   " D165_SAFE_PROVISION_ERRNO="+(safeErrnos.has(code)?code:"other"));
- process.exit(1);
+ if(category==="stock-startup-not-settled")startupAdvice("unfinished");
+ if(category==="stock-plugin-state-unreadable")startupAdvice("unreadable");
+ if(category==="stock-plugin-state-unrecognized")startupAdvice("unrecognized");
+ // D299: 3 says that the printed text is complete; the setup scripts add none of their own.
+ process.exit(["unexpected-setup-content-preserved","invalid-setup-inventory"].includes(category)?3:1);
+}
+// D297: fixed text without the user's own paths. The uninstall step is needed because
+// Windows and macOS refuse to install over the BB app that this run already installed.
+function startupAdvice(kind){
+ const win=process.platform==="win32";
+ const folder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
+ const en=(win?"quit BB; ":"")+"move this folder to the "+(win?"Recycle Bin":"Trash")+": "+folder+"; then run the Suliko uninstall command";
+ const ka=(win?"დახურეთ BB; ":"")+"გადაიტანეთ ეს საქაღალდე სანაგვეში: "+folder+"; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება";
+ const kept="Your BB data (UserData) was not deleted.",keptKa="თქვენი BB მონაცემები (UserData) არ წაშლილა.";
+ if(kind!=="unrecognized"){
+  // A failed last read says nothing about BB's loading, so its reason text claims less.
+  const unread=kind==="unreadable";
+  console.error("Setup stopped: "+(unread?"Suliko could not read BB's plugin state in time":"BB did not finish loading its plugins in time")+
+   ", so "+(unread?"it":"Suliko")+" could not confirm its protection settings. "+kept+"\n"+
+   "To try again: "+en+", and run the same install command again. If it stops here again, more retries are unlikely to help.");
+  console.error("დაყენება შეჩერდა: "+(unread?"Suliko-მ BB-ის პლაგინების მდგომარეობა დროულად ვერ წაიკითხა, ამიტომ":"BB-მ პლაგინების ჩატვირთვა დროულად არ დაასრულა, ამიტომ Suliko-მ")+
+   " დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
+   "ხელახლა საცდელად: "+ka+" და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თუ აქ ისევ შეჩერდა, კიდევ ცდა სავარაუდოდ ვერ დაგეხმარებათ.");
+ }else{
+  console.error("Setup stopped: Suliko did not recognize the state of BB's built-in plugins, so it could not confirm its protection settings. "+kept+"\n"+
+   "Running setup again does not help. Do not change BB's files or plugin settings by hand. To undo this setup: "+en+".");
+  console.error("დაყენება შეჩერდა: Suliko-მ BB-ის ჩაშენებული პლაგინების მდგომარეობა ვერ ამოიცნო, ამიტომ დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
+   "დაყენების ხელახლა გაშვება არ დაგეხმარებათ. BB-ის ფაილები და პლაგინების პარამეტრები ხელით არ შეცვალოთ. ამ დაყენების გასაუქმებლად: "+ka+".");
+ }
 }
 process.on("uncaughtException",fatalProvision);
 process.on("unhandledRejection",fatalProvision);
@@ -45,6 +76,7 @@ const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","sulik
 const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
 const marker=path.join(root,".suliko-owned-v1");
 const candidateRoot=path.join(root,"candidate"),prefix=path.join(root,"cli");
+const inventoryFile=path.join(root,".suliko-inventory-v1.json");
 const sha=crypto.createHash, repoRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const approvedFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA");
 const candidateFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA.candidate");
@@ -120,15 +152,100 @@ function verifyAllExtracted(dir){
 const gui=win?path.join(base,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(base,"Applications","bb.app","Contents","MacOS","bb"):
  path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
-function launcherText(){
+// D298: beforeD298=true gives the exact text written up to and including rc.1.
+// It only recognizes an owned older launcher for uninstall; it is never written.
+function launcherText(beforeD298=false){
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n& "+quote(gui)+"\nexit $LASTEXITCODE\n";
+  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(gui)+"\nexit $LASTEXITCODE\n";
  }
  const quote=x=>"'"+x.replaceAll("'","'\\''")+"'";
- return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\nexec "+quote(gui)+" \"$@\"\n";
+ return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(gui)+" \"$@\"\n";
+}
+// D298: env.json in BB's data dir wins over the process environment. It is read
+// before anything is created, so a file BB would reject leaves setup retryable.
+function userSetTelemetry(){
+ const file=path.join(data,"env.json");
+ const plain=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+ try{
+  const doc=JSON.parse(readRegular(file,200000).toString("utf8"));
+  // Windows has no O_NOFOLLOW, so a link is refused here as well.
+  if(fs.lstatSync(file).isSymbolicLink()||!plain(doc)||Object.keys(doc).some(k=>k!=="env")||
+    (doc.env!==undefined&&(!plain(doc.env)||Object.values(doc.env).some(v=>typeof v!=="string"))))
+   fail("unusable-bb-env-file");
+  return Object.hasOwn(doc.env??{},"BB_TELEMETRY");
+ }catch(err){
+  if(err.code==="ENOENT")return false;
+  fail("unusable-bb-env-file");
+ }
+}
+// Save the opt-out with BB's own command, only in Suliko's UserData. A value that
+// is already there is the user's and stays. Uninstall keeps the file with UserData.
+function persistTelemetryOff(run){
+ if(userSetTelemetry())return;
+ run(["env","set","BB_TELEMETRY","false","--data-dir",data]);
 }
 function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
+// D299: uninstall removes cli and candidate whole, so everything in them must be Suliko's.
+// Names only, never content: BB rewrites build output in place (dist/app.meta.json).
+const osMetadata=new Set([".DS_Store","Thumbs.db","desktop.ini"]);
+// BB builds into the path plugin's dist folder whenever it loads it.
+const bbBuild=/^candidate\/suliko-hello\/dist(\/\.stage-[A-Za-z0-9]{6})?(\/(package\.json|app\.(js|css|meta\.json)|server\.(js|js\.map|meta\.json)))?$/;
+// Lists tree entries; one that keep() answers false for is listed but not entered.
+function listTree(folder,rel,keep=()=>true,found=[]){
+ for(const ent of fs.readdirSync(folder,{withFileTypes:true})){
+  if(ent.isFile()&&osMetadata.has(ent.name))continue;
+  const name=rel+"/"+ent.name;
+  found.push(name);
+  if(keep(name)&&ent.isDirectory())listTree(path.join(folder,ent.name),name,keep,found);
+ }
+ return found;
+}
+// Installs without an inventory (rc.1 and later): the candidate pinned since rc.1 and the
+// packages of the reviewed npm lock. What is inside a package folder cannot be checked.
+function legacyContent(){
+ const known=new Set(),packages=new Set();
+ const add=name=>name.split("/").forEach((_,i,parts)=>i&&known.add(parts.slice(0,i+1).join("/")));
+ for(const f of ["package.json","app.test.tsx","app.tsx","i18n.test.tsx","i18n.ts","pnpm-lock.yaml","public-sdk-only.test.ts",
+   "server.test.ts","server.ts","tsconfig.json","version-compat.test.ts","version-compat.ts","vitest.config.ts",
+   "dist/server.js","dist/app.js","dist/app.css","dist/app.meta.json"])add("candidate/suliko-hello/"+f);
+ for(const f of ["package.json","package-lock.json","node_modules/.package-lock.json"])add("cli/"+f);
+ const lock=JSON.parse(readRegular(path.join(repoRoot,"scripts","d197-bb-cli-lock","package-lock.json"),200000).toString("utf8"));
+ for(const [key,item] of Object.entries(lock.packages)){
+  if(!/^node_modules\/(@[^/]+\/)?[^/]+$/.test(key))continue;
+  add("cli/"+key);packages.add("cli/"+key);
+  for(const bin of Object.keys(item.bin??{}))
+   for(const shim of ["",".cmd",".ps1"])add("cli/node_modules/.bin/"+bin+shim);
+ }
+ return {known,packages};
+}
+const setupFolder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
+function readInventory(){
+ let list;
+ try{list=JSON.parse(readRegular(inventoryFile).toString("utf8"))}catch{}
+ if(Array.isArray(list)&&list.every(x=>typeof x==="string"))return new Set(list);
+ console.error("Suliko uninstall stopped: Suliko's list of its own plugin setup files is damaged, so nothing in the plugin setup folder was deleted. "+
+  "If you keep no files of your own in it, move this folder to the "+(win?"Recycle Bin":"Trash")+" and run the same uninstall command again: "+setupFolder);
+ console.error("Suliko-ს დეინსტალაცია შეჩერდა: Suliko-ს მიერ შედგენილი, პლაგინების საქაღალდის ფაილების სია დაზიანებულია, ამიტომ პლაგინების საქაღალდეში არაფერი წაშლილა. "+
+  "თუ ამ საქაღალდეში თქვენი ფაილები არ გაქვთ, გადაიტანეთ ის სანაგვეში"+(win?" (Recycle Bin)":"")+" და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით: "+setupFolder);
+ fail("invalid-setup-inventory");
+}
+function assertOnlySetupContent(){
+ let known,packages=new Set();
+ if(fs.existsSync(inventoryFile))known=readInventory();
+ else({known,packages}=legacyContent());
+ const expected=name=>known.has(name)||bbBuild.test(name);
+ const enter=name=>expected(name)&&!packages.has(name);
+ const foreign=[[prefix,"cli"],[candidateRoot,"candidate"]].flatMap(([folder,rel])=>fs.existsSync(folder)?listTree(folder,rel,enter):[])
+  .filter(name=>!expected(name));
+ if(!foreign.length)return;
+ const list=foreign.sort().slice(0,10).map(x=>JSON.stringify(x)).join(", ")+(foreign.length>10?" (+"+(foreign.length-10)+")":"");
+ console.error("Suliko uninstall stopped: the plugin setup folder holds items that Suliko did not put there, so nothing in it was deleted. "+
+  "Move them out of that folder and run the same uninstall command again. Folder: "+setupFolder+" Items: "+list);
+ console.error("Suliko-ს დეინსტალაცია შეჩერდა: პლაგინების საქაღალდეში არის ისეთი რამ, რაც იქ Suliko-ს არ ჩაუდია, ამიტომ იქ არაფერი წაშლილა. "+
+  "გადაიტანეთ ისინი ამ საქაღალდიდან სხვაგან და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. საქაღალდე: "+setupFolder+" ობიექტები: "+list);
+ fail("unexpected-setup-content-preserved");
+}
 if(args.mode==="dry-run"){
  console.log("D165_PREVIEW_ONLY exact reviewed candidate source + one-entry published CLI setup requires --plugin-sha and --candidate-file; no writes.");
 }else if(args.mode==="uninstall"||args.mode==="check-uninstall"){
@@ -139,20 +256,32 @@ if(args.mode==="dry-run"){
   else{
    const m=readRegular(marker,500).toString("utf8").trim();
    if(!/^SULIKO-IDE-OWN-PROVISION-v1 [a-f0-9]{64}$/.test(m))fail("unrecognized-setup-owner-marker");
-   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1"]);
-   const names=fs.readdirSync(root);
-   if(names.some(x=>!allowed.has(x)))fail("foreign-setup-root-file-preserved");
-   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
-   if(readRegular(launch,2000).toString("utf8")!==launcherText())fail("modified-launcher-preserved");
-   for(const f of [prefix,candidateRoot]){
-    if(!isManaged(f))fail("foreign-subtree-preserved");
+   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1",path.basename(inventoryFile)]);
+   // A file browser can leave its metadata here while the user follows a refusal.
+   const metadata=[];
+   for(const ent of fs.readdirSync(root,{withFileTypes:true})){
+    if(allowed.has(ent.name))continue;
+    if(!ent.isFile()||!osMetadata.has(ent.name))fail("foreign-setup-root-file-preserved");
+    metadata.push(path.join(root,ent.name));
    }
+   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
+   // Byte comparison: decoding would map different invalid bytes to one text.
+   const launchBytes=readRegular(launch,2000);
+   if(![launcherText(),launcherText(true)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
+    fail("modified-launcher-preserved");
+   for(const f of [prefix,candidateRoot]){
+    // cli is removed first, so a removal that stopped half way can have left none.
+    if(!isManaged(f)&&(f!==prefix||fs.lstatSync(f,{throwIfNoEntry:false})))fail("foreign-subtree-preserved");
+   }
+   assertOnlySetupContent();
    if(args.mode==="check-uninstall")console.log("D292_OWNED_PROVISION_REMOVABLE; nothing deleted.");
    else{
     // Nothing under UserData is deleted; this is deliberately user-owned.
-    for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true});
+    for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true,force:true});
     fs.unlinkSync(launch);
+    fs.rmSync(inventoryFile,{force:true});
     fs.unlinkSync(marker);
+    for(const f of metadata)fs.unlinkSync(f);
     fs.rmdirSync(root);
     console.log("D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED; USER_BB_DATA_PRESERVED");
    }
@@ -168,6 +297,7 @@ if(args.mode==="dry-run"){
  verifyTar();
  console.log("D165_STAGE=candidate-archive-verified");
  regular(gui);
+ userSetTelemetry();
  if(fs.existsSync(root))fail("existing-provision-root-refused");
  fs.mkdirSync(sub,{recursive:true,mode:0o700});
  fs.mkdirSync(root,{recursive:false,mode:0o700});
@@ -256,6 +386,10 @@ if(args.mode==="dry-run"){
    regular(f);return f;
   };
   app=bin("bb-app");bb=bin("bb");
+  // The command also asks a running server to reload. Drop an inherited
+  // BB_SERVER_URL; a serverUrl in UserData's own config can still redirect it.
+  const {BB_SERVER_URL:_unused,...localEnv}=env;
+  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,localEnv));
   const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,env);
   server=spawn(process.execPath,[app,"start","--data-dir",data,
     "--server-bind-host","127.0.0.1","--server-port",env.BB_SERVER_PORT,
@@ -273,6 +407,16 @@ if(args.mode==="dry-run"){
    await sleep(1500);
   }
   if(!plugins)fail("published-cli-server-not-ready");
+  // D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+  const alive=()=>server.exitCode===null&&server.signalCode===null;
+  try{({plugins}=await waitStartupSettled({read:getPlugins,alive}))}
+  catch(err){
+   if(!alive())fail("published-cli-server-exited");
+   if(err?.category==="forbidden-duplicate")fail("duplicate-forbidden-stock-plugin");
+   console.error("D291_STARTUP_NOT_SETTLED reason="+(err?.category??"runtime"));
+   fail(["load-pass-not-started","forbidden-still-starting"].includes(err?.category)?"stock-startup-not-settled":
+    err?.category==="json-or-cli-unavailable"?"stock-plugin-state-unreadable":"stock-plugin-state-unrecognized");
+  }
   for(const id of FORBIDDEN_IDS){
    const rows=plugins.filter(x=>x.id===id);
    if(rows.length>1)fail("duplicate-forbidden-stock-plugin");
@@ -313,9 +457,17 @@ if(args.mode==="dry-run"){
   console.log("D165_STAGE=loopback-verified");
   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
   fs.writeFileSync(launch,launcherText(),{flag:"wx",mode:0o700});
+  // D299: what this setup made, for uninstall to compare against.
+  const inventory=[...listTree(prefix,"cli"),...listTree(candidateRoot,"candidate")];
+  fs.writeFileSync(inventoryFile,JSON.stringify(inventory),{flag:"wx",mode:0o600});
   fs.writeFileSync(marker,mainRecord(args.sha)+"\n",{flag:"wx",mode:0o600});
   console.log("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS");
   console.log("D165_CANDIDATE_SHA256="+args.sha);
+  const start=(win?'pwsh -NoProfile -File "':'bash "')+launch+'"';
+  console.log("Quit any running BB, then start it with the Suliko launcher: "+start);
+  console.log("დახურეთ გაშვებული BB და გახსენით Suliko-ს გამშვებით: "+start);
+  console.log("Opening BB directly uses BB's own telemetry setting.");
+  console.log("BB-ის პირდაპირ გახსნისას მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.");
  }finally{
   if(app){
    try{shell(process.execPath,[app,"stop","--data-dir",data],"stop-owned-bb-app",20000,base,{

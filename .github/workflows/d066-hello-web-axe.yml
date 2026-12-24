@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d227-two-viewport-after-d234, feat/d066-hello-web-axe, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d227-two-viewport-after-d234, feat/d066-hello-web-axe, main]
     paths:
       - '.github/workflows/d066-hello-web-axe.yml'
       - 'tests/parity/hello-a11y.mjs'

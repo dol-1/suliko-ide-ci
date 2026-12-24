@@ -12,17 +12,26 @@ on:
       - 'scripts/d221-node24-pin.test.mjs'
       - '.github/workflows/d165-e1-one-command-3os.yml'
       - '.github/workflows/d166-rc-candidate.yml'
+      - 'scripts/d166-package-candidate.mjs'
+      - 'scripts/d166-rc1-source.mjs'
+      - 'scripts/d166-rc1-source.test.mjs'
       - 'scripts/d165-setup-args.mjs'
       - 'scripts/d165-setup-args.test.mjs'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d298-telemetry-off.test.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.test.mjs'
       - 'scripts/d215-rc-pin.mjs'
       - 'scripts/d215-rc-pin.test.mjs'
       - '.gitattributes'
       - 'scripts/d197-bb-cli-lock/**'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d198-doctor-live.mjs'
       - 'scripts/suliko-doctor.mjs'
       - 'scripts/d165-native-one-command.mjs'
       - 'tests/parity/d174-windows-gui-no-cli-project.mjs'
+      - 'tests/parity/d134-linux-installed-appimage.mjs'
       - 'config/hardened/.env.hardened'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
@@ -50,12 +59,24 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: '22.19.0'
           package-manager-cache: false
       - name: D215 reject 64hex source-pin and candidate digest confusion
         run: node --test scripts/d215-rc-pin.test.mjs
+      - name: Require exact tagged rc.1 checkout, unmoved public tag and both literal pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d166-rc1-source.test.mjs
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
       - name: Frozen own-plugin build with source tests (independent runner)
         shell: bash
         run: |
@@ -64,8 +85,8 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           (
-            cd plugins/suliko-hello
-            pnpm install --frozen-lockfile
+            cd rc1-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
             pnpm run typecheck
             pnpm test
             pnpm run build
@@ -77,7 +98,7 @@ jobs:
           stage="$RUNNER_TEMP/d166-stage"
           out="$RUNNER_TEMP/d166-output"
           mkdir -m 700 -p "$stage" "$out"
-          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
           archive="$out/suliko-hello-v0.1.0-rc.1.tar.gz"
           (
             cd "$stage"
@@ -89,7 +110,7 @@ jobs:
           test -s "$archive"
           sha256sum "$archive" | awk '{print $1}' > "$out/candidate.sha256"
           test "$(wc -c < "$out/candidate.sha256")" = 65
-          echo 'D166 own-only candidate locally packaged on independent disposable GitHub runner; not a tag/release.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D166 own-only rc.1 candidate packaged from the pinned tagged source on independent disposable GitHub runner; not a tag/release.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload ephemeral independent candidate for strict comparison
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -137,8 +158,10 @@ jobs:
           test "$(find "$RUNNER_TEMP/d166-downloaded" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
           archive="suliko-hello-v0.1.0-rc.1.tar.gz"
           for d in "$a" "$b"; do
-            test -f "$d/$archive" && test ! -L "$d/$archive"
-            test -f "$d/candidate.sha256" && test ! -L "$d/candidate.sha256"
+            test -f "$d/$archive"
+            test ! -L "$d/$archive"
+            test -f "$d/candidate.sha256"
+            test ! -L "$d/candidate.sha256"
             expected="$(cat "$d/candidate.sha256")"
             [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
             test "$(sha256sum "$d/$archive" | cut -d' ' -f1)" = "$expected"
@@ -157,7 +180,8 @@ jobs:
             throw Error('D166_FAIL_CLOSED: candidate metadata mismatch');
           NODE
           # A reviewer-tracked candidate SHA is NEVER the approved RC/tag.
-          test -f marketplace/rc/EXPECTED_SHA.candidate && test ! -L marketplace/rc/EXPECTED_SHA.candidate
+          test -f marketplace/rc/EXPECTED_SHA.candidate
+          test ! -L marketplace/rc/EXPECTED_SHA.candidate
           reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
           [[ "$reviewed" =~ ^[a-f0-9]{64}$ ]]
           test "$reviewed" = "$(cat "$a/candidate.sha256")" || {
@@ -165,7 +189,7 @@ jobs:
             exit 1
           }
           echo "sha=$(cat "$a/candidate.sha256")" >> "$GITHUB_OUTPUT"
-          echo "D166 two independent clean build tarballs byte-identical SHA256 $(cat "$a/candidate.sha256")" >> "$GITHUB_STEP_SUMMARY"
+          echo "D166 two independent clean builds of tagged rc.1 source (not this head) byte-identical SHA256 $(cat "$a/candidate.sha256")" >> "$GITHUB_STEP_SUMMARY"
       - name: Generate exact candidate SPDX 2.3 inventory with verified Syft
         env:
           SYFT_CHECK_FOR_APP_UPDATE: 'false'
@@ -221,6 +245,98 @@ jobs:
             ${{ runner.temp }}/d166-verified/candidate.spdx.json
           if-no-files-found: error
           retention-days: 1
+  # The head's own plugin: two clean builders compared with each other, no pinned digest.
+  # It is never named, attested, installed or handed on as rc.1.
+  head_builds:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      D176_BUILD_VARIANT: ${{ matrix.build }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Frozen head plugin build, tests and package (independent runner)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$D176_BUILD_VARIANT" == b ]]; then
+            export TZ=Pacific/Kiritimati
+            export LC_ALL=C.UTF-8
+            umask 027
+          fi
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run typecheck
+            pnpm test
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d165-head-stage"
+          out="$RUNNER_TEMP/d165-head-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage" --head
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/suliko-hello-head.tar" suliko-hello
+          )
+          gzip -n "$out/suliko-hello-head.tar"
+          test -s "$out/suliko-hello-head.tar.gz"
+      - name: Upload ephemeral head package for strict comparison
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d165-head-plugin-${{ matrix.build }}
+          path: ${{ runner.temp }}/d165-head-output/suliko-hello-head.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  head_verify:
+    needs: head_builds
+    if: always() && github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BUILD_RESULT: ${{ needs.head_builds.result }}
+    steps:
+      - name: Require BOTH head builders succeeded
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BUILD_RESULT" = success || { echo 'D165_HEAD_FAIL_CLOSED: head builder matrix did not fully pass' >&2; exit 1; }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: d165-head-plugin-*
+          path: ${{ runner.temp }}/d165-head
+          merge-multiple: false
+      - name: Fail-closed byte identity of two clean head builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/d165-head/d165-head-plugin-a"
+          b="$RUNNER_TEMP/d165-head/d165-head-plugin-b"
+          archive=suliko-hello-head.tar.gz
+          test "$(find "$RUNNER_TEMP/d165-head" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
+          for d in "$a" "$b"; do
+            test -f "$d/$archive"
+            test ! -L "$d/$archive"
+            test -s "$d/$archive"
+          done
+          cmp -- "$a/$archive" "$b/$archive" || {
+            echo 'D165_HEAD_FAIL_CLOSED: two clean builds of this head differ' >&2
+            exit 1
+          }
+          echo "D165 head plugin reproducible, NOT rc.1: SHA256 $(sha256sum "$a/$archive" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
   tag-proof:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: ubuntu-24.04
@@ -279,6 +395,8 @@ jobs:
           node --check scripts/d165-user-provision.mjs
           node --check scripts/d165-native-one-command.mjs
           node --test scripts/d165-setup-args.test.mjs
+          D298_REQUIRE=1 node --test scripts/d298-telemetry-off.test.mjs
+          node --test scripts/d298-launcher-telemetry-proof.test.mjs
           node --test scripts/d163-strict-native-plugin-state.test.mjs scripts/d164-native-listener-guard.test.mjs
           test "$VERIFIED_CANDIDATE_SHA" != ""
           node - <<'NODE'
@@ -322,7 +440,7 @@ jobs:
           if-no-files-found: error
   strict_three_os_fan_in:
     if: always() && github.repository == 'dol-1/suliko-ide-ci'
-    needs: [independent_builds,verify,tag-proof,native]
+    needs: [independent_builds,verify,head_verify,tag-proof,native]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -330,13 +448,14 @@ jobs:
       TAG_RESULT: ${{ needs.tag-proof.result }}
       BUILDS_RESULT: ${{ needs.independent_builds.result }}
       NATIVE_RESULT: ${{ needs.native.result }}
+      HEAD_RESULT: ${{ needs.head_verify.result }}
     steps:
       - name: Require 2 build plus verify D166 and all 3 D165 native OS jobs completed SUCCESS
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$CANDIDATE_RESULT" != success || "$BUILDS_RESULT" != success || "$TAG_RESULT" != success || "$NATIVE_RESULT" != success ]]; then
-            echo 'D165_FAIL_CLOSED: exact candidate or genuine three-OS native user setup matrix missing, failed or skipped' >&2
+          if [[ "$CANDIDATE_RESULT" != success || "$BUILDS_RESULT" != success || "$TAG_RESULT" != success || "$NATIVE_RESULT" != success || "$HEAD_RESULT" != success ]]; then
+            echo 'D165_FAIL_CLOSED: exact candidate, head plugin builds or genuine three-OS native user setup matrix missing, failed or skipped' >&2
             exit 1
           fi
           echo 'D165_ALL_THREE_REAL_NATIVE_OS_ONE_COMMAND_SAME_CANDIDATE=PASS' >> "$GITHUB_STEP_SUMMARY"
@@ -362,7 +481,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$NATIVE" = success && test "$FAN" = success && test "$TAG" = success
+          test "$NATIVE" = success
+          test "$FAN" = success
+          test "$TAG" = success
           node scripts/d230-first15-metrics.mjs --self-test
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
