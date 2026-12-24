@@ -81,7 +81,8 @@ jobs:
         run: |
           set -euo pipefail
           appimage="$(find stock-bb/apps/desktop/release -name '*.AppImage' -type f -print -quit)"
-          test -n "$appimage" && test -s "$appimage"
+          test -n "$appimage"
+          test -s "$appimage"
           chmod +x "$appimage"
           export BB_DESKTOP_BINARY="$GITHUB_WORKSPACE/$appimage"
           export BB_DATA_DIR="$RUNNER_TEMP/d066-desktop-data"

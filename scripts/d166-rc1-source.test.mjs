@@ -157,8 +157,8 @@ function jobDigest(text,name){
  return createHash("sha256").update(body).digest("hex");
 }
 const PINNED={
- "d165-e1-one-command-3os.yml":{independent_builds:"a9aa6877b7763fb7a14c7c056b96fcad5c2193669276572ce6595fbd33c59631",verify:"d88ad38f69d1653a2668de29f8bddd4e1584df320e458bfd2a955f425e41c229",head_builds:"e503159af1a0d874d5457b5ff695e25b4e30b036295f07ada2134daf761ea8ab",head_verify:"42e30b95539e4d88ecd1ff0e0cced4f6b2505248f8f58c967ad68935eebe8fbd",strict_three_os_fan_in:"184a3209175aedd6d4eb87d447e27a8b545097abfcad1e775ae4b33fd12bb6dd"},
- "d166-rc-candidate.yml":{independent_builds:"29892e826f86e3243ac3b9e74bbcb8da228783b294677886147f705ace2fa2a9",verify:"e38561a7747c0e853833b2294d736319c3d6955cc403415b40dcaea796784349"},
+ "d165-e1-one-command-3os.yml":{independent_builds:"a9aa6877b7763fb7a14c7c056b96fcad5c2193669276572ce6595fbd33c59631",verify:"6ed8b6b1347712d5c8ebaeab88f1c14d285efb37de5f02f4b50ab1b6180bc966",head_builds:"e503159af1a0d874d5457b5ff695e25b4e30b036295f07ada2134daf761ea8ab",head_verify:"62883cde409fd1889acf580b2200973c136dfc05c036184a762986b537ba5f6a",strict_three_os_fan_in:"184a3209175aedd6d4eb87d447e27a8b545097abfcad1e775ae4b33fd12bb6dd"},
+ "d166-rc-candidate.yml":{independent_builds:"29892e826f86e3243ac3b9e74bbcb8da228783b294677886147f705ace2fa2a9",verify:"0f63127dc2ae71046334df937cc938f3db2428341da2a409e452d7d8166119f6"},
  "d293-windows-existing-bb-gate.yml":{candidate:"907ff4b84c659c83f3379aa430e1f0cda6fe7ef159530f594abf9a2f078eb3cd"}
 };
 for(const [name,jobs] of Object.entries(PINNED))

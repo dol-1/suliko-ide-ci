@@ -72,7 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$SARIF_DIR" in "$RUNNER_TEMP"/d158-codeql-results) ;; *) echo 'Unexpected SARIF output directory' >&2; exit 1 ;; esac
-          test -d "$SARIF_DIR" && test ! -L "$SARIF_DIR"
+          test -d "$SARIF_DIR"
+          test ! -L "$SARIF_DIR"
           trap 'rm -rf -- "$SARIF_DIR"' EXIT
           node - "$SARIF_DIR" <<'NODE'
           const fs=require('node:fs');

@@ -60,7 +60,8 @@ jobs:
           set -euo pipefail
           command -v xvfb-run
           appimage="$(find stock-bb/apps/desktop/release -type f -name '*.AppImage' -print -quit)"
-          test -n "$appimage" && test -s "$appimage"
+          test -n "$appimage"
+          test -s "$appimage"
           chmod +x "$appimage"
           export BB_SEC03_ELECTRON_BINARY="$GITHUB_WORKSPACE/$appimage"
           cd tests/sec03
