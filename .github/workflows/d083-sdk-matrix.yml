@@ -1,4 +1,4 @@
-name: D-064 pinned vs upstream Git source SDK compile matrix (NON-RELEASE)
+name: D-083 pinned vs upstream main plugin SDK context matrix (NON-RELEASE)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

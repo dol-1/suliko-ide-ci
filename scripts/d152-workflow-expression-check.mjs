@@ -17,13 +17,24 @@ export function lintWorkflowExpressions(fileName, source) {
   }
   return issues;
 }
+// Workflows with one name share the concurrency group built from github.workflow and
+// cancel each other. GitHub compares groups without letter case; an unnamed workflow
+// goes by its file path, which is unique.
+export function workflowName(source) {
+  const value=/^name:[ \t]*(.*?)\s*$/mu.exec(source)?.[1] ?? "";
+  const quoted=/^(["'])(.*?)\1\s*(?:#.*)?$/u.exec(value);
+  return (quoted ? quoted[2] : value.replace(/\s+#.*$/u,"")).toLowerCase();
+}
 export function scanWorkflowDirectory(dir) {
-  const result=[];
+  const result=[], names=new Map();
   const files=readdirSync(dir).filter(f=>/\.ya?ml$/u.test(f)).sort();
   for (const file of files) {
     const source=readFileSync(join(dir,file),"utf8");
     const fileType=file.endsWith(".yaml")?file.replace(/\.yaml$/u,".yml"):file;
     for (const reason of lintWorkflowExpressions(fileType,source)) result.push({file,reason});
+    const name=workflowName(source);
+    if (names.has(name)) result.push({file,reason:"duplicate-name:"+names.get(name)});
+    else if (name) names.set(name,file);
   }
   return {fileCount:files.length,errors:result};
 }

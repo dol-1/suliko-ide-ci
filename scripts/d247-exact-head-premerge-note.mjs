@@ -64,7 +64,7 @@ export function classifyJob(job) {
 }
 // All findings for one required workflow across every exact-head run and attempt.
 function inspect(runs,attempts,isCandidate) {
-  const found=[],passed=new Set(),succeeded=[];
+  const found=[],passed=new Set(),succeeded=[],skipped=new Set();
   for(const run of runs){
     const own=ownDispatch(run);
     for(let attempt=1;attempt<=run.run_attempt;attempt++){
@@ -82,6 +82,8 @@ function inspect(runs,attempts,isCandidate) {
         const cls=classifyJob(job);
         if(cls==='PASSED')passed.add(job.name);
         else if(cls!=='SKIPPED')add(cls,job.name);
+        // The gate's own evidence job runs only on dispatch, so its skip says nothing.
+        else if(!(pathOf(run)===SELF&&job.name===SELF_EVIDENCE_JOB))skipped.add(job.name);
         if(cls==='FAILED')failed++;
         if(cls==='NOT-RUN')notRun++;
       }
@@ -104,8 +106,10 @@ function inspect(runs,attempts,isCandidate) {
   // A cancelled job is closed only by a pass of the same job name; it stays listed either way.
   // A run cancelled before any job has no job to match and needs only a newer completed success.
   const newer=f=>succeeded.some(s=>s.id>f.runId||(s.id===f.runId&&s.attempt>f.attempt));
-  return found.filter(f=>!(f.cls==='NOT-RUN'&&passed.has(f.job)))
-    .map(f=>f.cls==='CANCELLED'?{...f,closed:f.noJob?newer(f):passed.has(f.job)}:f);
+  // Skipped jobs are reported, never judged: only those that passed nowhere on this SHA.
+  return {skipped:[...skipped].filter(name=>!passed.has(name)),
+    found:found.filter(f=>!(f.cls==='NOT-RUN'&&passed.has(f.job)))
+      .map(f=>f.cls==='CANCELLED'?{...f,closed:f.noJob?newer(f):passed.has(f.job)}:f)};
 }
 function validateInventory(inventory,sha,branch) {
   assert(SHA.test(sha),'D247_BAD_HEAD_SHA');
@@ -127,7 +131,7 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
   const blocked=new Set(inventory.blockedByUnrunnable.map(x=>x.workflow));
   const covers=new Map(dispositions.map(d=>[d.runId,d]));
   const used=new Set();
-  const rows=[],history=[];
+  const rows=[],history=[],skipped=[];
   for (const workflow of required) {
     // History counts every exact-SHA run, whatever its branch or event.
     const every=runs.filter(r=>r?.head_sha===sha && pathOf(r)===workflow);
@@ -138,7 +142,9 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
     const candidates=every.filter(isCandidate);
     candidates.sort((a,b)=>b.id-a.id || b.run_attempt-a.run_attempt);
     const run=candidates[0]??null;
-    const found=inspect(unique,attempts,isCandidate).map(f=>{
+    const inspected=inspect(unique,attempts,isCandidate);
+    if(inspected.skipped.length)skipped.push({workflow,jobs:inspected.skipped});
+    const found=inspected.found.map(f=>{
       const d=f.cls==='FAILED'?covers.get(f.runId):undefined;
       const disposition=d?.attempts.includes(f.attempt)?d:null;
       if(disposition)used.add(f.runId+'/'+f.attempt);
@@ -164,7 +170,7 @@ export function assess(inventory,runs,{sha,branch,attempts,dispositions=[]}) {
     for(const attempt of d.attempts)
       assert(used.has(d.runId+'/'+attempt),'D247_DISPOSITION_MATCHES_NO_FAILURE_'+d.runId+'_'+attempt);
   const green=rows.filter(x=>x.verdict==='GREEN').length;
-  return {green:green===rows.length,sha,branch,base:inventory.base,rows,history,dispositions,
+  return {green:green===rows.length,sha,branch,base:inventory.base,rows,history,skipped,dispositions,
     passed:green,total:rows.length,waived:used.size};
 }
 const cell=text=>String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e|<>`@]/g,' ').slice(0,200);
@@ -196,6 +202,9 @@ export function render(result,{at='source-check'}={}) {
         (f.disposition?'run '+f.runId:f.cls==='FAILED'?'NONE':
           f.cls==='CANCELLED'?(f.closed?'closed':'OPEN'):'n/a')+' |');
   }
+  if(result.skipped.length)
+    lines.push('','SKIPPED, not proven (does not block; some jobs are skipped by design): '+
+      result.skipped.map(s=>s.workflow+': '+s.jobs.map(cell).join(', ')).join('; '));
   if(result.dispositions.length){
     lines.push('','Written dispositions accepted for failed history:');
     for(const d of result.dispositions)

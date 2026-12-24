@@ -1,0 +1,10 @@
+# Supporting one more BB version in Suliko Hello (D113)
+
+Setup still installs BB 0.49.0. This is about a newer BB that a user gets when BB updates itself.
+
+1. The daily D-112 check turns red for a new BB release and prints a state to record. Review its points first.
+2. Put that state into `config/bb-compat/recorded-newer-bb.json`. Its `tested` list is the only place where a person names the tested versions.
+3. Run `node scripts/d113-tested-bb.mjs --write`. It copies the list into Hello's `package.json` and `version-compat.ts`. Each version is exact; ranges are refused.
+4. Push. D-112 is green only if this commit's Hello runs on BB 0.49.0 and then, without a new installation, on every newer version in the list: panel built, server answers, off and on again, no warning in its log.
+
+This changes the source only. Users get it with a new release candidate; see [the rc.2 decision](../release/RC2-DECISION.md).

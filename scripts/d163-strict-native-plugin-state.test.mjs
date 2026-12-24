@@ -1,7 +1,7 @@
 // D163: public pure negative SEC02 contract tests; no installed runtime.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {FORBIDDEN_IDS,inspectStrictNativePluginState as inspect} from "./d163-strict-native-plugin-state.mjs";
+import {FORBIDDEN_IDS,inspectStrictNativePluginState as inspect,waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
 const hello={id:"suliko-hello",enabled:true,status:"running"};
 const disabled=id=>({id,enabled:false,status:"disabled"});
 const checkError=(rows,category)=>assert.throws(()=>inspect(rows),error=>error?.category===category);
@@ -26,6 +26,12 @@ test("fail-closed if own Hello missing, disabled, duplicated or unrecognized",()
    assert.equal(state.safe,false);
    assert.equal(state.lastCategory,"own-hello-not-enabled");
   }
+ }
+ // D112: BB keeps a refused plugin enabled=true; status "incompatible" was measured with 0.52.0.
+ for(const status of ["incompatible","starting","error","degraded","disabled","needs-configuration","missing",undefined]){
+  const state=inspect([{id:"suliko-hello",enabled:true,status}]);
+  assert.equal(state.safe,false);assert.equal(state.helloActive,false);
+  assert.equal(state.lastCategory,"own-hello-not-running");
  }
  checkError([hello,{id:"bb-plugin-suliko-hello",enabled:true}],"duplicate-own-plugin");
  checkError([hello,hello],"duplicate-own-plugin");
@@ -65,4 +71,30 @@ test("a stock forbidden state is not overridden by healthy own Hello",()=>{
 });
 test("explicitly reject nonarray JSON and malformed inputs",()=>{
  for(const input of [null,{},false,"secret",0])checkError(input,"invalid-live-plugins");
+});
+// One list per read; a read more than expected fails the test.
+const waits=async(lists,tries=40)=>{
+ let reads=0,sleeps=0;
+ const state=await waitForStrictState({tries,sleep:async()=>{sleeps++},read:async()=>{assert.ok(reads<lists.length,"one read too many");return lists[reads++]}});
+ return {state,reads,sleeps};
+};
+const loading={id:"suliko-hello",enabled:true,status:"starting"};
+test("after a restart the wait lasts until Hello runs",async()=>{
+ const r=await waits([[disabled("connect"),loading],[disabled("connect"),loading],[disabled("connect"),hello]]);
+ assert.deepEqual([r.state.safe,r.reads,r.sleeps],[true,3,2]);
+ assert.deepEqual((({state,reads})=>[state.safe,reads])(await waits([[hello]])),[true,1]);
+});
+test("only a loading Hello is waited out; unsafe states end the wait at once",async()=>{
+ const on={id:"connect",enabled:true,status:"running"};
+ for(const list of [[on,hello],[on,loading],[{id:"connect",enabled:false,status:"running"},loading],[],[{...hello,enabled:false}]]){
+  const r=await waits([list]);
+  assert.deepEqual([r.state.safe,r.reads],[false,1]);
+ }
+ // A forbidden plugin that comes up while Hello is still loading is not missed.
+ const late=await waits([[disabled("connect"),loading],[on,loading]]);
+ assert.deepEqual([late.state.safe,late.reads],[false,2]);
+});
+test("a Hello that never runs stays unsafe after the last try",async()=>{
+ const r=await waits([[loading],[loading],[loading]],3);
+ assert.deepEqual([r.state.safe,r.state.lastCategory,r.reads],[false,"own-hello-not-running",3]);
 });

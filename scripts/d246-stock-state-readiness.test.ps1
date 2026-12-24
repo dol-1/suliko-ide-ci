@@ -6,17 +6,20 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'dol-1/sulik
 }
 . (Join-Path $PSScriptRoot 'd246-stock-state-readiness.ps1')
 function Snapshot([string]$Json) { ConvertFrom-Json -InputObject $Json -ErrorAction Stop }
-$safe = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
-$pending = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabling"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
+$safe = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
+$pending = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabling"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
 # D291: exact shape left by a disable during BB's startup load pass (run 46801852624).
 $stale = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"running"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
-$enabled = Snapshot '{"plugins":[{"id":"connect","enabled":true,"status":"loaded"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
-$duplicate = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"connect","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
+$enabled = Snapshot '{"plugins":[{"id":"connect","enabled":true,"status":"running"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
+$duplicate = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"connect","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
 $noHello = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"}]}'
+# D112: BB keeps a refused plugin enabled; status incompatible was measured with BB 0.52.0.
+$refused = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"incompatible"}]}'
 if (-not (Test-D246StockPluginSnapshot $safe)) { throw 'D246 rejected known-good strict stock state' }
-foreach ($bad in @($pending, $stale, $enabled, $noHello, $null)) {
+foreach ($bad in @($pending, $stale, $enabled, $noHello, $refused, $null)) {
   if (Test-D246StockPluginSnapshot $bad) { throw 'D246 accepted unsafe or incomplete stock state' }
 }
+if ((Get-D246PublicStateCategory -Snapshot $refused) -cne 'hello-not-running') { throw 'D246 refused Hello needs its own category' }
 $duplicateRejected = $false
 try { $null = Test-D246StockPluginSnapshot $duplicate } catch {
   $duplicateRejected = $_.Exception.Message -match 'D126 ambiguous forbidden ID'

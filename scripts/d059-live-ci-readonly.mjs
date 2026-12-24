@@ -47,6 +47,8 @@ export function inspectLive(config,plugins,expectedDir,port,rawVersion,redactedE
     const x=matches[0];
     states[id]=matches.length===0?"absent":
       matches.length!==1||typeof x.enabled!=="boolean"?"unknown":
+      // D112: Suliko's own plugin counts as enabled only when it runs.
+      x.enabled&&owned.includes(id)&&x.status!=="running"?"unknown":
       x.enabled?"enabled":"disabled";
   }
   const forbiddenSafe=forbidden.every(x=>states[x]==="absent"||states[x]==="disabled");

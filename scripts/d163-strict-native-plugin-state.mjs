@@ -19,10 +19,24 @@ export function inspectStrictNativePluginState(plugins){
  const own=plugins.filter(x=>x?.id==="suliko-hello"||x?.id==="bb-plugin-suliko-hello");
  if(own.length>1)reject("duplicate-own-plugin");
  const helloPresent=own.length===1;
- const helloActive=helloPresent&&own[0].enabled===true;
+ // D112: a refused plugin stays enabled=true with status "incompatible"; only running counts.
+ const helloEnabled=helloPresent&&own[0].enabled===true;
+ const helloActive=helloEnabled&&own[0].status==="running";
  // The Hello category takes precedence over forbidden categories, as in D160.
- const lastCategory=!helloActive?(helloPresent?"own-hello-not-enabled":"own-hello-missing"):
+ const lastCategory=!helloActive?(helloEnabled?"own-hello-not-running":helloPresent?"own-hello-not-enabled":"own-hello-missing"):
   offenders.length?offenders[offenders.length-1].category:"not-yet-observed";
  return {safe:offenders.length===0&&helloActive,forbiddenOffenders:offenders,
   helloPresent,helloActive,lastCategory};
+}
+// After a restart BB lists its plugins before it has loaded them, so Hello can be enabled but not
+// running yet. Only that one state is waited out. A forbidden plugin that is not fully off, or a
+// missing Hello, ends the wait at once: the caller sees the unsafe state. The caller does the IO.
+export async function waitForStrictState({read,sleep,tries=40,pause=1500}){
+ let state;
+ for(let i=0;i<tries;i++){
+  if(i)await sleep(pause);
+  state=inspectStrictNativePluginState(await read());
+  if(state.safe||state.lastCategory!=="own-hello-not-running"||state.forbiddenOffenders.length)return state;
+ }
+ return state;
 }

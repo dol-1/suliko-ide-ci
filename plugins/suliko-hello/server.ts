@@ -1,6 +1,6 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { ALLOWED_BB_VERSION_RANGE, isCompatibleBbVersion, publicBbVersion } from "./version-compat.js";
+import { ALLOWED_BB_VERSION_RANGE, isCompatibleBbVersion, publicBbVersion, TESTED_BB_VERSIONS } from "./version-compat.js";
 
 // Only public status leaves the backend. Secret settings are never sent to the app.
 export const helloContract = defineRpcContract({
@@ -50,7 +50,7 @@ export default function plugin(bb: BbPluginApi) {
       if (signal.aborted) return;
       if (!isCompatibleBbVersion(version)) {
         throw Object.assign(
-          new Error("Suliko Hello disabled: requires BB " + ALLOWED_BB_VERSION_RANGE + "."),
+          new Error("Suliko Hello disabled: requires BB " + TESTED_BB_VERSIONS.join(" or ") + "."),
           { name: "NeedsConfigurationError" },
         );
       }

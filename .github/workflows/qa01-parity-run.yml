@@ -75,10 +75,11 @@ jobs:
           # This fixture remains disposable: no registry or production install.
           test -f plugins/suliko-hello/package.json
           test -f plugins/suliko-hello/app.tsx
+          node scripts/d113-tested-bb.mjs --check
           node - <<'NODE'
           const fs = require('node:fs');
           const p = JSON.parse(fs.readFileSync('plugins/suliko-hello/package.json', 'utf8'));
-          if (p.name !== 'bb-plugin-suliko-hello' || p.engines.bb !== '>=0.49.0 <0.49.1' ||
+          if (p.name !== 'bb-plugin-suliko-hello' ||
               p.devDependencies['@get-bb/plugin-sdk'] !== '0.6.132') {
             throw Error('Unreviewed or incompatible disposable Hello fixture');
           }

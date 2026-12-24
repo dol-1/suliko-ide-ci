@@ -1,0 +1,113 @@
+# D111 (suliko-ide#111): the official BB AppImage updates itself from BB's own public feed,
+# and Suliko's launchers must still start it with telemetry off. The gates that keep BB from
+# updating stay as they are; this one lets it. Disposable runner and HOMEs, no secrets, no
+# account, BB code unchanged. RED also when an offered update was not installed.
+# If BB offers nothing newer than the pin, real-self-update is SKIPPED with a warning
+# D111_NOT_MEASURED: a green run then proves the contract job only. The proof itself is the
+# line D111_REAL_SELF_UPDATE_LAUNCH_TELEMETRY_OFF=PASS.
+name: D-111 Linux launchers after a real BB self-update (NO release)
+on:
+  push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d111-linux-selfupdate-measure.yml'
+      - 'scripts/d111-linux-*.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.mjs'
+      - 'scripts/d298-launcher-telemetry-proof.test.mjs'
+      - 'scripts/d298-telemetry-off.test.mjs'
+      - 'scripts/d273-uninstall-refusal.test.mjs'
+      - 'scripts/d299-uninstall-foreign-files.test.mjs'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/d165-user-provision.mjs'
+  schedule:
+    # Weekly: a new BB release can break this without any change here.
+    - cron: '53 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d111-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # D112: the npm package of a newer BB on the data of a real setup. That workflow has its own push
+  # and daily triggers; this call lets a person start both proofs together, also from a branch.
+  # A manual run measures the latest stable BB, so it can turn red without any code change here.
+  newer-bb-on-suliko-data:
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/d112-bb-upgrade-measure.yml
+  contract:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Names, ownership, migration and uninstall with stand-in files
+        env:
+          D111_REQUIRE: '1'
+          D298_REQUIRE: '1'
+        run: node --test scripts/d111-linux-stable-name.test.mjs scripts/d111-linux-selfupdate-proof.test.mjs scripts/d298-telemetry-off.test.mjs scripts/d298-launcher-telemetry-proof.test.mjs scripts/d299-uninstall-foreign-files.test.mjs
+      - name: D273 Linux refusal, restage and naming cases
+        run: node scripts/d273-uninstall-refusal.test.mjs
+  offered-update:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      newer: ${{ steps.feed.outputs.newer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Ask BB's public feed for a release newer than the pin
+        id: feed
+        run: node scripts/d111-linux-selfupdate-proof.mjs --feed
+  real-self-update:
+    needs: offered-update
+    # An unreadable feed fails offered-update, so only an explicit "false" skips quietly.
+    if: github.repository == 'dol-1/suliko-ide-ci' && needs.offered-update.outputs.newer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # rc.1 is immutable: its own scripts and plugin source, as in D165.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Build the pinned Hello candidate that setup requires
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (cd rc1-source/plugins/suliko-hello && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
+          stage="$RUNNER_TEMP/d111-stage"
+          out="$RUNNER_TEMP/d111-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
+          (cd "$stage" && tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+            --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello)
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+      - name: Let the real BB update itself, then start it through Suliko's launchers
+        run: node scripts/d111-linux-selfupdate-proof.mjs
