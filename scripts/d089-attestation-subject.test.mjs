@@ -14,8 +14,11 @@ test("wrong predicate rejected",()=>{
  const v=entry(digest);v.verificationResult.statement.predicateType="https://example.invalid/other";
  assert.throws(()=>checkAttestationResults([v],digest));
 });
-test("duplicate or missing subject rejected",()=>{
- assert.throws(()=>checkAttestationResults([entry(digest),entry(digest)],digest));
+test("a second valid signature of the same bytes, after a rerun, passes; a mixed one does not",()=>{
+ assert.equal(checkAttestationResults([entry(digest),entry(digest)],digest).verifiedAttestationSubjects,2);
+ assert.throws(()=>checkAttestationResults([entry(digest),entry("b".repeat(64))],digest));
+});
+test("missing subject rejected",()=>{
  const v=entry(digest);v.verificationResult.statement.subject=[];
  assert.throws(()=>checkAttestationResults([v],digest));
 });

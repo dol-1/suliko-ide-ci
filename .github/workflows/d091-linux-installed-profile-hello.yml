@@ -101,13 +101,13 @@ jobs:
           bash scripts/suliko-setup.sh --dry-run >/dev/null
           bash scripts/suliko-setup.sh --download-verified >/dev/null
           bash scripts/suliko-stage-linux.sh --stage >/dev/null
-          app="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          app="$home/.local/share/suliko-ide/bb-x86_64.AppImage"
           launcher="$home/.local/bin/suliko-bb-desktop"
           test -x "$app"
           test -f "$launcher"
           test ! -L "$launcher"
           test -x "$launcher"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           # Nonprivileged packaged GUI liveness. No provider key or remote host.
           # TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
@@ -144,7 +144,7 @@ jobs:
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing installed plugins');
           const hello=value.plugins.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-          if(hello.length!==1||hello[0].enabled!==true)throw Error('Own Hello not enabled');
+          if(hello.length!==1||hello[0].enabled!==true||hello[0].status!=='running')throw Error('Own Hello not enabled');
           NODE
           bash scripts/verify-hardened.sh
           # D134: test the own Hello panel mounted by the actual *official

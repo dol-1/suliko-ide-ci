@@ -11,6 +11,7 @@ on:
       - 'scripts/d202-windows-uninstaller-hash.test.ps1'
       - 'scripts/suliko-setup.ps1'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d112-bb-data-guard.mjs'
       - 'scripts/d166-package-candidate.mjs'
       - 'scripts/d166-rc1-source.mjs'
       - 'scripts/d166-rc1-source.test.mjs'

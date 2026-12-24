@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
-import {inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
+import {waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
+import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {createTiming} from "./d230-first15-metrics.mjs";
 import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 const e=process.env,root=e.RUNNER_TEMP,workspace=e.GITHUB_WORKSPACE,win=process.platform==="win32",
@@ -25,7 +26,7 @@ const base=win?local:home,sub=win?path.join(base,"SulikoIDE"):path.join(base,".l
 const userData=path.join(sub,"UserData"),setupRoot=path.join(sub,"UserSetup");
 const data=userData,official=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):
- path.join(home,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
+ path.join(home,".local","share","suliko-ide","bb-x86_64.AppImage");
 const archive=path.join(root,"d166-verified-candidate","suliko-hello-v0.1.0-rc.1.tar.gz");
 const pinFile=path.join(workspace,"marketplace","rc","EXPECTED_SHA.candidate");
 let d230Clock=process.hrtime.bigint();
@@ -209,8 +210,21 @@ try{
   try{const j=JSON.parse(runBB(["plugin","list","--json"]));plugins=j.plugins;if(Array.isArray(plugins))break}catch{}
   await sleep(1500);
  }
- if(!Array.isArray(plugins)||!inspectStrictNativePluginState(plugins).safe)
+ if(!Array.isArray(plugins))fail("d165-installed-strict-sec02-state-not-persistent");
+ const readPlugins=()=>JSON.parse(runBB(["plugin","list","--json"])).plugins;
+ const serverAlive=()=>server.exitCode===null&&server.signalCode===null;
+ // D291: until BB's startup load is over, a forbidden plugin can still be missing from the list.
+ ({plugins}=await waitStartupSettled({read:readPlugins,alive:serverAlive}));
+ let first=true;
+ const strict=await waitForStrictState({sleep,read:()=>{
+  if(first){first=false;return plugins}
+  if(!serverAlive())fail("d165-cli-server-exited");
+  return readPlugins();
+ }});
+ if(!strict.safe){
+  console.error("D165_STRICT_STATE_REJECTED category="+strict.lastCategory); // fixed public categories only
   fail("d165-installed-strict-sec02-state-not-persistent");
+ }
  // D174 policy (Claude #42/#83): pinned BB 0.49.0 native Windows CLI
  // project creation is not supported upstream; test the REAL installed GUI.
  // Linux/macOS retain their actual registered project and GUI smoke.

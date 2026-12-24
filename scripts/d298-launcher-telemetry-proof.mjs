@@ -3,6 +3,9 @@
 // value, so two effects of its own code are read (apps/server .../telemetry.ts):
 //  1. only an enabled service creates <data dir>/telemetry-id;
 //  2. an enabled service sends app_started to PostHog as soon as the server listens.
+// BB 0.52.0 changed both: the file is telemetry-id-v2, and events go to BB_TELEMETRY_URL
+// about once a minute. Its default host also serves the plugin catalog, so a proof of an
+// updated BB passes TELEMETRY_URL, a name that exists nowhere, and waits longer.
 // BB's documented HTTPS_PROXY points at a loopback sink that refuses every tunnel,
 // so a send is seen as "CONNECT us.i.posthog.com:443" and no byte of it leaves.
 // Three starts of the same installation:
@@ -20,7 +23,9 @@ const win=process.platform==="win32",mac=process.platform==="darwin";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fail=category=>{throw Object.assign(new Error(category),{category})};
 const OFF_LINE=win?"$env:BB_TELEMETRY='false'\n":"export BB_TELEMETRY=false\n";
-export const isVendor=host=>host==="posthog.com"||host.endsWith(".posthog.com");
+export const TELEMETRY_URL="https://d298-telemetry.invalid/v1/batch";
+export const isVendor=host=>host==="posthog.com"||host.endsWith(".posthog.com")||host===new URL(TELEMETRY_URL).hostname;
+const hasTelemetryId=data=>["telemetry-id","telemetry-id-v2"].some(name=>fs.existsSync(path.join(data,name)));
 export const LIMITS={readyMs:150000,settleMs:10000,stopMs:45000};
 // BB's server refreshes its plugin catalog right after the app_started point, so
 // this request shows both that the sink is in use and that the point has passed.
@@ -73,9 +78,9 @@ export function launchEnv(base,proxy){
 
 // BB's documented runtime file names the process that started this server. It must
 // be the desktop app of this version, on our port, started now and by our launcher.
-export function ownedRecord(r,{since,port,pids}){
+export function ownedRecord(r,{since,port,pids,version="0.49.0"}){
  try{
-  return r.surface==="desktop"&&r.version==="0.49.0"&&Date.parse(r.startedAt)>=since-1000&&
+  return r.surface==="desktop"&&r.version===version&&Date.parse(r.startedAt)>=since-1000&&
    new URL(r.serverUrl).port===String(port)&&pids.has(r.pid);
  }catch{return false}
 }
@@ -111,10 +116,10 @@ function processTracker(official){
  },kill(pids,force){for(const p of pids)try{process.kill(p,force?"SIGKILL":"SIGTERM")}catch{}}};
 }
 
-async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs,log}){
+async function observe({launcher,official,data,ports,env,version,readyMs,settleMs,stopMs,log}){
  for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
- const idPath=path.join(data,"telemetry-id"),runtimePath=path.join(data,"bb-app-runtime.json");
- if(fs.existsSync(idPath))fail("d298-telemetry-id-exists-before-start");
+ const runtimePath=path.join(data,"bb-app-runtime.json");
+ if(hasTelemetryId(data))fail("d298-telemetry-id-exists-before-start");
  const tracker=processTracker(official);
  if(win&&tracker.list().size)fail("d298-installed-bb-already-running");
  const sink=await openSink(ports);
@@ -140,7 +145,7 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
   const ours=()=>{
    let record;
    try{record=JSON.parse(fs.readFileSync(runtimePath,"utf8"))}catch{return false}
-   return ownedRecord(record,{since,port:ports[0],pids:tracker.list()});
+   return ownedRecord(record,{since,port:ports[0],pids:tracker.list(),version});
   };
   const healthy=async()=>{
    try{return (await (await fetch("http://127.0.0.1:"+ports[0]+"/health",{signal:AbortSignal.timeout(2000)})).json()).ok===true}
@@ -155,7 +160,7 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
   if(!ready)ready=await healthy()&&ours();
   // The same waiting time for every run, so the control also calibrates it.
   if(ready){await sleep(settleMs);ready=await healthy()&&ours()}
-  return {ready,channel:cat(),idFile:fs.existsSync(idPath),
+  return {ready,channel:cat(),idFile:hasTelemetryId(data),
    vendorRequests:[...sink.hosts,...guiSink.hosts].filter(isVendor).length};
  }finally{
   let left=tracker.list();
@@ -183,7 +188,7 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
  }
 }
 
-export async function proveLauncherTelemetryOff({launcher,official,data,ports,env,scratch,
+export async function proveLauncherTelemetryOff({launcher,official,data,ports,env,scratch,version="0.49.0",
  readyMs=LIMITS.readyMs,settleMs=LIMITS.settleMs,stopMs=LIMITS.stopMs,log=console.log}){
  // A missing app is its own finding: stock BB replaces its AppImage when it updates.
  if(!fs.existsSync(official))fail("d298-installed-bb-missing");
@@ -194,7 +199,7 @@ export async function proveLauncherTelemetryOff({launcher,official,data,ports,en
  fs.writeFileSync(controlLauncher,withoutTelemetryLine(text),{flag:"wx",mode:0o700});
  const run=async(name,file)=>{
   const control=name==="control";
-  const seen=await observe({launcher:file,official,data,ports,env,readyMs,settleMs,stopMs,log});
+  const seen=await observe({launcher:file,official,data,ports,env,version,readyMs,settleMs,stopMs,log});
   const problem=judge({control,...seen});
   log("D298_LAUNCHER_START run="+name+" server-from-launcher="+seen.ready+" sink-in-use="+seen.channel+
    " telemetry-id="+(seen.idFile?"created":"absent")+" vendor-requests="+seen.vendorRequests+
