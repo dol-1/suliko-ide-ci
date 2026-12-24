@@ -12,6 +12,9 @@ on:
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/verify-hardened.sh'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d291-stock-startup-settled.test.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
@@ -117,6 +120,8 @@ jobs:
             sleep 2
           done
           if [[ "$ready" != 1 ]]; then echo 'D091 live BB plugin CLI did not become ready'; exit 1; fi
+          # D291: a disable during BB's startup load pass is overwritten; wait it out first.
+          node scripts/d291-stock-startup-settled.mjs stock-bb/packages/bb-app/dist/bb.js >"$RUNNER_TEMP/d091-before.json"
           node - "$RUNNER_TEMP/d091-before.json" <<'NODE' >"$RUNNER_TEMP/d091-forbidden"
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing BB plugin list');

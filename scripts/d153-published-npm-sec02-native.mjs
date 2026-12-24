@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
+import { waitStartupSettled } from "./d291-stock-startup-settled.mjs";
 
 // D153: actual *published* immutable-version upstream bb-app CLI on three native
 // free public CI OSes. No provider, owner machine, Remote, BB core edit or GUI
@@ -134,6 +135,10 @@ try {
     if (out.status !== 0 || out.error) category("published-bb-cli-operation");
     return out.stdout;
   }
+  // D291: a disable during BB's startup load pass is overwritten; wait it out first.
+  found = await waitStartupSettled({
+    read: () => JSON.parse(invokeBB(["plugin", "list", "--json"])).plugins,
+  });
   const forbidden = ["bb--mcp", "account-pool", "connect", "bb--connect-next", "memory"];
   for (const id of forbidden) {
     const items = found.plugins.filter(x => x.id === id);
