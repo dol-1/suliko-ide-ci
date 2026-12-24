@@ -13,7 +13,7 @@ import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {TELEMETRY_URL,ownedRecord,proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
-const PINNED="0.49.0";
+export const PINNED="0.49.0";
 const FEED="https://github.com/get-bb/bb/releases/download/desktop-latest/latest-linux.yml";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -26,7 +26,9 @@ export function parseFeed(text){
  const one=key=>[...text.matchAll(new RegExp("^"+key+": '?([^'\\s]+)'?\\s*$","gm"))].map(m=>m[1]);
  const [version,...v]=one("version"),[sha512,...s]=one("sha512");
  if(!/^\d+\.\d+\.\d+$/.test(version??"")||v.length||!/^[A-Za-z0-9+/]{86}==$/.test(sha512??"")||s.length)fail("not-measured-feed-unreadable");
- if(!newer(version,PINNED))fail("not-measured-no-newer-release");
+ if(version===PINNED)fail("not-measured-no-newer-release");
+ // BB's feed never goes back by itself: a withdrawn release or a wrong feed needs a look.
+ if(!newer(version,PINNED))fail("feed-behind-pin");
  return {version,sha512};
 }
 // What BB's own updater log says, or null while it is still working.
@@ -47,13 +49,18 @@ async function readFeed(){
  if(!response?.ok)fail("not-measured-feed-unreadable");
  return response.text();
 }
-// Only "nothing newer" may skip the proof; an unreadable feed stays an error.
+// Only a feed that offers exactly the pin may skip the proof; anything else unusable is an error.
 export function offersUpdate(text){
  try{parseFeed(text);return true}
  catch(err){if(err.category==="not-measured-no-newer-release")return false;throw err}
 }
 async function feedOnly(){
- const offered=offersUpdate(await readFeed());
+ let offered;
+ try{offered=offersUpdate(await readFeed())}
+ catch(err){
+  if(!err.category)throw err;
+  console.log("::error::D111_FAILED category="+err.category);process.exitCode=1;return;
+ }
  fs.appendFileSync(process.env.GITHUB_OUTPUT,"newer="+offered+"\n");
  if(offered)return console.log("D111 the public feed offers a newer BB; the proof runs");
  const text="D111_NOT_MEASURED reason=no-newer-release: BB offers nothing newer than the pinned "+PINNED+", so the real self-update was not proven in this run";

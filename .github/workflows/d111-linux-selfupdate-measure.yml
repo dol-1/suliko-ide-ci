@@ -21,6 +21,9 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/suliko-setup.sh'
       - 'scripts/d165-user-provision.mjs'
+  schedule:
+    # Weekly: a new BB release can break this without any change here.
+    - cron: '53 5 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
