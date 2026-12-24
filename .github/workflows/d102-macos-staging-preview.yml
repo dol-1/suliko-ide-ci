@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [main, feat/d102-macos-user-staging-preview, feat/d105-e1-staging-main-regression, fix/d108-macos-preview-quarantine-current-main, fix/d114-macos-euid-path-injection-guard]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/suliko-macos-preview.sh'
       - 'scripts/suliko-setup.sh'

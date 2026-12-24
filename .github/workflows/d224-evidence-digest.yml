@@ -1,7 +1,8 @@
 name: D-224 daily exact-main evidence artifact, no external comments
 on:
   push:
-    branches: [feat/d229-main-completeness-after-d210, fix/d224-exact-main-artifact-after-merge, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d224-evidence-digest.yml'
       - 'scripts/d224-main-evidence.mjs'

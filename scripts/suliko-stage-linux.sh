@@ -3,7 +3,7 @@
 # Does not run the installer, configure plugins/providers, or change BB data.
 set -euo pipefail
 umask 077
-if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" ) ]]; then
+if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" && "$1" != "--check-remove-stage" ) ]]; then
   echo 'Usage: suliko-stage-linux.sh --stage|--remove-stage (PREVIEW ONLY)' >&2
   exit 2
 fi
@@ -42,7 +42,7 @@ check_owner() {
   [[ -f "$owner" && ! -L "$owner" && "$(cat "$owner")" == "$owner_record" ]]
 }
 safe_dirs
-if [[ "$1" = "--remove-stage" ]]; then
+if [[ "$1" = "--remove-stage" || "$1" = "--check-remove-stage" ]]; then
   if [[ -e "$link" || -L "$link" || -e "$stage" || -L "$stage" || -e "$owner" || -L "$owner" ]]; then
     check_owner || { echo 'Refusing unowned stage/launcher: missing or invalid ownership marker' >&2; exit 1; }
   fi
@@ -52,6 +52,7 @@ if [[ "$1" = "--remove-stage" ]]; then
   if [[ -e "$stage" || -L "$stage" ]]; then
     check_sha "$stage" || { echo 'Refusing modified/unowned AppImage' >&2; exit 1; }
   fi
+  if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
   [[ ! -L "$link" ]] || rm -- "$link"
   [[ ! -f "$stage" ]] || rm -- "$stage"
   [[ ! -e "$owner" ]] || rm -- "$owner"

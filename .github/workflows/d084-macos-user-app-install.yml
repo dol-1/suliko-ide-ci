@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d084-macos-user-app-install]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/d084-macos-user-app-install.yml'
       - 'scripts/suliko-setup.sh'
@@ -74,7 +75,9 @@ jobs:
             { echo 'Official BB app signature verification failed; do not launch.' >&2; exit 1; }
           # Explicitly execute the official copied app as an unprivileged user;
           # no root, remote service, provider token, persistent account or system install.
-          "$executable" >"$RUNNER_TEMP/d084-mac-window.log" 2>&1 &
+          # D292 test-only: a dead loopback proxy keeps BB's updater from
+          # replacing the pinned app after quit. Real users still self-update.
+          "$executable" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d084-mac-window.log" 2>&1 &
           pid=$!
           sleep 15
           kill -0 "$pid" 2>/dev/null ||

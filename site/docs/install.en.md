@@ -65,9 +65,31 @@ bash scripts/suliko-setup.sh --uninstall
 
 Windows 2025 (execute only in isolated non-admin public runner against verified **NotSigned** official BB; never bypass SmartScreen on personal devices):
 
+**Warning, also for `v0.1.0-rc.1`: on Windows, this install can remove a BB that you already have.** BB's own installer, which Suliko runs, first uninstalls the BB registered for your Windows user, wherever it is. Files that you stored inside that BB folder are lost with it. In the [measured case](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) BB's data outside the program folder was kept. Do not run the install on a computer that has your own BB. This is a known open problem (D293).
+
+The Windows commands on this page need PowerShell 7 (`pwsh`). In Windows PowerShell 5.1 the current script stops at once and says so.
+
 ```powershell
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a -CandidateFile $env:D218_CANDIDATE_PATH
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -Uninstall
 ```
 
 The D218 regression compares these exact KA/EN commands with the immutable tag's own `scripts/d165-native-one-command.mjs` argv, then actually runs the tag's installer and safe uninstall on all three native runners; the result is NOT a published signed installer, access to Remote, or pilot invitation.
+
+## Uninstall: what is removed, and when Suliko refuses
+
+**Unreleased change (D273/D292), not part of `v0.1.0-rc.1`.** The rc.1 commands above run that tag's own scripts, which do not have the checks and messages described here.
+
+The uninstall checks everything it tracks before the first deletion. Suliko does not delete BB user data (`UserData`).
+
+- **macOS:** Suliko removes `~/Applications/bb.app` only if its own marker is there and the app has a valid signature of the pinned BB publisher and BB's bundle identifier. A BB that has updated itself passes this check and **is removed**. **So is your own official BB, if you put it at that same path.** To keep it, move it to another folder before you uninstall.
+- **Windows:** the SHA-256 of BB's uninstaller in Suliko's folder must match the one recorded at installation; `bb.exe` itself is not compared. If it matches, the BB in that folder is removed, including an updated copy. Known open problem (D293): the install can remove a BB that you already had (see the warning above), and if you installed your own BB after Suliko, this uninstall can remove that copy.
+- **Linux:** the AppImage must match its pinned SHA-256, so a file changed in place is refused. An update that BB saved under a different file name is left in place without a message.
+
+If you already deleted the downloaded installer, or the BB app on macOS, the uninstall still works. **On Windows, if you already removed the BB app, for example in Windows Settings, the uninstall is currently refused;** nothing is deleted then.
+
+**If the script prints "uninstall refused",** a check failed before any deletion. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
+
+1. Follow only the step that the message gives, for example: quit BB and run the uninstall again, or move the named item to the Trash (Recycle Bin on Windows) and run it again. Suliko does not repair the installation or force a deletion by itself.
+2. If the message gives no such step, or says to use support, stop there and leave the remaining files as they are. There is no public support channel yet.
+3. Do not edit a Suliko marker, and do not delete `UserData` or a BB that Suliko did not install.

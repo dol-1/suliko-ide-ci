@@ -5,7 +5,8 @@ concurrency:
 on:
   workflow_call:
   push:
-    branches: [main, feat/d091-macos-installed-profile-hello, feat/d135-macos-official-installed-hello, feat/d138-macos-gatekeeper-hello-main-gate]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/d091-macos-installed-profile-hello.yml'
       - 'scripts/verify-hardened.sh'
@@ -107,7 +108,9 @@ jobs:
             { echo 'Official BB app rejected by macOS execution policy; refusing launch.' >&2; exit 1; }
           # Explicitly execute the official copied app as an unprivileged user;
           # no root, remote service, provider token, persistent account or system install.
-          "$executable" >"$RUNNER_TEMP/d084-mac-window.log" 2>&1 &
+          # D292 test-only: a dead loopback proxy keeps BB's updater from
+          # replacing the pinned app after quit. Real users still self-update.
+          "$executable" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d084-mac-window.log" 2>&1 &
           pid=$!
           sleep 15
           kill -0 "$pid" 2>/dev/null ||
