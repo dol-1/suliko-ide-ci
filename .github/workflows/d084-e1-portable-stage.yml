@@ -1,4 +1,5 @@
-name: D-084 E1 macOS Windows verified official asset staging (NOT install)
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
+name: D-084 E1 Windows verified official asset staging (NOT install)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -15,39 +16,6 @@ on:
   workflow_dispatch:
 permissions: read-all
 jobs:
-  macos-arm64:
-    if: github.repository == 'dol-1/suliko-ide-ci'
-    # GitHub standard public M1 arm64 runner label (not image suffix macos-15-arm64).
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: '22.19.0'
-          package-manager-cache: false
-      - name: Isolated macOS arm64 verified DMG staging and cleanup, no mount/execute
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          test "$(uname -m)" = arm64
-          export HOME="$RUNNER_TEMP/d084-fresh-mac-home"
-          mkdir -m 700 -p "$HOME"
-          start="$(date +%s)"
-          bash scripts/suliko-setup.sh --download-verified >/dev/null
-          node scripts/d058-stage-portable.mjs --stage
-          test -f "$HOME/Library/Application Support/SulikoIDE/Stage/bb-0.49.0-arm64.dmg"
-          node scripts/d058-stage-portable.mjs --remove-stage
-          bash scripts/suliko-setup.sh --uninstall >/dev/null
-          test ! -e "$HOME/Library/Application Support/SulikoIDE/Stage/bb-0.49.0-arm64.dmg"
-          test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-arm64.dmg"
-          elapsed="$(($(date +%s)-start))"
-          echo "MACOS_STAGE_ELAPSED_SECONDS=$elapsed" >> "$GITHUB_STEP_SUMMARY"
-          echo "D084 macOS arm64 official DMG verified/staged/removed; installer NOT run, SEC02/marketplace/Hello not claimed." >> "$GITHUB_STEP_SUMMARY"
-          test "$elapsed" -lt 900
   windows-x64:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: windows-2025
