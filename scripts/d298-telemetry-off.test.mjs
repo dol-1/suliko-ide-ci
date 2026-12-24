@@ -70,19 +70,29 @@ test("D298 Linux suliko-bb-desktop launcher starts BB with telemetry off",
   assert.equal(launch(),"false|a b");
   assert.equal(stage("--stage").status,0,"restage is idempotent");
 
+  // Reads, or with text replaces the content of, an existing regular file. The path is
+  // opened once, never through a link; type check and access use that same descriptor.
+  function regular(file,text){
+   const access=text===undefined?fs.constants.O_RDONLY:fs.constants.O_RDWR;
+   const fd=fs.openSync(file,access|(fs.constants.O_NOFOLLOW??0));
+   try{
+    assert.ok(fs.fstatSync(fd).isFile(),"not a regular file");
+    if(text===undefined)return fs.readFileSync(fd,"utf8");
+    fs.ftruncateSync(fd);fs.writeFileSync(fd,text);
+   }finally{fs.closeSync(fd)}
+  }
   // An owned pre-D298 symlink is replaced, not left launching without the setting.
   fs.unlinkSync(link);fs.symlinkSync(staged,link);
   assert.equal(stage("--stage").status,0);
-  assert.equal(fs.lstatSync(link).isSymbolicLink(),false);
+  const good=regular(link);
   assert.equal(launch(),"false|a b");
 
   // A modified or foreign launcher is neither overwritten nor deleted.
-  const good=fs.readFileSync(link,"utf8");
-  fs.writeFileSync(link,"foreign\n");
+  regular(link,"foreign\n");
   assert.notEqual(stage("--stage").status,0);
   assert.notEqual(stage("--remove-stage").status,0);
-  assert.equal(fs.readFileSync(link,"utf8"),"foreign\n");
-  fs.writeFileSync(link,good);
+  assert.equal(regular(link),"foreign\n");
+  regular(link,good);
   assert.equal(stage("--remove-stage").status,0);
   assert.equal(fs.existsSync(link),false);
   assert.equal(fs.existsSync(staged),false);

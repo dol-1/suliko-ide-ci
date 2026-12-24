@@ -21,16 +21,18 @@ if(a[0]==="view"){
 }`;
 // BB 0.49.0 startup in short: rows are read once, then loaded one by one, and a load uses
 // the stale row. Here connect is loaded at the 4th "plugin list" or, at the latest, at stop.
+// "start" runs next to the setup's own "plugin list" calls, and each of those writes back what
+// it read. So "start" writes its complete state once: a second write there could be lost.
 const bbStub=`const fs=require("node:fs"),path=require("node:path"),a=process.argv.slice(2),mode=process.env.D297_MODE;
 const f=path.join(process.env.BB_DATA_DIR,"stub.json"),read=()=>JSON.parse(fs.readFileSync(f,"utf8"));
 const save=s=>{fs.writeFileSync(f+".tmp",JSON.stringify(s));fs.renameSync(f+".tmp",f)};
 const load=s=>{if(!s.loaded){s.loaded=true;s.rows.connect??=true;if(s.stale)s.status.connect="running"}};
 if(a[0]==="start"){
- const old=fs.existsSync(f)?read().rows:{},rows={"agent-annotations":true,...(mode==="absent"?{}:{connect:true}),...old};
+ // all-off is a user who turned every plugin off: BB names a row only when its load pass visits it.
+ const old=fs.existsSync(f)?read().rows:{},rows=mode==="all-off"?{"agent-annotations":false,connect:false}:
+  {"agent-annotations":true,...(mode==="absent"?{}:{connect:true}),...old};
  save({pid:process.pid,rows,stale:rows.connect??true,loaded:false,lists:0,log:[],
-  status:mode==="absent"?{}:{"agent-annotations":"running"}});
- // A user who turned every plugin off: BB names a row only when its load pass visits it.
- if(mode==="all-off")save({...read(),rows:{"agent-annotations":false,connect:false},stale:false,status:{}});
+  status:mode==="absent"||mode==="all-off"?{}:{"agent-annotations":"running"}});
  setInterval(()=>{},1000);
 }else if(a[0]==="env"){
  // "bb-app env set KEY VALUE", which D298 adds to setup before the server starts.

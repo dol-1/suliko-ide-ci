@@ -150,8 +150,13 @@ try{
  if(!appStat.isFile()||appStat.isSymbolicLink())fail("invalid-official-launcher");
  if(isLinux){
   const launcher=path.join(home,".local","bin","suliko-bb-desktop");
-  const launcherStat=fs.lstatSync(launcher);
-  if(!launcherStat.isFile()||launcherStat.isSymbolicLink()||fs.readFileSync(launcher,"utf8")!==
+  // Opened once, never through a link: type check and read use the same descriptor.
+  let launcherText=null;
+  try{
+   const fd=fs.openSync(launcher,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+   try{if(fs.fstatSync(fd).isFile())launcherText=fs.readFileSync(fd,"utf8")}finally{fs.closeSync(fd)}
+  }catch{}
+  if(launcherText!==
     '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"\n')
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];

@@ -305,6 +305,14 @@ if(!win&&!mac){
   assert(text.includes(pinned),name+": pinned digest missing");
   fs.writeFileSync(f,text.replaceAll(pinned,sha));
  }
+ // The path is opened once, never through a link; type check and read use that descriptor.
+ function readRegular(file){
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+  try{
+   assert(fs.fstatSync(fd).isFile(),"expected a regular file");
+   return fs.readFileSync(fd,"utf8");
+  }finally{fs.closeSync(fd);}
+ }
  for(const current of [false,true]){
   const name=current?"current":"legacy",home=path.join(root,"linux-restage-"+name);
   const sub=path.join(home,".local","share","suliko-ide"),cache=path.join(home,".cache","suliko-ide");
@@ -325,7 +333,7 @@ if(!win&&!mac){
   assert(fs.existsSync(path.join(sub,"UserData","sentinel")),name+": user data touched");
   if(!fs.existsSync(path.join(cache,asset)))fill();
   run("suliko-stage-linux.sh","--stage");
-  assert(fs.lstatSync(link).isFile()&&fs.readFileSync(link,"utf8").includes("\nexport BB_TELEMETRY=false\n"),name+": restage launcher");
+  assert(readRegular(link).includes("\nexport BB_TELEMETRY=false\n"),name+": restage launcher");
   console.log("D298_LINUX_"+name.toUpperCase()+"_UNINSTALL_RESTAGE=PASS");
  }
 }
