@@ -26,7 +26,8 @@ export function checkAttestationResults(results, localSha256) {
       matches++;
     }
   }
-  if(matches!==1)throw Error("Expected exactly one subject match");
+  // A rerun of the same commit signs the same bytes again: more than one match is valid.
+  if(matches<1)throw Error("Expected a subject match");
   return {verifiedAttestationSubjects:matches,subjectSha256Matches:true,
     note:"CLI separately verified source SHA/ref, signer workflow and trust certificate"};
 }

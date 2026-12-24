@@ -13,7 +13,7 @@ describe("Suliko Hello sidebar panel", () => {
       {
         context: { projectId: "proj_demo", threadId: null },
         rpc: {
-          compatibility: () => ({ supported: true, currentVersion: "0.49.0", allowedRange: ">=0.49.0 <0.49.1" }),
+          compatibility: () => ({ supported: true, currentVersion: "0.49.0", allowedRange: "0.49.0 || 0.52.0" }),
           ping: () => ({
             ok: true,
             ts: "2026-11-11T12:00:00.000Z",
@@ -32,6 +32,16 @@ describe("Suliko Hello sidebar panel", () => {
       slot.lifecycle.unmount();
     }
   });
+  it("names the supported versions also when the server does not answer", async () => {
+    const app = await loadPluginApp(() => import("./app.js"));
+    const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
+      context: { projectId: "proj_demo", threadId: null },
+      rpc: { compatibility: () => { throw new Error("unavailable"); } },
+    });
+    try {
+      expect((await slot.findByRole("alert")).textContent).toContain("Required: 0.49.0, 0.52.0.");
+    } finally { slot.lifecycle.unmount(); }
+  });
   it("does not echo untrusted BB version text in incompatibility warnings", async () => {
     const app = await loadPluginApp(() => import("./app.js"));
     const marker = "sk-" + "SYNTHETIC_DO_NOT_ECHO_1234567890";
@@ -39,7 +49,7 @@ describe("Suliko Hello sidebar panel", () => {
       context: { projectId: "proj_demo", threadId: null },
       rpc: {
         compatibility: () => ({ supported: false, currentVersion: "0.49.0-" + marker,
-          allowedRange: ">=0.49.0 <0.49.1" }),
+          allowedRange: "0.49.0 || 0.52.0" }),
         ping: () => { throw new Error("ping must not run"); },
       },
     });
@@ -57,7 +67,7 @@ describe("Suliko Hello sidebar panel", () => {
       context: { projectId: "proj_demo", threadId: null },
       rpc: {
         compatibility: () => ({ supported: true, currentVersion: "0.49.0",
-          allowedRange: ">=0.49.0 <0.49.1" }),
+          allowedRange: "0.49.0 || 0.52.0" }),
         ping: () => ({ ok: true, ts: "2026-11-12T12:00:00Z " + marker,
           secretConfigured: true }),
       },
@@ -75,12 +85,15 @@ describe("Suliko Hello sidebar panel", () => {
     const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
       context: { projectId: "proj_demo", threadId: null },
       rpc: {
-        compatibility: () => ({ supported: false, currentVersion: "0.49.1", allowedRange: ">=0.49.0 <0.49.1" }),
+        compatibility: () => ({ supported: false, currentVersion: "0.52.1", allowedRange: "0.49.0 || 0.52.0" }),
         ping: () => { throw new Error("should not run"); },
       },
     });
     try {
-      expect((await slot.findByRole("alert")).textContent).toContain("0.49.1");
+      const text = (await slot.findByRole("alert")).textContent;
+      expect(text).toContain("0.52.1");
+      // Two versions read as a list, not as the "||" of a version range.
+      expect(text).toContain("Required: 0.49.0, 0.52.0.");
       expect(slot.queryByRole("button", { name: "Ping server" })).toBeNull();
       expect(slot.inspection.rpcCalls.map((call) => call.method)).toEqual(["compatibility"]);
     } finally {

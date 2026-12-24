@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
+import {testedRange} from "./d113-tested-bb.mjs";
 // Optional --head packs the current head for a two-builder comparison only: it keeps the
 // source version and is never labelled rc.1. Without it the rc.1 recipe is unchanged.
 const [root,stage,mode]=process.argv.slice(2);
@@ -16,7 +17,8 @@ if(process.env.GITHUB_ACTIONS!=="true"||process.env.CI!=="true"||
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"plugins/suliko-hello/package.json"),"utf8"));
 if(manifest.name!=="bb-plugin-suliko-hello"||manifest.version!=="0.1.0"||
  manifest.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132"||
- manifest.engines?.bb!==">=0.49.0 <0.49.1"||
+ // rc.1 is immutable and declares only the BB that setup installs; the head declares every tested one.
+ manifest.engines?.bb!==(mode==="--head"?testedRange(root):">=0.49.0 <0.49.1")||
  manifest.engines?.bbPluginSdk!==">=0.6.132 <0.6.133")
  throw Error("D166 fail-closed: unreviewed source or BB SDK pin");
 const out=path.join(stage,"suliko-hello");

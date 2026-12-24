@@ -67,11 +67,18 @@ test('D297 an all-disabled profile settles only on a named disabled builtin',()=
  assert.equal(startupLoadCategory([off('agent-annotations','Annotations'),row('connect',true,'starting')]),'forbidden-still-starting');
 });
 test('D297 every wait that owns a server process ends when that process dies',()=>{
- for(const f of ['d165-user-provision','d159-installed-gui-published-native','d059-native-ci-probe','d153-published-npm-sec02-native']){
+ for(const f of ['d165-user-provision','d165-native-one-command','d159-installed-gui-published-native','d059-native-ci-probe','d153-published-npm-sec02-native']){
   const calls=[...source('scripts/'+f+'.mjs').matchAll(/await waitStartupSettled\(\{([\s\S]*?)\}\)[);]/g)];
   assert.equal(calls.length,1,f);
   assert.match(calls[0][1],/(^|,)\s*alive\s*(:|,|$)/,f);
  }
+});
+test('D165 after the restart: startup load first, then the strict state, and an unsafe one fails',()=>{
+ const src=source('scripts/d165-native-one-command.mjs').replaceAll('\r\n','\n');
+ const settled=src.indexOf('\n ({plugins}=await waitStartupSettled({read:readPlugins,alive:serverAlive}));\n'),
+  strict=src.indexOf('\n const strict=await waitForStrictState({'),
+  refused=/\n if\(!strict\.safe\)\{\r?\n[^\n]*\n  fail\("d165-installed-strict-sec02-state-not-persistent"\);\r?\n \}/.exec(src)?.index??-1;
+ assert.ok(settled>0&&strict>settled&&refused>strict,[settled,strict,refused].join());
 });
 test('D291 wait is bounded, fails closed with its category and refuses duplicates at once',async()=>{
  let clock=0,reads=0;

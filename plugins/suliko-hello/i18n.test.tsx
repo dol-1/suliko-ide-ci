@@ -19,7 +19,7 @@ describe("D-061 Hello KA/EN localization", () => {
     const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
       context: { projectId: "proj_demo", threadId: null },
       rpc: {
-        compatibility: () => ({ supported: true, currentVersion: "0.49.0", allowedRange: ">=0.49.0 <0.49.1" }),
+        compatibility: () => ({ supported: true, currentVersion: "0.49.0", allowedRange: "0.49.0 || 0.52.0" }),
         ping: () => ({ ok: true, ts: "2026-11-12T12:00:00Z", secretConfigured: true }),
       },
     });

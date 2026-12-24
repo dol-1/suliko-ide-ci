@@ -15,6 +15,8 @@ function Test-D246StockPluginSnapshot {
   }
   $hello = @($plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq 'suliko-hello' })
   if ($hello.Count -ne 1 -or $null -eq $hello[0].PSObject.Properties['enabled'] -or $hello[0].enabled -cne $true) { return $false }
+  # D112: a refused plugin stays enabled with status incompatible; only running counts.
+  if ($null -eq $hello[0].PSObject.Properties['status'] -or $hello[0].status -cne 'running') { return $false }
   return $true
 }
 # D246 only source-defined public categories; never print plugin JSON/secret/path/unknown IDs.
@@ -35,6 +37,7 @@ function Get-D246PublicStateCategory {
   $hello = @($plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq 'suliko-hello' })
   if ($hello.Count -ne 1) { return 'hello-missing-or-duplicate' }
   if ($null -eq $hello[0].PSObject.Properties['enabled'] -or $hello[0].enabled -cne $true) { return 'hello-not-enabled' }
+  if ($null -eq $hello[0].PSObject.Properties['status'] -or $hello[0].status -cne 'running') { return 'hello-not-running' }
   return 'safe'
 }
 # Fixed public ID/status enums only; no raw JSON or paths. Trace is read-only.

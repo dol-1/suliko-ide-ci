@@ -7,7 +7,7 @@ on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
     branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
-    paths: ['scripts/d165-native-one-command.mjs', 'marketplace/rc/EXPECTED_SHA.candidate', 'marketplace/rc/EXPECTED_SHA', 'scripts/d215-rc-pin.mjs', 'scripts/d215-rc-pin.test.mjs', '.github/workflows/**', 'scripts/*.sh', 'scripts/d152-workflow-expression-check.mjs', 'scripts/d152-workflow-expression-check.test.mjs', 'scripts/d159-installed-gui-published-native.mjs', 'scripts/d217-affected-workflows.mjs', 'scripts/d217-affected-workflows.test.mjs', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs', 'scripts/d291-stock-startup-settled.mjs', 'scripts/d291-stock-startup-settled.test.mjs', 'scripts/d297-user-setup-startup-wait.test.mjs', 'scripts/d163-strict-native-plugin-state.mjs', 'scripts/d165-user-provision.mjs', 'scripts/d153-published-npm-sec02-native.mjs', 'scripts/d059-native-ci-probe.mjs']
+    paths: ['scripts/d165-native-one-command.mjs', 'marketplace/rc/EXPECTED_SHA.candidate', 'marketplace/rc/EXPECTED_SHA', 'scripts/d215-rc-pin.mjs', 'scripts/d215-rc-pin.test.mjs', '.github/workflows/**', 'scripts/*.sh', 'scripts/d152-workflow-expression-check.mjs', 'scripts/d152-workflow-expression-check.test.mjs', 'scripts/d159-installed-gui-published-native.mjs', 'scripts/d217-affected-workflows.mjs', 'scripts/d217-affected-workflows.test.mjs', 'scripts/d230-first15-metrics.mjs', 'scripts/d202-exact-head-gate.mjs', 'scripts/d291-stock-startup-settled.mjs', 'scripts/d291-stock-startup-settled.test.mjs', 'scripts/d297-user-setup-startup-wait.test.mjs', 'scripts/d163-strict-native-plugin-state.mjs', 'scripts/d165-user-provision.mjs', 'scripts/d153-published-npm-sec02-native.mjs', 'scripts/d059-native-ci-probe.mjs', 'scripts/d110-candidate-statement.mjs', 'scripts/d110-candidate-statement.test.mjs']
   workflow_dispatch:
 concurrency:
   group: d152-workflow-expr-${{ github.ref }}
@@ -30,8 +30,14 @@ jobs:
         run: node --test scripts/d152-workflow-expression-check.test.mjs
       - name: D291 D297 every gate and the user setup wait for BB startup before disabling
         run: node --test scripts/d291-stock-startup-settled.test.mjs scripts/d297-user-setup-startup-wait.test.mjs
+      - name: D112 setup refuses data of a newer BB, Hello must run, and the upgrade verdict rules
+        env:
+          D112_REQUIRE: '1'
+        run: node --test scripts/d112-newer-bb-refusal.test.mjs scripts/d112-bb-upgrade-measure.test.mjs
       - name: D166 rc.1 tagged source contract of every gate that builds the candidate
         run: node --test scripts/d166-rc1-source.test.mjs
+      - name: D110 only main signs, and a candidate signature names its true source
+        run: node --test scripts/d110-candidate-statement.test.mjs
       - name: Lint all public CI workflow group and runs-on expressions
         run: node scripts/d152-workflow-expression-check.mjs .github/workflows
       - name: Verify callable QA cannot cancel standalone QA via shared group
