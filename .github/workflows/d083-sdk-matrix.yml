@@ -30,6 +30,8 @@ jobs:
           node-version: '22.19.0'
       - name: Fetch upstream main SHA and SDK manifest (read only)
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Upstream main declares pnpm 12, which Node 22.19.0's bundled corepack cannot start.
@@ -37,7 +39,7 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
-            https://api.github.com/repos/get-bb/bb/branches/main > "$RUNNER_TEMP/bb-main-ref.json"
+            -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/get-bb/bb/branches/main > "$RUNNER_TEMP/bb-main-ref.json"
           MAIN_SHA="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).commit.sha' "$RUNNER_TEMP/bb-main-ref.json")"
           [[ "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid upstream main SHA' >&2; exit 1; }
           curl --fail --silent --show-error --retry 2 --max-time 30 \
