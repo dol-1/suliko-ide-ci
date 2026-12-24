@@ -74,7 +74,7 @@ test('D297 every wait that owns a server process ends when that process dies',()
  }
 });
 test('D165 after the restart: startup load first, then the strict state, and an unsafe one fails',()=>{
- const src=source('scripts/d165-native-one-command.mjs');
+ const src=source('scripts/d165-native-one-command.mjs').replaceAll('\r\n','\n');
  const settled=src.indexOf('\n ({plugins}=await waitStartupSettled({read:readPlugins,alive:serverAlive}));\n'),
   strict=src.indexOf('\n const strict=await waitForStrictState({'),
   refused=/\n if\(!strict\.safe\)\{\r?\n[^\n]*\n  fail\("d165-installed-strict-sec02-state-not-persistent"\);\r?\n \}/.exec(src)?.index??-1;
