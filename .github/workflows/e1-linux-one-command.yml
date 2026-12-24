@@ -109,7 +109,8 @@ jobs:
           printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           # Nonprivileged packaged GUI liveness. No provider key or remote host.
-          setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d091-app.log" 2>&1 &
+          # TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
+          setsid xvfb-run -a "$app" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d091-app.log" 2>&1 &
           app_pid=$!
           sleep 20
           kill -0 "$app_pid" 2>/dev/null || { echo 'D091 official GUI exited prematurely'; exit 1; }

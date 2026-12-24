@@ -84,7 +84,8 @@ command -v bb
 command -v bb-app
 # The actual official AppImage must start under nonprivileged CI before any
 # source-level fixture assumptions. Never use provider accounts.
-setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d151-gui.log" 2>&1 &
+# TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
+setsid xvfb-run -a "$app" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d151-gui.log" 2>&1 &
 app_pid="$!"
 sleep 20
 kill -0 "$app_pid" 2>/dev/null || { echo 'D151 official AppImage GUI exited before liveness check' >&2; exit 1; }
@@ -99,6 +100,8 @@ for i in $(seq 1 60); do
   sleep 2
 done
 [[ "$ready" = 1 ]] || { echo 'D151 published loopback CLI unavailable' >&2; exit 1; }
+# D291: disabling before the startup load pass ends is overwritten by stock BB.
+node scripts/d291-stock-startup-settled.mjs "$pkg/node_modules/.bin/bb" >"$RUNNER_TEMP/d151-before.json"
 node - "$RUNNER_TEMP/d151-before.json" <<'NODE' >"$RUNNER_TEMP/d151-forbidden"
 const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 if(!Array.isArray(v.plugins))throw Error('D151 real BB plugins unavailable');

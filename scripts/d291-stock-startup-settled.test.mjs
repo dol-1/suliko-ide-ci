@@ -147,7 +147,7 @@ const shellGates=['.github/workflows/d129-windows-installed-desktop-hello.yml','
  '.github/workflows/e1-macos-one-command.yml','.github/workflows/d091-macos-installed-profile-hello.yml',
  '.github/workflows/e1-linux-one-command.yml','.github/workflows/d091-linux-installed-profile-hello.yml',
  '.github/workflows/d059-live-ci.yml','.github/workflows/d126-windows-same-run-sec02.yml',
- '.github/workflows/e1-linux-published-npm-gui.yml'];
+ '.github/workflows/e1-linux-published-npm-gui.yml','scripts/d151-ci-e1-one-entry-linux.sh'];
 test('D291 every main or release gate and the user setup wait before their first disable',()=>{
  for(const f of [...shellGates,'scripts/d153-published-npm-sec02-native.mjs','scripts/d165-user-provision.mjs',
   'scripts/d159-installed-gui-published-native.mjs','scripts/d059-native-ci-probe.mjs']){
@@ -168,9 +168,10 @@ test('D297 no shell gate can ignore a failed wait',()=>{
    assert.equal(lines[at+1],"if ($LASTEXITCODE -ne 0) { throw 'D291 stock startup load not settled' }",f);
   }else{
    // One plain command: no "||", "&&", ";", pipe, "if" or "!" that would hide its status.
-   assert.match(call,/^node scripts\/d291-stock-startup-settled\.mjs (stock-bb\/packages\/bb-app\/dist\/bb\.js|"\$RUNNER_TEMP\/d141-published-npm-runtime\/node_modules\/\.bin\/bb") >("\$RUNNER_TEMP\/[a-z0-9-]+\.json"|\/dev\/null)$/,f);
+   assert.match(call,/^node scripts\/d291-stock-startup-settled\.mjs (stock-bb\/packages\/bb-app\/dist\/bb\.js|"\$RUNNER_TEMP\/d141-published-npm-runtime\/node_modules\/\.bin\/bb"|"\$pkg\/node_modules\/\.bin\/bb") >("\$RUNNER_TEMP\/[a-z0-9-]+\.json"|\/dev\/null)$/,f);
    // The step runs under -e; only the macOS cleanup function, at a deeper indent, uses "set +e".
    const raw=source(f).split(/\r?\n/),indent=raw[at].slice(0,raw[at].search(/\S/));
+   // A shell script has no "run: |"; its sets count from the first line.
    const sets=raw.slice(lines.lastIndexOf('run: |',at)+1,at).filter(x=>x.startsWith(indent+'set '));
    assert.deepEqual(sets,[indent+'set -euo pipefail'],f);
   }

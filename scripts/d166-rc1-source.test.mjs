@@ -173,4 +173,5 @@ test("D166 duplicated digest line or symlinked pin file fails closed",t=>{
  fs.writeFileSync(p,line);assert.equal(f.run(),f.commit);
  const real=path.join(f.base,"real-pin");fs.renameSync(p,real);fs.symlinkSync(real,p);
  assert.throws(()=>f.run(),/nonregular-pin-file/);
+ fs.rmSync(p);fs.mkdirSync(p);assert.throws(()=>f.run(),/nonregular-pin-file/);
 });
