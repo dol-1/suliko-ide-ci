@@ -116,6 +116,7 @@ jobs:
           sleep 20
           kill -0 "$app_pid" 2>/dev/null || { echo 'D091 official GUI exited prematurely'; exit 1; }
           stop_app
+          set -e
           # CLI from identical pinned upstream source: prove live plugin+SEC02.
           # This does NOT prove marketplace/RC tag or plugin in packaged AppImage.
           node stock-bb/packages/bb-app/dist/bb-app.js start --data-dir "$BB_DATA_DIR"             --server-bind-host 127.0.0.1 --server-port 38906 --host-daemon-port 38907             --no-in-app-updates >"$RUNNER_TEMP/d091-server.log" 2>&1 &

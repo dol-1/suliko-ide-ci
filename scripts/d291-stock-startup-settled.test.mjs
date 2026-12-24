@@ -172,7 +172,8 @@ test('D297 no shell gate can ignore a failed wait',()=>{
    // The step runs under -e; only the macOS cleanup function, at a deeper indent, uses "set +e".
    const raw=source(f).split(/\r?\n/),indent=raw[at].slice(0,raw[at].search(/\S/));
    // A shell script has no "run: |"; its sets count from the first line.
-   const sets=raw.slice(lines.lastIndexOf('run: |',at)+1,at).filter(x=>x.startsWith(indent+'set '));
+   // A bare "set -e" only restores errexit after a helper that turned it off.
+   const sets=raw.slice(lines.lastIndexOf('run: |',at)+1,at).filter(x=>x.startsWith(indent+'set ')&&x!==indent+'set -e');
    assert.deepEqual(sets,[indent+'set -euo pipefail'],f);
   }
  }

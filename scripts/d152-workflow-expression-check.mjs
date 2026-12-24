@@ -31,6 +31,13 @@ export function scanWorkflowDirectory(dir) {
 // last one, so "test A && test B" followed by more commands does not stop on a false A.
 // The list is safe only where its status is still checked: the last statement of a script,
 // subshell or function (also through a final if/case/brace), or before "|| handler".
+// Also refused: a "! test" whose result nothing reads, and "set +e" (directly or by calling
+// a function that leaves errexit off) with commands after it and no later "set -e".
+// Known limits, not detected: "a && b || true"; anything inside "{ ...; } || handler" or in
+// a function called from a condition (errexit is off there); "local x=$(a && b)" and other
+// substitutions whose status the command hides; eval, sh -c and script files that are
+// only written, unless a heredoc starts with a shell shebang; a Windows default shell that
+// comes from a matrix.
 function scanShell(src) {
   const tokens = [], subs = [], heredocs = [];
   let i = 0, line = 0;
@@ -129,6 +136,36 @@ function scanShell(src) {
   return { tokens, nested: subs.concat(heredocs) };
 }
 
+// Lines where errexit is turned off and commands then run without it being restored.
+function errexitLeaks(program) {
+  const leaving = new Set();
+  function scan(statements) {
+    let off = null, ran = false;
+    const run = node => {
+      if (node.kind === "function") {
+        const inner = scan([{ parts: [{ commands: [node.body] }] }]);
+        if (inner.off !== null) leaving.add(node.name);
+      } else if (node.kind === "group") each(node.body);
+      else if (node.kind === "if") { node.conditions.forEach(each); node.branches.forEach(each); }
+      else if (node.kind === "case") node.branches.forEach(each);
+      else if (node.kind === "loop") { each(node.condition); each(node.body); }
+      else if (node.kind === "simple") {
+        const [name, ...args] = node.words;
+        const flags = name === "set" ? args.join(" ") : "";
+        if (/(?:^| )(?:\+[A-Za-z]*e|\+o errexit)/u.test(flags)) { off = node.line; ran = false; }
+        else if (/(?:^| )(?:-[A-Za-z]*e|-[A-Za-z]*o errexit)/u.test(flags)) off = null;
+        else if (leaving.has(name)) { off = node.line; ran = false; }
+        else if (name !== "exit" && name !== "return") ran = true;
+      }
+    };
+    const each = list => { for (const s of list) for (const part of s.parts) part.commands.forEach(run); };
+    each(statements);
+    return { off, ran };
+  }
+  const { off, ran } = scan(program);
+  return off !== null && ran ? [off] : [];
+}
+
 export function findWeakChains(source) {
   const { tokens, nested } = scanShell(source);
   const found = [];
@@ -189,9 +226,10 @@ export function findWeakChains(source) {
       }
       p++; node = { kind: "case", branches: arms };
     } else if (tokens[p + 1]?.value === "(" && tokens[p + 2]?.value === ")") {
-      p += 3; skipNewlines(); node = { kind: "function", body: command() };
+      p += 3; skipNewlines(); node = { kind: "function", name: t.value, body: command() };
     } else {
       let words = 0;
+      const start = p;
       while (p < tokens.length && (tokens[p].type !== "op" || (at("(") && /=$/u.test(tokens[p - 1].value)))) {
         if (at("(")) { while (p < tokens.length && !at(")")) p++; p++; }
         else if (tokens[p].type === "redirect") p += 2;
@@ -199,7 +237,7 @@ export function findWeakChains(source) {
         words++;
       }
       if (!words) throw Error("shell-parse:unexpected " + t.value + " line " + (t.line + 1));
-      return { kind: "simple" };
+      return { kind: "simple", line: t.line + 1, words: tokens.slice(start, p).map(x => x.value) };
     }
     redirects();
     return node;
@@ -209,7 +247,11 @@ export function findWeakChains(source) {
   function walk(statements, checked) {
     statements.forEach((s, index) => {
       const tail = checked && index === statements.length - 1;
-      if (s.ops.length && s.ops.every(o => o === "&&") && !s.background && !tail) found.push(s.line + 1);
+      // A failure left of the final "&&" is ignored; a final "||" has a handler.
+      if (s.ops.at(-1) === "&&" && !s.background && !tail) found.push(s.line + 1);
+      const only = s.parts[0];
+      if (!s.ops.length && only.negated && !tail && ["test", "[", "[[test]]"].includes(only.commands[0].words?.[0]))
+        found.push(s.line + 1);
       s.parts.forEach((part, n) => {
         const decided = n < s.parts.length - 1 || part.negated;
         if (!decided) for (const c of part.commands) visit(c, tail);
@@ -225,10 +267,24 @@ export function findWeakChains(source) {
     } else if (node.kind === "if" || node.kind === "case") for (const b of node.branches) walk(b, tail);
     else if (node.kind === "loop") walk(node.body, false);
   }
-  walk(list([]), true);
+  const program = list([]);
+  walk(program, true);
   if (p < tokens.length) throw Error("shell-parse:unexpected " + tokens[p].value + " line " + (tokens[p].line + 1));
+  found.push(...errexitLeaks(program));
   for (const inner of nested) for (const n of findWeakChains(inner.text)) found.push(inner.line + n);
   return found.sort((a, b) => a - b);
+}
+
+// The shell of a step without its own: job defaults, workflow defaults, then Windows' pwsh.
+function inheritedShell(lines, at) {
+  let from = at;
+  while (from >= 0 && !/^  [A-Za-z0-9_-]+:\s*(?:#.*)?$/u.test(lines[from])) from--;
+  let to = at + 1;
+  while (to < lines.length && !/^ {0,2}[A-Za-z0-9_-]+:/u.test(lines[to])) to++;
+  const job = lines.slice(Math.max(from, 0), to).join("\n");
+  const jobShell = /^    defaults:\s*\n\s+run:\s*\n(?:\s+(?!shell)[\w-]+:.*\n)*\s+shell:\s*['"]?([\w-]+)/mu.exec(job)?.[1];
+  const workflowShell = /^defaults:\s*\n\s+run:\s*\n(?:\s+(?!shell)[\w-]+:.*\n)*\s+shell:\s*['"]?([\w-]+)/mu.exec(lines.join("\n"))?.[1];
+  return jobShell ?? workflowShell ?? (/^    runs-on:\s*['"]?windows/mu.test(job) ? "pwsh" : undefined);
 }
 
 // Every "run:" script of a workflow, with the line it starts on. PowerShell steps are not shell.
@@ -245,7 +301,8 @@ export function workflowRunScripts(source) {
     let to = i + 1;
     while (to < lines.length && (!lines[to].trim() || indent(lines[to]) >= column)) to++;
     const step = lines.slice(from, to);
-    const shell = step.map(l => new RegExp("^(?: {" + column + "}| {" + Math.max(column - 2, 0) + "}- )shell:\\s*(\\S+)", "u").exec(l)?.[1]).find(Boolean);
+    const own = step.map(l => new RegExp("^(?: {" + column + "}| {" + Math.max(column - 2, 0) + "}- )shell:\\s*['\"]?([^\\s'\"]+)", "u").exec(l)?.[1]).find(Boolean);
+    const shell = own ?? inheritedShell(lines, i);
     let text = value, line = i;
     if (/^[|>][+-]?\d*(?:\s+#.*)?$/u.test(value)) {
       const body = [];
@@ -264,7 +321,8 @@ export function workflowRunScripts(source) {
 export function lintShellChains(fileName, source) {
   try {
     const units = fileName.endsWith(".sh") ? [{ text: source, line: 0 }] : workflowRunScripts(source);
-    return units.flatMap(u => findWeakChains(u.text).map(n => "weak-and-chain:line-" + (u.line + n)));
+    // GitHub replaces ${{ ... }} before the shell reads the script.
+    return units.flatMap(u => findWeakChains(u.text.replace(/\$\{\{.*?\}\}/gu, "X")).map(n => "weak-guard:line-" + (u.line + n)));
   } catch {
     return ["shell-parse"];
   }
