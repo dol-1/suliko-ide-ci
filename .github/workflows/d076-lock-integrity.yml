@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d076-lock-integrity]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d076-lock-integrity]
     paths:
       - '.github/workflows/d076-lock-integrity.yml'
       - 'plugins/suliko-remote-panel/package.json'

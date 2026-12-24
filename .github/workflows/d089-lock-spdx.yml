@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d089-sbom-lock-coverage]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d089-sbom-lock-coverage]
     paths: ['scripts/d089-**', 'scripts/plugin-license-audit.mjs', '.github/workflows/d089-lock-spdx.yml', 'plugins/**/pnpm-lock.yaml']
   workflow_dispatch:
 permissions: read-all

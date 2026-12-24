@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d103-remote-http-mounted-ui]
+    branches: ['feat/**', 'fix/**', 'cc/**', feat/d103-remote-http-mounted-ui]
     paths:
       - 'plugins/suliko-remote-panel/**'
       - '.github/workflows/d103-remote-http-mounted-ui.yml'
