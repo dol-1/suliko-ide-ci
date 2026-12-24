@@ -86,6 +86,11 @@ jobs:
       - name: D291 startup load wait fixtures
         shell: bash
         run: node --test scripts/d291-stock-startup-settled.test.mjs
+      - name: D112 the real setup refuses data of a newer BB, in a folder with Georgian letters and a space
+        shell: bash
+        env:
+          D112_REQUIRE: '1'
+        run: env -u BB_DATA_DIR node --test scripts/d112-newer-bb-refusal.test.mjs
       - name: Official fixed-SHA NSIS per-user install + real installed own Hello panel and cleanup
         shell: pwsh
         run: |

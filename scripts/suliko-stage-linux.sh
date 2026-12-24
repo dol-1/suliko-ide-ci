@@ -135,8 +135,8 @@ if occupied "$stage" && ! occupied "$owner"; then
 fi
 # From here on BB 0.49.0 can be put in place. A newer BB migrates its data in a way
 # that 0.49.0 cannot read (suliko-ide#112), so a newer file here is a reason to stop.
-# Seam for #112: the check of the data itself, for every OS, belongs at this point,
-# before the first change; data can be newer without such a file.
+# D112: data can be newer without such a file, so the data itself is checked too. This is
+# the only way to a new 0.49.0 file below: with a file already in place none is written.
 if ! occupied "$stage"; then
   find_newer_bb
   [[ -z "$newer_bb" ]] || refuse \
@@ -146,6 +146,7 @@ if ! occupied "$stage"; then
     "არაფერი შეცვლილა. აქ უკვე არის უფრო ახალი BB, სავარაუდოდ იმიტომ, რომ BB თავად განახლდა: $newer_bb" \
     'Suliko აქ BB-ს ვერ დააყენებს და ვერ გაასწორებს: ის ისევ BB 0.49.0-ს დააბრუნებდა, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას.' \
     'დეინსტალაციის ბრძანება მუშაობს: ის მხოლოდ Suliko-ს ფაილებს შლის, ეს BB და თქვენი BB მონაცემები კი რჩება. თუ ამ BB ფაილს პირდაპირ გახსნით, Suliko-ს პარამეტრები (გამორთული ტელემეტრია, საკუთარი მონაცემთა საქაღალდე) არ იმოქმედებს.'
+  bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "${SULIKO_BB_DATA:-default}"
 fi
 # The launcher in an older plugin setup starts the old file name. Moving the file
 # under it would break it, and only its own uninstall may change that folder.

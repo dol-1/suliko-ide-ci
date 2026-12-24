@@ -27,6 +27,12 @@ test("fail-closed if own Hello missing, disabled, duplicated or unrecognized",()
    assert.equal(state.lastCategory,"own-hello-not-enabled");
   }
  }
+ // D112: BB keeps a refused plugin enabled=true; status "incompatible" was measured with 0.52.0.
+ for(const status of ["incompatible","starting","error","degraded","disabled","needs-configuration","missing",undefined]){
+  const state=inspect([{id:"suliko-hello",enabled:true,status}]);
+  assert.equal(state.safe,false);assert.equal(state.helloActive,false);
+  assert.equal(state.lastCategory,"own-hello-not-running");
+ }
  checkError([hello,{id:"bb-plugin-suliko-hello",enabled:true}],"duplicate-own-plugin");
  checkError([hello,hello],"duplicate-own-plugin");
 });

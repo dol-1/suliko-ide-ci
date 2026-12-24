@@ -31,6 +31,11 @@ concurrency:
   group: d111-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # D112: the npm package of a newer BB on the data of a real setup. That workflow has its own push
+  # and daily triggers; this call lets a person start both proofs together, also from a branch.
+  newer-bb-on-suliko-data:
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/d112-bb-upgrade-measure.yml
   contract:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: ubuntu-24.04

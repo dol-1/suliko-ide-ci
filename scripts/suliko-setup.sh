@@ -356,6 +356,9 @@ linux_check() {
 
 case "$mode" in
   install)
+    # D112: before any change, refuse BB data that a newer BB has used.
+    data_mode=default; if [[ -n "$plugin_sha" ]]; then data_mode=user-data; fi
+    bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "$data_mode"
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then
@@ -373,7 +376,7 @@ case "$mode" in
     [[ "$EUID" -ne 0 ]] || { printf '%s\n' 'Non-privileged user required; no sudo or service creation.' >&2; exit 2; }
     ensure_managed_cache_path
     # The stage script downloads the verified file itself, after its own refusals.
-    bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --stage
+    SULIKO_BB_DATA="$data_mode" bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-stage-linux.sh" --stage
     if [[ -n "$plugin_sha" ]]; then
       node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
       printf '%s\n' 'D165 Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'

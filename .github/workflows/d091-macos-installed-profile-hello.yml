@@ -162,7 +162,7 @@ jobs:
           node - "$RUNNER_TEMP/d091-macos-hello.json" <<'NODE'
           const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           const own=v.plugins?.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-          if(own?.length!==1||own[0].enabled!==true)throw Error('Hello is not active in actual disposable BB');
+          if(own?.length!==1||own[0].enabled!==true||own[0].status!=='running')throw Error('Hello is not active in actual disposable BB');
           console.log('D091 macOS live own Hello enabled on loopback');
           NODE
           bash scripts/verify-hardened.sh

@@ -288,3 +288,58 @@ scenario("the plugin setup launcher uses the stable name, and only exact old tex
  refused(f,f.uninstall(),"D273 uninstall refused:");
  assert.deepEqual(f.tree(),before);
 });
+const {DatabaseSync}=await import("node:sqlite"),{PINNED_LAST_MIGRATION}=await import("./d112-bb-data-guard.mjs");
+// D112: BB's own data folder after a newer (1) or the same (0) BB used it.
+const bbData=(f,later)=>{
+ fs.mkdirSync(path.join(f.home,".bb"),{recursive:true});
+ const db=new DatabaseSync(path.join(f.home,".bb","bb.db"));
+ db.exec("CREATE TABLE __drizzle_migrations(id SERIAL PRIMARY KEY,hash text NOT NULL,created_at numeric)");
+ db.prepare("INSERT INTO __drizzle_migrations(hash,created_at) VALUES('x',?)").run(PINNED_LAST_MIGRATION+later);db.close();
+};
+const ways=f=>({setup:f.install,preview:()=>f.script("suliko-linux-preview.sh","--install-preview"),stage:()=>f.script("suliko-stage-linux.sh","--stage")});
+const newerData="a newer version of BB has already used the BB data";
+for(const way of ["setup","preview","stage"]){
+ scenario("D112 newer data does not stop the launcher repair of an updated BB, which stays: "+way,f=>{
+  f.fillCache();ok(f.install());f.selfUpdate(f.stage);bbData(f,1);
+  fs.unlinkSync(f.link);
+  const r=ok(ways(f)[way]());
+  assert.equal(f.launch().stdout,"0.52.0|false|unset|a b");assert.ok(!r.all.includes(newerData));
+ });
+ scenario("D112 with newer data no way puts 0.49.0 in place, whatever is left of an install: "+way,f=>{
+  const left={
+   nothing(){},
+   "marker without its file"(){ok(f.install());fs.unlinkSync(f.stage)},
+   "file without its marker"(){ok(f.install());f.selfUpdate(f.stage);fs.unlinkSync(f.owner)},
+   "older names"(){f.old("d298")},
+   "older names, updated away"(){f.old("d298");f.selfUpdate(f.oldStage)}};
+  for(const [name,make] of Object.entries(left)){
+   for(const p of [f.sub,f.cache,f.link,path.join(f.home,".bb")])fs.rmSync(p,{recursive:true,force:true});
+   f.fillCache();make();bbData(f,1);
+   const before=f.tree(),r=ways(f)[way]();
+   assert.notEqual(r.status,0,name+r.all);assert.deepEqual(f.tree(),before,name+r.all);
+   if(!["file without its marker","older names, updated away"].includes(name)||way!=="stage")assert.match(r.all,/newer/,name);
+  }
+ });
+ scenario("D112 same-version data does not stop the first install: "+way,f=>{
+  f.fillCache();bbData(f,0);ok(ways(f)[way]());
+  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+ });
+}
+scenario("D112 a BB file that disappears after setup looked is still not replaced on newer data",f=>{
+ f.fillCache();ok(f.install());bbData(f,1);
+ const stage=path.join(f.tmp,"repo","scripts","suliko-stage-linux.sh");
+ f.put(stage,fs.readFileSync(stage,"utf8").replace("safe_dirs\ncheck_layout\n",'rm -f -- "$stage"\nsafe_dirs\ncheck_layout\n'));
+ refused(f,f.install(),newerData);
+ assert.equal(exists(f.stage),false);
+});
+scenario("D112 a run with the plugin candidate checks its own data also when an updated BB is there",f=>{
+ f.fillCache();ok(f.install());f.selfUpdate(f.stage);bbData(f,1);
+ f.put(path.join(f.tmp,"c.tar.gz"),"x");
+ const run=()=>f.script("suliko-setup.sh","--install","--plugin-sha","a".repeat(64),"--candidate-file",path.join(f.tmp,"c.tar.gz"));
+ // Data that BB opens by itself is not used in this mode; the stand-in candidate is refused later.
+ assert.ok(!run().all.includes(newerData));
+ fs.mkdirSync(f.data,{recursive:true});fs.copyFileSync(path.join(f.home,".bb","bb.db"),path.join(f.data,"bb.db"));
+ const before=f.tree();
+ refused(f,run(),newerData);assert.deepEqual(f.tree(),before);
+ assert.equal(fs.readFileSync(f.stage,"utf8"),bb("0.52.0"));
+});

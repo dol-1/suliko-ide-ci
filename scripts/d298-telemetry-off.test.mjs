@@ -54,6 +54,8 @@ test("D298 Linux suliko-bb-desktop launcher starts BB with telemetry off",
   assert.ok(original.includes("sha='"+pinned+"'"));
   const script=path.join(tmp,"stage.sh");
   fs.writeFileSync(script,original.replace(pinned,sha));
+  // D112: the stage script checks the BB data before it puts a BB in place.
+  for(const f of ["d112-bb-data-check.sh","d112-bb-data-guard.mjs"])fs.copyFileSync(path.join(dir,f),path.join(tmp,f));
   fs.writeFileSync(path.join(cache,asset),probe);
   fs.writeFileSync(path.join(cache,".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
   const root=process.getuid()===0;

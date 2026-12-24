@@ -143,7 +143,7 @@ jobs:
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing installed plugins');
           const hello=value.plugins.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-          if(hello.length!==1||hello[0].enabled!==true)throw Error('Own Hello not enabled');
+          if(hello.length!==1||hello[0].enabled!==true||hello[0].status!=='running')throw Error('Own Hello not enabled');
           NODE
           bash scripts/verify-hardened.sh
           # D134: test the own Hello panel mounted by the actual *official

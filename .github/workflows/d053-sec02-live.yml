@@ -85,7 +85,7 @@ jobs:
           const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(v.plugins)) throw Error('Missing live plugin list');
           const installed=v.plugins.filter(x=>x.id==='suliko-hello' || x.id==='bb-plugin-suliko-hello');
-          if(installed.length!==1||installed[0].enabled!==true) {
+          if(installed.length!==1||installed[0].enabled!==true||installed[0].status!=='running') {
             throw Error('Installed own Hello plugin is not provably enabled');
           }
           console.log('D084 live own Hello plugin enabled, without loading real user data');
