@@ -124,7 +124,7 @@ if(path.basename(process.execPath)==="Uninstall bb.exe"){
  process.exit(mode==="app-fails"||mode==="app-gone-but-failed"?1:0);
 }
 if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
- fs.rmSync(path.join(process.env.LOCALAPPDATA,"SulikoIDE","UserSetup","cli"),{recursive:true});
+ fs.rmSync(path.join(process.env.LOCALAPPDATA,"SulikoIDE","UserSetup","candidate"),{recursive:true});
  process.exit(1);
 }
 `);
@@ -453,6 +453,8 @@ read -r team id <"$app/SIGNER"
 [[ -z "$req" ]] && exit 0
 [[ "$req" = "="* && "$req" = *"identifier \\"$id\\""* && "$req" = *"subject.OU] = \\"$team\\""* ]]
 `);
+ // TERM while the emptied claim folder is removed: the app is already noted as removed.
+ tool("rmdir",`/bin/rmdir "$@"; s=$?\n[[ "\${D299_RMDIR:-}" = term && "$*" = *.suliko-uninstall.* ]] && kill -TERM "$PPID"\nexit $s\n`);
  // The app folder is the only target these two failures apply to.
  tool("rm",`case "\${D292_RM_FAIL:-} $*" in
  respawn*.suliko-owned-bb-*) /bin/rm "$@"; /bin/mkdir -p "$HOME/Applications/bb.app"; exit 0;;
@@ -462,7 +464,7 @@ read -r team id <"$app/SIGNER"
 esac
 exec /bin/rm "$@"
 `);
- tool("node",`[[ -n "\${D292_NODE_VERSION:-}" && "$1" = --version ]] && { echo "$D292_NODE_VERSION"; exit 0; }\n[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/cli"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
+ tool("node",`[[ -n "\${D292_NODE_VERSION:-}" && "$1" = --version ]] && { echo "$D292_NODE_VERSION"; exit 0; }\n[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/candidate"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
  const good=team+" dev.bb.desktop";
  const make=(name,signer,extra={})=>{
   const h=macHome("stub-"+name,name==="current-launcher");
@@ -597,6 +599,12 @@ exec /bin/rm "$@"
   assert(fs.existsSync(path.join(left,"bb.app","Contents","MacOS","bb"))&&fs.existsSync(path.join(p.sub,"UserSetup",".suliko-owned-v1")));
   assert(r.output.includes("then run the uninstall again: "+left)&&!r.output.includes(rerun),"partial rm: advice cannot work");
   console.log("D292_STUB_PARTIAL_RM_REPORTED=PASS");
+ }
+ {
+  const [h,extra]=make("rmdir-interrupted",good,{D299_RMDIR:"term"}),r=uninstall(h,extra);
+  assert(r.status===143&&r.partial,"rmdir interrupt: "+r.output);
+  assert.equal(r.output.split("the BB app (bb.app)").length,2,"app listed twice: "+r.output);
+  console.log("D299_STUB_RMDIR_INTERRUPT_LISTED_ONCE=PASS");
  }
  {
   // A half-deleted plugin setup is refused on a rerun, so do not advise one.

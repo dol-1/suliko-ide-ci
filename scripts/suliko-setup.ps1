@@ -661,6 +661,8 @@ if ($Uninstall) {
     }
     # Last check before the first deletion.
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-uninstall | Out-Null
+    # D299: after exit 3 the plugin helper has already said all there is to say.
+    if ($LASTEXITCODE -eq 3) { exit 3 }
     if ($LASTEXITCODE -ne 0) {
       Write-D273Refusal @("The plugin setup folder is incomplete or holds something that is not Suliko's. Move your own files out of it, then move the folder to the Recycle Bin and run this uninstall again: $d165root",
         "პლაგინების საქაღალდე არასრულია ან მასში არის რაღაც, რაც Suliko-ს არ ეკუთვნის. თქვენი ფაილები იქიდან სხვაგან გადაიტანეთ, შემდეგ ეს საქაღალდე სანაგვეში (Recycle Bin) მოათავსეთ და დეინსტალაცია ხელახლა გაუშვით: $d165root")
@@ -670,6 +672,8 @@ if ($Uninstall) {
     if (-not (Test-BbOutsideSuliko)) { Deny-D293Uninstall 'bb-inside-suliko' $false }
     $deleting = $true; $setupStarted = $true
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --uninstall
+    # This is the first deletion step, so nothing has been removed.
+    if ($LASTEXITCODE -eq 3) { exit 3 }
     if ($LASTEXITCODE -ne 0) { throw 'D165 owned provision cleanup failed' }
     $setupStarted = $false
   }

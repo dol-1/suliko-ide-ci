@@ -299,7 +299,7 @@ d273_stop() {
   local stage="$HOME/.local/share/suliko-ide/$asset"
   if [[ "$mac_deleting" = 1 && -n "$mac_aside" ]]; then
     if [[ -e "$mac_aside/bb.app" ]]; then note_removed "part of the BB app; the rest is in $mac_aside" "BB აპის ნაწილი; დანარჩენი არის საქაღალდეში $mac_aside"
-    else note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'; fi
+    elif [[ "$d273_removed_en" != *'the BB app (bb.app)'* ]]; then note_removed 'the BB app (bb.app)' 'BB აპი (bb.app)'; fi
   fi
   # A signal can arrive between a removal and its note: add a missing one, never one twice.
   if [[ "$mac_tracked" = 2 && ! -e "$mac_owner" && ! -L "$mac_owner" && "$d273_removed_en" != *'record of the BB app'* ]]; then note_removed "Suliko's record of the BB app" 'Suliko-ს ჩანაწერი BB აპზე'; fi
@@ -309,7 +309,7 @@ d273_stop() {
   if [[ "$linux_link" = 1 && ! -e "$HOME/.local/bin/suliko-bb-desktop" && ! -L "$HOME/.local/bin/suliko-bb-desktop" ]]; then note_removed 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
   if [[ "$linux_staged" = 1 && ! -e "$stage" ]]; then note_removed 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
   if [[ "$cache_present" = 1 && ! -e "$destination" ]]; then note_removed 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
-  if [[ -z "$d273_removed_en" ]]; then d273_refusal; exit "$code"; fi
+  if [[ -z "$d273_removed_en" ]]; then [[ "$code" = 3 ]] || d273_refusal; exit "$code"; fi
   if [[ "$asset" = *.dmg && ( -e "$mac_app" || -L "$mac_app" ) ]]; then note_kept 'bb.app in ~/Applications' 'bb.app საქაღალდეში ~/Applications'; fi
   if [[ "$asset" = *.AppImage && ( -e "$stage" || -L "$stage" ) ]]; then note_kept 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
   if [[ "$linux_link" = 1 && ( -e "$HOME/.local/bin/suliko-bb-desktop" || -L "$HOME/.local/bin/suliko-bb-desktop" ) ]]; then note_kept 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
@@ -319,10 +319,15 @@ d273_stop() {
   # Advise a rerun only where it can succeed.
   advice_en='Quit BB completely, wait a minute and run the same uninstall command again; if it is refused again, leave the remaining files as they are. There is no Suliko support channel yet.'
   advice_ka='სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე ბრძანება ხელახლა გაუშვით; თუ კვლავ უარს მიიღებთ, დარჩენილი ფაილები უცვლელად დატოვეთ. Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.'
+  local setup_check=0
+  d165_check 2>/dev/null || setup_check=$?
   if [[ "$asset" = *.dmg ]] && mac_find_leftover; then
     advice_en="Move this folder to the Trash, then run the uninstall again: $mac_leftover"
     advice_ka="გადაიტანეთ ეს საქაღალდე სანაგვეში და შემდეგ დეინსტალაცია ხელახლა გაუშვით: $mac_leftover"
-  elif ! d165_check 2>/dev/null; then
+  elif [[ "$setup_check" = 3 ]]; then
+    advice_en='Follow the step in the plugin setup message above, then run the same uninstall command again.'
+    advice_ka='შეასრულეთ ზემოთ, პლაგინების საქაღალდის შესახებ შეტყობინებაში მითითებული ნაბიჯი და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით.'
+  elif [[ "$setup_check" != 0 ]]; then
     advice_en="A new run would be refused because the plugin setup is incomplete or changed. If you keep no files of your own in it, move this folder to the Trash, then run the uninstall again: $d165_root"
     advice_ka="ხელახალ გაშვებაზე უარს მიიღებთ, რადგან პლაგინების საქაღალდე არასრულია ან შეცვლილია. თუ მასში თქვენი ფაილები არ გაქვთ, გადაიტანეთ ეს საქაღალდე სანაგვეში და შემდეგ დეინსტალაცია ხელახლა გაუშვით: $d165_root"
   elif ! cache_check 2>/dev/null || ! linux_check 2>/dev/null; then
@@ -420,7 +425,8 @@ case "$mode" in
         { printf '%s\n' 'D165 cannot safely uninstall owned plugin: reviewed Node unavailable' \
             'D273 uninstall refused: the Suliko plugin setup can only be removed with Node.js 22.19.0, which was not found. This does not mean that BB or any Suliko file changed. Nothing was deleted. Install or select Node.js 22.19.0 and run the same uninstall command again.' \
             'D273 დეინსტალაციაზე უარი: Suliko-ს პლაგინების საქაღალდის წასაშლელად საჭიროა Node.js 22.19.0, რომელიც ვერ მოიძებნა. ეს არ ნიშნავს, რომ BB ან Suliko-ს რომელიმე ფაილი შეიცვალა. არაფერი წაშლილა. დააყენეთ ან აირჩიეთ Node.js 22.19.0 და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
-      d165_check || { d273_refusal; exit 1; }
+      # D299: after exit 3 the plugin helper has already said all there is to say.
+      d165_check || { [[ $? != 3 ]] || exit 3; d273_refusal; exit 1; }
     fi
     if [[ "$asset" = *.dmg ]]; then
       mac_uninstall_check || { d273_refusal; exit 1; }
@@ -443,7 +449,8 @@ case "$mode" in
     fi
     if [[ "$d165_present" = 1 ]]; then
       d165_started=1
-      node "$script_dir/d165-user-provision.mjs" --uninstall || d273_stop
+      node "$script_dir/d165-user-provision.mjs" --uninstall ||
+        { [[ $? != 3 ]] || { d165_started=0; d273_stop 3; }; d273_stop; }
       # An unmarked setup folder is preserved by the helper; do not claim it is gone.
       if [[ ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
       d165_started=0

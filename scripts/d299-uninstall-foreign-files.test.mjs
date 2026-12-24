@@ -18,7 +18,7 @@ const hello=["package.json","app.test.tsx","app.tsx","i18n.test.tsx","i18n.ts","
 const npmTree=["package.json","package-lock.json","node_modules/.package-lock.json","node_modules/bb-app/package.json",
  "node_modules/bb-app/server/dist/start-server.js","node_modules/@parcel/watcher/index.js","node_modules/npm/node_modules/abbrev/a.js",
  "node_modules/.bin/bb","node_modules/.bin/bb.cmd","node_modules/.bin/bb.ps1"].map(x=>"cli/"+x);
-const runtime=["dist/server.js.map","dist/server.meta.json","dist/.stage-Ab12Cd/app.js",".DS_Store"].map(x=>"candidate/suliko-hello/"+x)
+const runtime=["dist/server.js.map","dist/server.meta.json","dist/.stage-Ab12Cd/app.js","dist/package.json","dist/.stage-Ab12Cd/package.json",".DS_Store"].map(x=>"candidate/suliko-hello/"+x)
  .concat("cli/.DS_Store","cli/node_modules/Thumbs.db","candidate/desktop.ini");
 
 function fixture(){
@@ -46,7 +46,7 @@ function fixture(){
  }
  fs.mkdirSync(data,{recursive:true});fs.writeFileSync(path.join(data,"keep"),"user");
  const own=()=>{if(root)assert.equal(spawnSync("chown",["-R","-h","65534:65534",tmp]).status,0);};
- return {tmp,setup,put,
+ return {tmp,repo,home,setup,put,own,
   inventory(entries){put(".suliko-inventory-v1.json",typeof entries==="string"?entries:JSON.stringify(entries));},
   snapshot:()=>fs.readdirSync(setup,{recursive:true}).sort(),
   run(mode){
@@ -62,7 +62,8 @@ function refused(f,name){
  const before=f.snapshot();
  for(const mode of ["--check-uninstall","--uninstall"]){
   const r=f.run(mode);
-  assert.equal(r.status,1,mode+": "+r.stdout+r.stderr);
+  // Exit 3: the setup scripts add no refusal text of their own.
+  assert.equal(r.status,3,mode+": "+r.stdout+r.stderr);
   assert.match(r.stderr,/D165_SAFE_PROVISION_CAUSE=unexpected-setup-content-preserved /);
   assert.match(r.stderr,/did not put there, so nothing in it was deleted\. Move/);
   assert.match(r.stderr,/Suliko-ს არ ჩაუდია, ამიტომ იქ არაფერი წაშლილა/);
@@ -110,8 +111,64 @@ scenario("D299 with an inventory: refuses a file inside an npm package",f=>{
  f.inventory([...new Set(all)]);f.put("cli/node_modules/bb-app/my-bb","user");
  refused(f,"cli/node_modules/bb-app/my-bb");
 });
-scenario("D299 an unreadable inventory deletes nothing",f=>{
- f.inventory("{not json");
+for(const [name,text] of [["no JSON","{not json"],["an object",'{"cli":1}'],["a string",'"cli"'],["a number in it",'["cli",1]']])
+scenario("D299 a damaged inventory ("+name+") deletes nothing and says so",f=>{
+ f.inventory(text);
+ const before=f.snapshot();
+ for(const mode of ["--check-uninstall","--uninstall"]){
+  const r=f.run(mode);
+  assert.equal(r.status,3,r.stdout+r.stderr);
+  assert.match(r.stderr,/D165_SAFE_PROVISION_CAUSE=invalid-setup-inventory /);
+  assert.match(r.stderr,/list of its own plugin setup files is damaged, so nothing in the plugin setup folder was deleted\./);
+  assert.match(r.stderr,/სია დაზიანებულია, ამიტომ პლაგინების საქაღალდეში არაფერი წაშლილა/);
+  assert.deepEqual(f.snapshot(),before);
+ }
+});
+scenario("D299 OS metadata that the user's file browser left in the folder itself does not block",f=>{
+ for(const n of [".DS_Store","Thumbs.db","desktop.ini"])f.put(n);
+ removed(f);
+});
+scenario("D299 a folder named like OS metadata in the folder itself is still refused",f=>{
+ f.put(".DS_Store/mine","user");
  const before=f.snapshot(),r=f.run("--uninstall");
  assert.equal(r.status,1,r.stdout);assert.deepEqual(f.snapshot(),before);
+});
+scenario("D299 a rerun finishes after cli was already removed",f=>{
+ fs.rmSync(path.join(f.setup,"cli"),{recursive:true});
+ removed(f);
+});
+scenario("D299 a missing candidate folder is still refused",f=>{
+ fs.rmSync(path.join(f.setup,"candidate"),{recursive:true});
+ const before=f.snapshot(),r=f.run("--uninstall");
+ assert.equal(r.status,1,r.stdout);assert.deepEqual(f.snapshot(),before);
+});
+// The real setup script around the helper. Its only change: the Node version it asks for.
+function script(f,env={}){
+ const name=win?"suliko-setup.ps1":"suliko-setup.sh",file=path.join(f.repo,"scripts",name),source=fs.readFileSync(file,"utf8");
+ assert.ok(source.includes("'v22.19.0'")||source.includes('"v22.19.0"'));
+ fs.writeFileSync(file,source.replaceAll("v22.19.0",process.version));
+ const profile=path.join(f.tmp,"profile");fs.mkdirSync(profile,{recursive:true});
+ f.own();
+ return spawnSync(win?"pwsh":"bash",win?["-NoProfile","-NonInteractive","-File",file,"-Uninstall"]:[file,"--uninstall"],
+  {cwd:f.tmp,encoding:"utf8",timeout:60000,env:{...process.env,HOME:f.home,LOCALAPPDATA:f.home,USERPROFILE:profile,...env},...(root?{uid:65534,gid:65534}:{})});
+}
+const onlyD299=r=>{
+ assert.equal(r.status,3,r.stdout+r.stderr);
+ assert.match(r.stderr,/Suliko uninstall stopped:/);
+ assert.doesNotMatch(r.stdout+r.stderr,/D273|BB self-update|Recycle Bin/);
+};
+scenario("D299 the setup script adds no refusal text of its own",f=>{
+ f.put("cli/mine","user");
+ const before=f.snapshot();
+ onlyD299(script(f));
+ assert.deepEqual(f.snapshot(),before);
+});
+test("D299 the same when the item appears after the script's first check",{skip:win},()=>{
+ const f=fixture();
+ try{
+  const bin=path.join(f.tmp,"bin");fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin,"node"),'#!/bin/bash\n[[ "$2" = --uninstall ]] && : >"'+path.join(f.setup,"cli","late")+'"\nexec "'+process.execPath+'" "$@"\n',{mode:0o755});
+  onlyD299(script(f,{PATH:bin+path.delimiter+process.env.PATH}));
+  assert.ok(fs.existsSync(path.join(f.setup,"cli","late"))&&fs.existsSync(path.join(f.setup,"cli","package.json")));
+ }finally{f.remove()}
 });

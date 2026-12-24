@@ -24,7 +24,7 @@ const safeProvisionCauses=new Set([
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
  "staged-candidate-digest-mismatch","staged-candidate-nonregular",
- "modified-launcher-preserved","unexpected-setup-content-preserved","persist-telemetry-off-failed","unusable-bb-env-file"
+ "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 function fatalProvision(err){
@@ -35,7 +35,8 @@ function fatalProvision(err){
  if(category==="stock-startup-not-settled")startupAdvice("unfinished");
  if(category==="stock-plugin-state-unreadable")startupAdvice("unreadable");
  if(category==="stock-plugin-state-unrecognized")startupAdvice("unrecognized");
- process.exit(1);
+ // D299: 3 says that the printed text is complete; the setup scripts add none of their own.
+ process.exit(["unexpected-setup-content-preserved","invalid-setup-inventory"].includes(category)?3:1);
 }
 // D297: fixed text without the user's own paths. The uninstall step is needed because
 // Windows and macOS refuse to install over the BB app that this run already installed.
@@ -189,7 +190,7 @@ function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
 // Names only, never content: BB rewrites build output in place (dist/app.meta.json).
 const osMetadata=new Set([".DS_Store","Thumbs.db","desktop.ini"]);
 // BB builds into the path plugin's dist folder whenever it loads it.
-const bbBuild=/^candidate\/suliko-hello\/dist(\/\.stage-[A-Za-z0-9]{6})?(\/(app\.(js|css|meta\.json)|server\.(js|js\.map|meta\.json)))?$/;
+const bbBuild=/^candidate\/suliko-hello\/dist(\/\.stage-[A-Za-z0-9]{6})?(\/(package\.json|app\.(js|css|meta\.json)|server\.(js|js\.map|meta\.json)))?$/;
 // Lists tree entries; one that keep() answers false for is listed but not entered.
 function listTree(folder,rel,keep=()=>true,found=[]){
  for(const ent of fs.readdirSync(folder,{withFileTypes:true})){
@@ -218,21 +219,31 @@ function legacyContent(){
  }
  return {known,packages};
 }
+const setupFolder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
+function readInventory(){
+ let list;
+ try{list=JSON.parse(readRegular(inventoryFile).toString("utf8"))}catch{}
+ if(Array.isArray(list)&&list.every(x=>typeof x==="string"))return new Set(list);
+ console.error("Suliko uninstall stopped: Suliko's list of its own plugin setup files is damaged, so nothing in the plugin setup folder was deleted. "+
+  "If you keep no files of your own in it, move this folder to the "+(win?"Recycle Bin":"Trash")+" and run the same uninstall command again: "+setupFolder);
+ console.error("Suliko-ს დეინსტალაცია შეჩერდა: Suliko-ს მიერ შედგენილი, პლაგინების საქაღალდის ფაილების სია დაზიანებულია, ამიტომ პლაგინების საქაღალდეში არაფერი წაშლილა. "+
+  "თუ ამ საქაღალდეში თქვენი ფაილები არ გაქვთ, გადაიტანეთ ის სანაგვეში"+(win?" (Recycle Bin)":"")+" და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით: "+setupFolder);
+ fail("invalid-setup-inventory");
+}
 function assertOnlySetupContent(){
  let known,packages=new Set();
- if(fs.existsSync(inventoryFile))known=new Set(JSON.parse(readRegular(inventoryFile).toString("utf8")));
+ if(fs.existsSync(inventoryFile))known=readInventory();
  else({known,packages}=legacyContent());
  const expected=name=>known.has(name)||bbBuild.test(name);
  const enter=name=>expected(name)&&!packages.has(name);
- const foreign=[[prefix,"cli"],[candidateRoot,"candidate"]].flatMap(([folder,rel])=>listTree(folder,rel,enter))
+ const foreign=[[prefix,"cli"],[candidateRoot,"candidate"]].flatMap(([folder,rel])=>fs.existsSync(folder)?listTree(folder,rel,enter):[])
   .filter(name=>!expected(name));
  if(!foreign.length)return;
- const folder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
  const list=foreign.sort().slice(0,10).map(x=>JSON.stringify(x)).join(", ")+(foreign.length>10?" (+"+(foreign.length-10)+")":"");
  console.error("Suliko uninstall stopped: the plugin setup folder holds items that Suliko did not put there, so nothing in it was deleted. "+
-  "Move them out of that folder and run the same uninstall command again. Folder: "+folder+" Items: "+list);
+  "Move them out of that folder and run the same uninstall command again. Folder: "+setupFolder+" Items: "+list);
  console.error("Suliko-ს დეინსტალაცია შეჩერდა: პლაგინების საქაღალდეში არის ისეთი რამ, რაც იქ Suliko-ს არ ჩაუდია, ამიტომ იქ არაფერი წაშლილა. "+
-  "გადაიტანეთ ისინი ამ საქაღალდიდან სხვაგან და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. საქაღალდე: "+folder+" ობიექტები: "+list);
+  "გადაიტანეთ ისინი ამ საქაღალდიდან სხვაგან და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. საქაღალდე: "+setupFolder+" ობიექტები: "+list);
  fail("unexpected-setup-content-preserved");
 }
 if(args.mode==="dry-run"){
@@ -246,24 +257,31 @@ if(args.mode==="dry-run"){
    const m=readRegular(marker,500).toString("utf8").trim();
    if(!/^SULIKO-IDE-OWN-PROVISION-v1 [a-f0-9]{64}$/.test(m))fail("unrecognized-setup-owner-marker");
    const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1",path.basename(inventoryFile)]);
-   const names=fs.readdirSync(root);
-   if(names.some(x=>!allowed.has(x)))fail("foreign-setup-root-file-preserved");
+   // A file browser can leave its metadata here while the user follows a refusal.
+   const metadata=[];
+   for(const ent of fs.readdirSync(root,{withFileTypes:true})){
+    if(allowed.has(ent.name))continue;
+    if(!ent.isFile()||!osMetadata.has(ent.name))fail("foreign-setup-root-file-preserved");
+    metadata.push(path.join(root,ent.name));
+   }
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
    // Byte comparison: decoding would map different invalid bytes to one text.
    const launchBytes=readRegular(launch,2000);
    if(![launcherText(),launcherText(true)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
     fail("modified-launcher-preserved");
    for(const f of [prefix,candidateRoot]){
-    if(!isManaged(f))fail("foreign-subtree-preserved");
+    // cli is removed first, so a removal that stopped half way can have left none.
+    if(!isManaged(f)&&(f!==prefix||fs.lstatSync(f,{throwIfNoEntry:false})))fail("foreign-subtree-preserved");
    }
    assertOnlySetupContent();
    if(args.mode==="check-uninstall")console.log("D292_OWNED_PROVISION_REMOVABLE; nothing deleted.");
    else{
     // Nothing under UserData is deleted; this is deliberately user-owned.
-    for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true});
+    for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true,force:true});
     fs.unlinkSync(launch);
     fs.rmSync(inventoryFile,{force:true});
     fs.unlinkSync(marker);
+    for(const f of metadata)fs.unlinkSync(f);
     fs.rmdirSync(root);
     console.log("D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED; USER_BB_DATA_PRESERVED");
    }
