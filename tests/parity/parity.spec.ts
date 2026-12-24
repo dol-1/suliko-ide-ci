@@ -1,11 +1,41 @@
 // D256 exact-head convergence: one push covers all affected gate paths; targeted 25a4cd0b proof is not transferable.
 // D256 exact-head fan-in: native E1, teardown and SDK evidence share one source head.
 // D256 full fan-in: retain unchanged strict QA journeys alongside native cleanup and SDK gates.
-import { _electron, chromium, expect, test as base, type Page } from "@playwright/test";
+import { _electron, chromium, expect, test as base, type Locator, type Page } from "@playwright/test";
 import { basename, join } from "node:path";
 import { chmod, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
+
+// BB 0.52.0 replaced "Skip setup" with four required setup steps. Walk them like
+// a user without an agent: no sign-in, no install, no repository import.
+async function finishStepwiseSetup(page: Page, setup: Locator) {
+  const step = async (title: string, button: string) => {
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole("button", { name: button, exact: true }).click();
+  };
+  await step("Connect a coding agent", "Continue");
+  // BB preselects recent repositories of the host and then offers "Import N
+  // projects" instead of "Continue". Clear them: only qa01-* may be enrolled.
+  const importRepos = page.getByRole("button", { name: /^Import \d+ projects?$/ });
+  await expect(page.getByRole("heading", { name: "Add your projects", exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(importRepos.or(page.getByRole("button", { name: "Continue", exact: true })))
+    .toBeEnabled({ timeout: 30000 });
+  if (await importRepos.isVisible()) {
+    const all = page.getByRole("checkbox", { name: "Select all projects", exact: true });
+    if (await all.isVisible()) await all.click();
+    await page.getByRole("checkbox", { name: "Clear project selection", exact: true }).click();
+  }
+  await step("Add your projects", "Continue");
+  await step("Make bb yours", "Continue");
+  // BB hides the setup before the server has saved it. Wait for the save, or
+  // closing this client can lose it and the next journey starts in setup again.
+  const saved = page.waitForResponse((response) => response.request().method() === "PUT" &&
+    new URL(response.url()).pathname === "/api/v1/settings/general", { timeout: 15000 });
+  await Promise.all([saved, step("Use bb away from this computer", "Start using bb")]);
+  expect((await saved).ok()).toBe(true);
+  await expect(setup).toBeHidden({ timeout: 15000 });
+}
 
 // Optional stock BB first-run setup offers an explicit, supported Skip setup
 // action. In a synthetic provider-free CI fixture take that path, never submit
@@ -19,7 +49,10 @@ async function enterProviderFreeShell(page: Page) {
   // strict assertions: an unready client now FAILS explicitly.
   await projects.waitFor({ state: "visible", timeout: 45000 });
   const skip = page.getByRole("button", { name: /skip setup/i }).first();
+  // 0.49.0 also has "Setup steps", so the skip action must be checked first.
+  const setup = page.getByRole("navigation", { name: "Setup steps", exact: true });
   if (await skip.isVisible().catch(() => false)) await skip.click();
+  else if (await setup.isVisible()) await finishStepwiseSetup(page, setup);
   // Enroll ONLY the generated qa01-* project in the client UI: BB's thread
   // creation UI is project-scoped. No third-party provider, token or host used.
   // Stock BB retains the selected project across new attached Desktop windows.
