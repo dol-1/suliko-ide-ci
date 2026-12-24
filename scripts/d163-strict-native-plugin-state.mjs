@@ -28,3 +28,15 @@ export function inspectStrictNativePluginState(plugins){
  return {safe:offenders.length===0&&helloActive,forbiddenOffenders:offenders,
   helloPresent,helloActive,lastCategory};
 }
+// After a restart BB lists its plugins before it has loaded them, so Hello can be enabled but not
+// running yet. Only that one state is waited out. A forbidden plugin that is not fully off, or a
+// missing Hello, ends the wait at once: the caller sees the unsafe state. The caller does the IO.
+export async function waitForStrictState({read,sleep,tries=40,pause=1500}){
+ let state;
+ for(let i=0;i<tries;i++){
+  if(i)await sleep(pause);
+  state=inspectStrictNativePluginState(await read());
+  if(state.safe||state.lastCategory!=="own-hello-not-running"||state.forbiddenOffenders.length)return state;
+ }
+ return state;
+}
