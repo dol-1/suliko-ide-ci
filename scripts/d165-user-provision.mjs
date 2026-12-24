@@ -350,7 +350,7 @@ if(args.mode==="dry-run"){
   const rootManifestBytes=readRegular(path.join(lockRoot,"package.json"),10000);
   const lockBytes=readRegular(path.join(lockRoot,"package-lock.json"),200000);
   if(sha("sha256").update(lockBytes).digest("hex")!==
-    "f31092f27b9a982793c19741d7ff13f8e8eaf05a4d9a1f6464968dc150c620df")
+    "a403ccc4d46028b5df665787e7b0f128c848abf111f7685c72da092b9025f72b")
     fail("unreviewed-npm-lock-source");
   const rootManifest=JSON.parse(rootManifestBytes.toString("utf8"));
   const lock=JSON.parse(lockBytes.toString("utf8"));
