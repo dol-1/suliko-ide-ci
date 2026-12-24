@@ -65,7 +65,7 @@ bash scripts/suliko-setup.sh --uninstall
 
 Windows 2025 (execute only in isolated non-admin public runner against verified **NotSigned** official BB; never bypass SmartScreen on personal devices):
 
-**Warning, also for `v0.1.0-rc.1`: on Windows, this install can remove a BB that you already have.** BB's own installer, which Suliko runs, first uninstalls the BB registered for your Windows user, wherever it is. Files that you stored inside that BB folder are lost with it. In the [measured case](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) BB's data outside the program folder was kept. Do not run the install on a computer that has your own BB. This is a known open problem (D293).
+**Warning for `v0.1.0-rc.1`: on Windows, this install can remove a BB that you already have.** BB's own installer, which Suliko runs, first uninstalls the BB registered for your Windows user, wherever it is. Files that you stored inside that BB folder are lost with it. In the [measured case](https://github.com/dol-1/suliko-ide-ci/actions/runs/51284646882) BB's data outside the program folder was kept. If you install your own BB after Suliko, the uninstall of rc.1 can remove that copy. Do not run rc.1 on a computer that has your own BB. This problem (D293) stays in the published rc.1 tag. The unreleased source refuses in these cases, as described in the uninstall section below.
 
 The Windows commands on this page need PowerShell 7 (`pwsh`). In Windows PowerShell 5.1 the current script stops at once and says so.
 
@@ -78,18 +78,19 @@ The D218 regression compares these exact KA/EN commands with the immutable tag's
 
 ## Uninstall: what is removed, and when Suliko refuses
 
-**Unreleased change (D273/D292), not part of `v0.1.0-rc.1`.** The rc.1 commands above run that tag's own scripts, which do not have the checks and messages described here.
+**Unreleased change (D273/D292/D293), not part of `v0.1.0-rc.1`.** The rc.1 commands above run that tag's own scripts, which do not have the checks and messages described here.
 
 The uninstall checks everything it tracks before the first deletion. Suliko does not delete BB user data (`UserData`).
 
 - **macOS:** Suliko removes `~/Applications/bb.app` only if its own marker is there and the app has a valid signature of the pinned BB publisher and BB's bundle identifier. A BB that has updated itself passes this check and **is removed**. **So is your own official BB, if you put it at that same path.** To keep it, move it to another folder before you uninstall.
-- **Windows:** the SHA-256 of BB's uninstaller in Suliko's folder must match the one recorded at installation; `bb.exe` itself is not compared. If it matches, the BB in that folder is removed, including an updated copy. Known open problem (D293): the install can remove a BB that you already had (see the warning above), and if you installed your own BB after Suliko, this uninstall can remove that copy.
+- **Windows, uninstall:** Suliko removes BB only if the BB registered in Windows is the one in Suliko's folder and that copy still matches the record made at setup. The record covers the SHA-256 of BB's uninstaller and marks that show whether `bb.exe` or the uninstaller was replaced; the contents of `bb.exe` are not compared. A BB that was installed again or updated in that folder no longer matches, so the uninstall is refused and that BB stays. The same applies to a copy installed by an older Suliko script, including rc.1.
+- **Windows, install:** Suliko refuses if a BB is already registered in Windows outside its own folder, or if a shortcut named `bb` on your desktop or in your Start menu does not open Suliko's BB. Your BB and the shortcut stay unchanged. Not tested yet: a standard (non-administrator) account, and BB running during the install.
 - **Linux:** the AppImage must match its pinned SHA-256, so a file changed in place is refused. An update that BB saved under a different file name is left in place without a message.
 
-If you already deleted the downloaded installer, or the BB app on macOS, the uninstall still works. **On Windows, if you already removed the BB app, for example in Windows Settings, the uninstall is currently refused;** nothing is deleted then.
+If you already deleted the downloaded installer, or the BB app on macOS, the uninstall still works. On Windows it also works if you removed BB in Windows Settings: Suliko then cleans up only its own remaining files. If you only deleted BB's folder by hand, BB is still registered in Windows and the uninstall is refused; the message says how to continue. If you installed your own BB outside Suliko's folder and Suliko's copy is gone, the uninstall cleans up only Suliko's own files and does not touch your BB. If your BB is registered inside Suliko's folder, or its location cannot be determined with certainty, the uninstall is refused and nothing is deleted. These cleanups also work for a copy that rc.1 installed.
 
-**If the script prints "uninstall refused",** a check failed before any deletion. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
+**If the script prints "uninstall refused",** a check failed and nothing was deleted, unless the message says otherwise. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
 
 1. Follow only the step that the message gives, for example: quit BB and run the uninstall again, or move the named item to the Trash (Recycle Bin on Windows) and run it again. Suliko does not repair the installation or force a deletion by itself.
-2. If the message gives no such step, or says to use support, stop there and leave the remaining files as they are. There is no public support channel yet.
+2. If the message gives no such step, the step does not help, or the message says to use support, stop there and leave the remaining files as they are. There is no public support channel yet.
 3. Do not edit a Suliko marker, and do not delete `UserData` or a BB that Suliko did not install.

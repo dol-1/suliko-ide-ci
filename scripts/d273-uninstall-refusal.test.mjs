@@ -90,9 +90,29 @@ if(win){
  // F-02/F-03: real script, synthetic files. The "uninstaller" is a copy of the
  // Node.js binary running this test; a preload script decides what it does, and
  // can make the plugin-setup cleanup fail half way. No BB program is executed.
+ // D293: the uninstall also needs BB's registration in Windows and the witness of Suliko's own copy.
+ // The registration is the runner's real HKCU, so it must be absent before and is removed after each run.
+ const bbKeys=["HKCU\\Software\\","HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"].map(x=>x+"2d84d6a4-3903-54d3-a782-c944fbc4ea95");
+ const reg=(...args)=>{const r=spawnSync("reg",args,{encoding:"utf8",timeout:30000,windowsHide:true});assert(!r.error,"reg.exe did not run");return r.status===0;};
+ const unregister=()=>{for(const key of bbKeys)if(reg("query",key))assert(reg("delete",key,"/f"),"fixture registration left behind");};
+ const register=target=>{
+  assert(reg("add",bbKeys[0],"/v","InstallLocation","/d",target,"/f"));
+  assert(reg("add",bbKeys[1],"/v","UninstallString","/d",'"'+path.join(target,"Uninstall bb.exe")+'" /currentuser',"/f"));
+ };
+ for(const key of bbKeys)assert(!reg("query",key),"runner not clean: BB already registered");
+ process.on("exit",unregister);
+ // Independent of the product code: Node reads the same 64-bit NTFS file ID as the inode number.
+ const fileId=f=>BigInt.asUintN(64,fs.statSync(f,{bigint:true}).ino).toString(16).padStart(16,"0");
  const hook=path.join(root,"hook.cjs"),asset="bb-0.49.0-x64.exe",sha="201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f";
  put(hook,`const fs=require("node:fs"),path=require("node:path"),mode=process.env.D273_HOOK,dir=path.dirname(process.execPath);
 if(path.basename(process.execPath)==="Uninstall bb.exe"){
+ if(mode==="app-gone-fully"){
+  // A running program cannot be deleted on Windows, but it can be moved away.
+  fs.renameSync(process.execPath,path.join(process.env.LOCALAPPDATA,"moved-uninstaller.exe"));
+  fs.rmSync(dir,{recursive:true});
+  for(const key of ${JSON.stringify(bbKeys)})require("node:child_process").spawnSync("reg",["delete",key,"/f"]);
+  process.exit(1);
+ }
  if(mode!=="app-fails")fs.rmSync(path.join(dir,"bb.exe"));
  process.exit(mode==="app-fails"||mode==="app-gone-but-failed"?1:0);
 }
@@ -110,14 +130,21 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   put(path.join(target,"bb.exe"),"synthetic not executable");
   const uninstaller=path.join(target,"Uninstall bb.exe");
   fs.copyFileSync(process.execPath,uninstaller);
-  put(path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256"),"SULIKO-IDE-USER-NSIS-v2 "+asset+" "+sha+" uninstaller-sha256="+crypto.createHash("sha256").update(fs.readFileSync(uninstaller)).digest("hex")+"\n");
+  const record="SULIKO-IDE-USER-NSIS-v2 "+asset+" "+sha+" uninstaller-sha256="+crypto.createHash("sha256").update(fs.readFileSync(uninstaller)).digest("hex"),copy=crypto.randomBytes(16).toString("hex");
+  put(path.join(sub,".suliko-installed-bb-0.49.0-x64.sha256"),record+"\n");
+  for(const f of [path.join(target,"bb.exe"),uninstaller])fs.writeFileSync(f+":suliko-installed-copy",copy);
+  put(path.join(target,".suliko-installed-copy"),record+" bb="+fileId(path.join(target,"bb.exe"))+" uninstaller="+fileId(uninstaller)+" copy="+copy+"\n");
   put(path.join(sub,"Cache",".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
   return {home,local,sub,target,profile,payload:path.join(sub,"Cache",asset),setup:path.join(sub,"UserSetup")};
  };
  const run=(h,mode="")=>{
+  // BB's folder and its registration come and go together.
+  if(h.nested||fs.existsSync(h.target))register(h.nested??h.target);
   const r=spawnSync("pwsh",["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"],{env:{...e,HOME:h.home,USERPROFILE:h.profile,LOCALAPPDATA:h.local,APPDATA:path.join(h.home,"Roaming"),D273_HOOK:mode,NODE_OPTIONS:((e.NODE_OPTIONS??"")+" --require "+hook.replaceAll("\\","/")).trim()},encoding:"utf8",timeout:120000,windowsHide:true});
+  unregister();
   assert(!r.error&&r.signal===null&&typeof r.status==="number");
   const output=r.stdout+"\n"+r.stderr;
+  assert(!output.includes("Suliko setup stopped.")&&output.includes("D293 uninstall refused:")===!!h.nested,"another closing text was printed: "+output);
   // PowerShell may wrap an error message; compare its text without gutters.
   return {status:r.status,output,flat:output.replace(/\x1b\[[0-9;]*m|[\s|]/g,""),
    refused:output.includes("D273 uninstall refused:")&&output.includes("D273 დეინსტალაციაზე უარი:"),
@@ -154,6 +181,9 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
  {
   const h=make("cached-installer-changed");put(h.payload,"changed");
   refusedUntouched("cached-installer-changed",h,"SHA-256 mismatch");
+  // The step that the refusal names must work.
+  fs.renameSync(h.payload,path.join(h.home,"foreign-bb","trashed"));
+  removed("cached-installer-trashed",h);
   const d=make("cached-installer-directory");fs.mkdirSync(d.payload);
   refusedUntouched("cached-installer-directory",d,"Expected a regular file");
   // A link whose target is gone is redirected, not missing.
@@ -164,6 +194,8 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   // F-02: the plugin setup is checked before the first deletion, not during it.
   const h=make("foreign-setup-file");put(path.join(h.setup,"user-file.txt"),"user");
   refusedUntouched("foreign-setup-file",h,"D165 owned provision check failed");
+  fs.renameSync(h.setup,path.join(h.home,"foreign-bb","trashed"));
+  removed("foreign-setup-trashed",h);
  }
  {
   // F-02: BB's uninstaller fails after the plugin setup is gone; the advised rerun works.
@@ -183,6 +215,43 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   const h=make("app-gone-but-failed"),r=incomplete("app-gone-but-failed",h,"app-gone-but-failed",
    ["Already removed: the Suliko plugin setup (UserSetup); the BB app (InstalledBB), possibly only in part. Preserved: BB user data (UserData).","A new run would be refused"],["ხელახალ გაშვებაზე უარს მიიღებთ"]);
   assert(!r.output.includes(rerun));
+ }
+ {
+  // D293: BB and its registration are gone although its uninstaller reported an error: the
+  // advised rerun finishes. The same holds when the user removed BB in Windows Settings.
+  const h=make("app-gone-fully");
+  incomplete("app-gone-fully",h,"app-gone-fully",["Already removed: the Suliko plugin setup (UserSetup); the BB app (InstalledBB). Preserved: BB user data (UserData).",rerun],["უკვე წაშლილია: Suliko-ს პლაგინების საქაღალდე (UserSetup); BB აპი (InstalledBB)."]);
+  assert(!fs.existsSync(h.target));
+  removed("app-gone-fully-rerun",h);
+  const s=make("app-removed-by-user");fs.rmSync(s.target,{recursive:true});
+  removed("app-removed-by-user",s);
+  // R-01: the same with the exact record of v0.1.0-rc.1, including its plugin setup and cache.
+  const old=make("rc1-removed-by-user");fs.rmSync(old.target,{recursive:true});
+  fs.writeFileSync(path.join(old.sub,".suliko-installed-bb-0.49.0-x64.sha256"),"SULIKO-IDE-USER-NSIS-v1 "+asset+" "+sha+"\r\n");
+  removed("rc1-removed-by-user",old);
+ }
+ for(const record of ["v2","v1"]){
+  // S-01: Suliko's BB is gone and the user's own BB is registered inside the plugin setup, which the
+  // cleanup deletes recursively. Refused, and every file is still there.
+  const h=make("nested-bb-"+record);fs.rmSync(h.target,{recursive:true});
+  if(record==="v1")fs.writeFileSync(path.join(h.sub,".suliko-installed-bb-0.49.0-x64.sha256"),"SULIKO-IDE-USER-NSIS-v1 "+asset+" "+sha+"\r\n");
+  h.nested=path.join(h.setup,"cli","bb");
+  for(const f of ["bb.exe","Uninstall bb.exe"])put(path.join(h.nested,f),"synthetic user bb");
+  const before=snapshot(h.home),r=run(h);
+  assert.deepEqual(snapshot(h.home),before,"nested BB "+record+": files changed");
+  assert(r.status!==0&&!r.refused&&!r.partial&&r.flat.includes("category=bb-inside-suliko")&&r.output.includes("D293 დეინსტალაციაზე უარი:"),"nested BB "+record+": "+r.output);
+  console.log("D273_WIN_NESTED-BB-"+record.toUpperCase()+"_REFUSED_NO_FILE_CHANGE=PASS");
+ }
+ {
+  // R-05: BB was already gone and only the cache cleanup fails (read-only record). That is not
+  // an integrity refusal, and Suliko's record of BB is already deleted.
+  const h=make("cache-cleanup-failed"),record=path.join(h.sub,"Cache",".suliko-managed-"+asset+".sha256");
+  fs.rmSync(h.target,{recursive:true});fs.rmSync(h.setup,{recursive:true});fs.chmodSync(record,0o444);
+  incomplete("cache-cleanup-failed",h,"",["Already removed: Suliko's record of a BB that was already gone. Preserved: BB user data (UserData).",rerun],["უკვე წაშლილია: Suliko-ს ჩანაწერი უკვე წაშლილ BB-ზე."]);
+  // A second failure has nothing at all to remove first.
+  incomplete("cache-cleanup-failed-again",h,"",["Already removed: nothing. Preserved: BB user data (UserData).",rerun],["უკვე წაშლილია: არაფერი."]);
+  fs.chmodSync(record,0o666);
+  removed("cache-cleanup-rerun",h);
  }
  {
   // A half-deleted plugin setup needs a step that works, not a plain rerun.
