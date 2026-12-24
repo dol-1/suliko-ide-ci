@@ -653,9 +653,16 @@ if ($Uninstall) {
   # Covers the rest of this block: no silent partial uninstall. The original error follows.
   trap { if ($deleting) { Write-D273Incomplete }; break }
   if (Test-Path -LiteralPath $d165root -PathType Container) {
-    if ((& node --version) -cne 'v22.19.0') { throw 'Cannot safely uninstall tracked D165 provision without pinned Node 22.19.0' }
+    $nodeVersion = try { & node --version } catch { '' }
+    if ($nodeVersion -cne 'v22.19.0') {
+      Write-RefusalText @('D273 uninstall refused: the Suliko plugin setup can only be removed with Node.js 22.19.0, which was not found. This does not mean that BB or any Suliko file changed. Nothing was deleted. Install or select Node.js 22.19.0 and run the same uninstall command again.',
+        'D273 დეინსტალაციაზე უარი: Suliko-ს პლაგინების საქაღალდის წასაშლელად საჭიროა Node.js 22.19.0, რომელიც ვერ მოიძებნა. ეს არ ნიშნავს, რომ BB ან Suliko-ს რომელიმე ფაილი შეიცვალა. არაფერი წაშლილა. დააყენეთ ან აირჩიეთ Node.js 22.19.0 და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით.')
+      throw 'Cannot safely uninstall tracked D165 provision without pinned Node 22.19.0'
+    }
     # Last check before the first deletion.
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-uninstall | Out-Null
+    # D299: after exit 3 the plugin helper has already said all there is to say.
+    if ($LASTEXITCODE -eq 3) { exit 3 }
     if ($LASTEXITCODE -ne 0) {
       Write-D273Refusal @("The plugin setup folder is incomplete or holds something that is not Suliko's. Move your own files out of it, then move the folder to the Recycle Bin and run this uninstall again: $d165root",
         "პლაგინების საქაღალდე არასრულია ან მასში არის რაღაც, რაც Suliko-ს არ ეკუთვნის. თქვენი ფაილები იქიდან სხვაგან გადაიტანეთ, შემდეგ ეს საქაღალდე სანაგვეში (Recycle Bin) მოათავსეთ და დეინსტალაცია ხელახლა გაუშვით: $d165root")
@@ -665,6 +672,8 @@ if ($Uninstall) {
     if (-not (Test-BbOutsideSuliko)) { Deny-D293Uninstall 'bb-inside-suliko' $false }
     $deleting = $true; $setupStarted = $true
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --uninstall
+    # This is the first deletion step, so nothing has been removed.
+    if ($LASTEXITCODE -eq 3) { exit 3 }
     if ($LASTEXITCODE -ne 0) { throw 'D165 owned provision cleanup failed' }
     $setupStarted = $false
   }
@@ -768,6 +777,8 @@ if ($Uninstall) {
     Write-Output 'D165 verified official GUI + published CLI SEC02 and Hello from explicit candidate digest; no released RC/SEC04/beta claim.'
   } else {
     Write-Output 'D141 verified NotSigned official BB installed in current-user space; launcher only. No provider keys, marketplace RC, public beta or SEC02 claim.'
+    Write-Output "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting."
+    Write-Output 'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
   }
 } elseif ($DownloadVerified) {
   Assert-ManagedCachePath

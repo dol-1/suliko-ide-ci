@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
-const [root,stage]=process.argv.slice(2);
+// Optional --head packs the current head for a two-builder comparison only: it keeps the
+// source version and is never labelled rc.1. Without it the rc.1 recipe is unchanged.
+const [root,stage,mode]=process.argv.slice(2);
+if(process.argv.length>5||(mode!==undefined&&mode!=="--head"))throw Error("D166 fail-closed: unknown mode");
 if(process.env.GITHUB_ACTIONS!=="true"||process.env.CI!=="true"||
  process.env.GITHUB_REPOSITORY!=="dol-1/suliko-ide-ci"||
  !root||!path.isAbsolute(root)||!stage||!path.isAbsolute(stage)||
@@ -45,9 +48,11 @@ for(const name of ["server.js","app.js","app.css","app.meta.json"]){
  fs.copyFileSync(src,dest);
  fs.chmodSync(dest,0o644);
 }
-const candidate=JSON.parse(fs.readFileSync(path.join(out,"package.json"),"utf8"));
-candidate.version="0.1.0-rc.1";
-fs.writeFileSync(path.join(out,"package.json"),JSON.stringify(candidate,null,2)+"\n",{mode:0o644});
+if(mode!=="--head"){
+ const candidate=JSON.parse(fs.readFileSync(path.join(out,"package.json"),"utf8"));
+ candidate.version="0.1.0-rc.1";
+ fs.writeFileSync(path.join(out,"package.json"),JSON.stringify(candidate,null,2)+"\n",{mode:0o644});
+}
 // Normalize tar member directory permissions after the intentionally different
 // runner-b umask. Do not normalize archive bytes, plugin contents or digest.
 function normalizeDirectoryModes(dir){
@@ -60,4 +65,4 @@ function normalizeDirectoryModes(dir){
  fs.chmodSync(dir,0o755);
 }
 normalizeDirectoryModes(out);
-console.log("D166 deterministic RC candidate prepared from exact checkout, four compiled files.");
+console.log("D166 deterministic "+(mode==="--head"?"head comparison package":"RC candidate")+" prepared from exact checkout, four compiled files.");
