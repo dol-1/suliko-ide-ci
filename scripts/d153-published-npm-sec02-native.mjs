@@ -157,7 +157,7 @@ try {
     }
   }
   const hello = after.plugins.filter(x => x.id === "suliko-hello" || x.id === "bb-plugin-suliko-hello");
-  if (hello.length !== 1 || hello[0].enabled !== true) category("own-hello-not-enabled");
+  if (hello.length !== 1 || hello[0].enabled !== true || hello[0].status !== "running") category("own-hello-not-running");
   console.log("D153_PUBLISHED_NATIVE_SEC02_HELLO=PASS");
   console.log("D153_PUBLISHED_NPM_NATIVE_LOOPBACK=PASS");
   console.log("D153_PUBLISHED_NPM_OS=" + (process.platform === "win32" ? "windows-2025" : process.platform === "darwin" ? "macos-15" : "ubuntu-24.04"));

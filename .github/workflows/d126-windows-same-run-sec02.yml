@@ -147,7 +147,7 @@ jobs:
                 if ($found.Count -gt 1 -or ($found.Count -eq 1 -and ($found[0].enabled -ne $false -or $found[0].status -cne 'disabled'))) { throw 'D126 unsafe stock plugin state' }
               }
               $hello = @($parsed.plugins | Where-Object { $_.id -ceq 'suliko-hello' })
-              if ($hello.Count -ne 1 -or $hello[0].enabled -ne $true) { throw 'D126 Hello not active in real CLI' }
+              if ($hello.Count -ne 1 -or $hello[0].enabled -ne $true -or $hello[0].status -cne 'running') { throw 'D126 Hello not active in real CLI' }
               $profile = Get-Content -LiteralPath 'config/hardened/.env.hardened'
               if ('BB_SERVER_BIND_HOST=127.0.0.1' -cnotin $profile -or 'BB_TELEMETRY=false' -cnotin $profile) { throw 'D126 SEC02 contract drift' }
               Write-Output 'D126_REAL_CLI_SEC02_HELLO_ACTIVE=PASS; GUI panel and tagged RC NOT VERIFIED'

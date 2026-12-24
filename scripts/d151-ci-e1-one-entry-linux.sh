@@ -126,7 +126,7 @@ for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory']
    throw Error('D151 real forbidden plugin not disabled');
 }
 const own=v.plugins.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-if(own.length!==1||own[0].enabled!==true)throw Error('D151 real local Hello not enabled');
+if(own.length!==1||own[0].enabled!==true||own[0].status!=='running')throw Error('D151 real local Hello not enabled');
 NODE
 bash scripts/verify-hardened.sh
 project="$HOME/d151-synthetic-project"

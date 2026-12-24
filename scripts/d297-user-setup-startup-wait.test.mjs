@@ -119,7 +119,9 @@ test("D297 user setup passes for a user who had turned every plugin off",{skip},
   const r=f.install("all-off"),s=f.stub();
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,passed);
   assert.deepEqual([s.rows.connect,s.rows["agent-annotations"]],[false,false]);
-  assert.equal(s.log.length,1);assert.match(s.log[0],/^install /);
+  // D112: "off" is stored as the user's choice also when it was off already. The four other
+  // forbidden plugins are unknown to this BB: no command and no error.
+  assert.equal(s.log.length,2);assert.equal(s.log[0],"disable connect");assert.match(s.log[1],/^install /);
  }finally{f.remove()}
 });
 test("D299 the setup records what it made, and its uninstall refuses anything added later",{skip},()=>{

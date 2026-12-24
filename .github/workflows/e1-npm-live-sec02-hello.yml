@@ -109,7 +109,7 @@ jobs:
               throw Error('Forbidden plugin still active or ambiguous');
           }
           const hello=j.plugins.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-          if(hello.length!==1||hello[0].enabled!==true)throw Error('Local own Hello not enabled in published npm CLI');
+          if(hello.length!==1||hello[0].enabled!==true||hello[0].status!=='running')throw Error('Local own Hello not enabled in published npm CLI');
           console.log('D141_REAL_PUBLISHED_NPM_SEC02_HELLO_ENABLED=PASS');
           NODE
           grep -Fxq 'BB_TELEMETRY=false' config/hardened/.env.hardened

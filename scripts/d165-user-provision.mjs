@@ -420,8 +420,9 @@ if(args.mode==="dry-run"){
   for(const id of FORBIDDEN_IDS){
    const rows=plugins.filter(x=>x.id===id);
    if(rows.length>1)fail("duplicate-forbidden-stock-plugin");
-   if(rows.length===1&&(rows[0].enabled!==false||rows[0].status!=="disabled"))
-    runBB(["plugin","disable",id]);
+   // D112: also when it is already off. BB then records the user's choice; without one the
+   // plugin follows the default of whatever BB version runs next.
+   if(rows.length===1)runBB(["plugin","disable",id]);
   }
   runBB(["plugin","install",plugin,"--yes"],90000);
   console.log("D165_STAGE=plugin-installed");

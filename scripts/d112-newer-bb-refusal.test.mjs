@@ -1,0 +1,220 @@
+// D112: setup refuses BB data that a newer BB has used, before any change, and never blocks
+// new or same-version data. Real SQLite files and the real setup scripts of this system; no
+// BB binary, download or network. CI sets D112_REQUIRE=1: nothing may be skipped there.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {DatabaseSync} from "node:sqlite";
+import {PINNED_LAST_MIGRATION as LAST,dataFolder,inspectBbData,refusalText} from "./d112-bb-data-guard.mjs";
+const dir=path.dirname(fileURLToPath(import.meta.url));
+const win=process.platform==="win32",mac=process.platform==="darwin",root=process.getuid?.()===0;
+const required=process.env.D112_REQUIRE==="1";
+const opts={tries:2,pause:10};
+const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),"d112-მონაცემი o'x-"));
+// A test process that is root starts setup as nobody, which must be able to enter the folder.
+const use=fn=>()=>{const tmp=temp();if(root)fs.chmodSync(tmp,0o711);try{fn(tmp)}finally{fs.rmSync(tmp,{recursive:true,force:true})}};
+// The table as BB 0.49.0 and 0.52.0 create it, next to some of BB's own content.
+const MIGRATIONS="CREATE TABLE __drizzle_migrations(id SERIAL PRIMARY KEY,hash text NOT NULL,created_at numeric)";
+function fill(db,whens){
+ db.exec("CREATE TABLE threads(id text,note text)");db.exec(MIGRATIONS);
+ const add=db.prepare("INSERT INTO __drizzle_migrations(hash,created_at) VALUES(?,?)");
+ for(const w of whens)add.run(crypto.createHash("sha256").update(String(w)).digest("hex"),w);
+}
+const old=[LAST-2e9,LAST-1e9,LAST],newer=[...old,LAST+1];
+function make(folder,whens,{crashed=false}={}){
+ fs.mkdirSync(folder,{recursive:true});
+ const work=crashed?fs.mkdtempSync(path.join(os.tmpdir(),"d112-w-")):folder,file=path.join(work,"bb.db");
+ const db=new DatabaseSync(file);
+ db.exec("PRAGMA journal_mode=WAL");db.exec("PRAGMA wal_autocheckpoint=0");
+ fill(db,whens);
+ if(crashed)for(const x of ["","-wal","-shm"])fs.copyFileSync(file+x,path.join(folder,"bb.db"+x));
+ db.close();
+ if(crashed)fs.rmSync(work,{recursive:true,force:true});
+}
+// Every entry with its content and time: nothing created, changed or removed.
+function tree(folder){
+ return fs.readdirSync(folder,{recursive:true}).map(String).sort().map(name=>{
+  const f=path.join(folder,name),s=fs.lstatSync(f,{bigint:true});
+  return [name,String(s.mtimeNs),s.isFile()?crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex"):"-"].join("|");
+ });
+}
+const copies=()=>fs.readdirSync(os.tmpdir()).filter(x=>x.startsWith("suliko-d112-")).length;
+function state(folder,options=opts){
+ const before=fs.existsSync(folder)?tree(folder):null,left=copies();
+ const got=inspectBbData(folder,options);
+ assert.deepEqual(fs.existsSync(folder)?tree(folder):null,before,"the data folder is unchanged");
+ assert.equal(copies(),left,"no private copy is left behind");
+ return got;
+}
+test("D112 new and same-version data is never blocked",use(tmp=>{
+ assert.equal(state(path.join(tmp,"missing")),"fresh");
+ const empty=path.join(tmp,"empty");fs.mkdirSync(empty);
+ fs.writeFileSync(path.join(empty,"env.json"),"{}");
+ assert.equal(state(empty),"fresh","a folder without a database");
+ assert.equal(state(empty,{...opts,Database:null}),"fresh","needs no SQLite");
+ fs.writeFileSync(path.join(empty,"bb.db"),"");
+ assert.equal(state(empty),"fresh","BB stopped right after it created the file");
+ const bare=path.join(tmp,"bare");fs.mkdirSync(bare);
+ const db=new DatabaseSync(path.join(bare,"bb.db"));db.exec("PRAGMA user_version=1");
+ db.exec(MIGRATIONS);db.close();
+ assert.equal(state(bare),"fresh","BB stopped before its first migration");
+ for(const crashed of [false,true]){
+  const d=path.join(tmp,"same"+crashed);make(d,old,{crashed});
+  assert.equal(state(d),"usable","same version, crashed="+crashed);
+ }
+}));
+test("D112 a newer BB is found, also when its newest entries are only in the WAL",use(tmp=>{
+ for(const crashed of [false,true]){
+  const d=path.join(tmp,"new"+crashed);make(d,newer,{crashed});
+  assert.equal(state(d),"newer","crashed="+crashed);
+ }
+ // Old entries in the main file, the new one only in the WAL.
+ const d=path.join(tmp,"split"),work=path.join(tmp,"work");make(work,old);fs.mkdirSync(d);
+ const db=new DatabaseSync(path.join(work,"bb.db"));
+ db.prepare("INSERT INTO __drizzle_migrations(hash,created_at) VALUES('x',?)").run(LAST+5);
+ for(const x of ["","-wal"])fs.copyFileSync(path.join(work,"bb.db"+x),path.join(d,"bb.db"+x));
+ db.close();
+ assert.equal(state(d),"newer");
+}));
+test("D112 a state that cannot be judged is never called usable",use(tmp=>{
+ const put=(name,fn)=>{const d=path.join(tmp,name);fs.mkdirSync(d);fn(d,path.join(d,"bb.db"));return state(d)};
+ assert.equal(put("text",(d,f)=>fs.writeFileSync(f,"not a database, ".repeat(500))),"database-unreadable");
+ assert.equal(put("cut",(d,f)=>{make(d,old);fs.truncateSync(f,4096)}),"database-unreadable");
+ assert.equal(put("other",(d,f)=>{const db=new DatabaseSync(f);db.exec("CREATE TABLE threads(id text)");db.close()}),"no-migration-table");
+ assert.equal(put("none",(d,f)=>{const db=new DatabaseSync(f);fill(db,[]);db.close()}),"no-migration-entry");
+ assert.equal(put("words",(d,f)=>{const db=new DatabaseSync(f);fill(db,["soon"]);db.close()}),"no-migration-entry");
+ assert.equal(put("folder",(d,f)=>fs.mkdirSync(f)),"database-not-a-file");
+ assert.equal(put("orphan",d=>{make(d,newer,{crashed:true});fs.unlinkSync(path.join(d,"bb.db"))}),"database-missing");
+ const known=path.join(tmp,"known");make(known,old);
+ assert.equal(state(known,{...opts,Database:null}),"unchecked");
+ if(!win&&!root){
+  fs.chmodSync(path.join(known,"bb.db"),0);
+  assert.notEqual(inspectBbData(known,opts),"usable");
+ }
+}));
+test("D112 an open or locked database is judged without writing to it",use(tmp=>{
+ for(const [whens,want] of [[old,"usable"],[newer,"newer"]]){
+  const d=path.join(tmp,want);make(d,whens);
+  const db=new DatabaseSync(path.join(d,"bb.db"));
+  try{
+   db.exec("PRAGMA wal_autocheckpoint=0");db.exec("INSERT INTO threads VALUES('a','b')");
+   db.exec("BEGIN IMMEDIATE");db.exec("INSERT INTO threads VALUES('c','d')");
+   assert.equal(inspectBbData(d,opts),want);
+   db.exec("COMMIT");
+  }finally{db.close()}
+ }
+}));
+test("D112 a database that changes during every read is not judged",use(tmp=>{
+ make(tmp,old);let reads=0;
+ class Busy extends DatabaseSync{constructor(...a){super(...a);reads++;fs.utimesSync(path.join(tmp,"bb.db"),1,reads)}}
+ assert.equal(inspectBbData(tmp,{...opts,Database:Busy}),"database-changing");
+ assert.equal(reads,2);
+}));
+test("D112 the folder is the one BB would use",()=>{
+ const home=path.resolve("/h"),f=(v,mode="default")=>dataFolder(mode,v,false,home).dir;
+ assert.equal(f({}),path.join(home,".bb"));assert.equal(f({BB_DATA_DIR:" "}),path.join(home,".bb"));
+ assert.equal(f({BB_DATA_DIR:"~"}),home);assert.equal(f({BB_DATA_DIR:"~/x"}),path.join(home,"x"));
+ assert.equal(f({HOME:home,BB_DATA_DIR:"/other"},"user-data"),path.join(home,".local","share","suliko-ide","UserData"));
+ assert.throws(()=>f({},"user-data"));
+});
+test("D112 every refusal says in both languages that nothing changed and what to do",()=>{
+ for(const state of ["newer","database-unreadable"])for(const mode of ["user-data","default"]){
+  const [en,ka]=refusalText(state,mode,"~/x");
+  assert.match(en,/stopped before any change/);assert.match(en,/not touched/);
+  assert.match(ka,/სანამ რამე შეიცვლებოდა/);assert.match(ka,/ხელუხლებელია/);
+  for(const t of [en,ka])assert.ok(t.includes("~/x"));
+  assert.match(en,mode==="default"?/keep using the BB you already have/:/rename that folder \(do not delete it\)/);
+  assert.match(ka,mode==="default"?/გააგრძელეთ იმ BB-ის გამოყენება/:/არ წაშალოთ/);
+  assert.doesNotMatch(en+ka,/undefined|support/);
+ }
+});
+// The real setup script of this system. An unowned cache marker stops it right after the D112
+// check and before any download, so reaching that marker proves that the check let it pass.
+const passed=win?/Unowned cache asset refused/:mac?/Refusing unowned official DMG cache/:/Cache target already exists/;
+const supported=win||mac&&process.arch==="arm64"||process.platform==="linux"&&process.arch==="x64";
+function setup(tmp,{candidate,node="real"}){
+ const home=path.join(tmp,"home"),bin=path.join(tmp,"bin"),local=path.join(home,"LocalAppData");
+ const sub=win?path.join(local,"SulikoIDE"):path.join(home,".local","share","suliko-ide");
+ const cache=win?path.join(sub,"Cache"):path.join(home,".cache","suliko-ide");
+ const asset=win?"bb-0.49.0-x64.exe":mac?"bb-0.49.0-arm64.dmg":"bb-0.49.0-x86_64.AppImage";
+ for(const d of [cache,bin])fs.mkdirSync(d,{recursive:true});
+ fs.writeFileSync(path.join(cache,".suliko-managed-"+asset+".sha256"),"not a Suliko record\n");
+ const archive=path.join(tmp,"c.tar.gz");fs.writeFileSync(archive,"stand-in");
+ const sha=crypto.createHash("sha256").update("stand-in").digest("hex");
+ // Setup asks for Node 22.19.0 by its version text; everything else runs the real Node.
+ if(!win)fs.writeFileSync(path.join(bin,"node"),node==="none"?"#!/bin/sh\nexit 127\n":
+  "#!/bin/sh\n[ \"$1\" = --version ] && { echo v22.19.0; exit 0; }\nexec '"+process.execPath+"' \"$@\"\n",{mode:0o755});
+ else if(node==="none")fs.writeFileSync(path.join(bin,"node.cmd"),"@exit /b 127\r\n");
+ const args=win?["-NoProfile","-NonInteractive","-File",path.join(dir,"suliko-setup.ps1"),"-Install","-AllowUnsignedVerified",
+   ...(candidate?["-PluginSha",sha,"-CandidateFile",archive]:[])]:
+  [path.join(dir,"suliko-setup.sh"),"--install",...(candidate?["--plugin-sha",sha,"--candidate-file",archive]:[])];
+ const {BB_DATA_DIR:_unused,...env}=process.env;
+ const pathKey=Object.keys(env).find(k=>k.toUpperCase()==="PATH");
+ return {home,data:candidate?path.join(sub,"UserData"):path.join(home,".bb"),
+  run(){
+   // Setup refuses root, so a root test process drops to nobody.
+   if(root)assert.equal(spawnSync("chown",["-R","65534:65534",tmp]).status,0);
+   const before=tree(home);
+   const r=spawnSync(win?"pwsh":"bash",args,{cwd:tmp,encoding:"utf8",timeout:90000,windowsHide:true,
+    env:{...env,HOME:home,USERPROFILE:home,LOCALAPPDATA:local,[pathKey]:bin+path.delimiter+env[pathKey]},
+    ...(root?{uid:65534,gid:65534}:{})});
+   assert.notEqual(r.status,0);
+   assert.deepEqual(tree(home),before,"setup changed nothing\n"+r.stderr);
+   return r;
+  }};
+}
+for(const candidate of [true,false]){
+ const mode=candidate?"with the plugin candidate":"BB only";
+ test("D112 the real setup refuses newer data before any change: "+mode,{skip:!required&&!supported},use(tmp=>{
+  const s=setup(tmp,{candidate});make(s.data,newer);
+  const {stdout,stderr}=s.run(),out=stdout+stderr;
+  assert.match(out,/a newer version of BB has already used the BB data/);
+  assert.match(out,/BB-ის უფრო ახალმა ვერსიამ/);
+  assert.doesNotMatch(out,passed);assert.ok(!stderr.includes(s.data),"no user path");
+ }));
+ test("D112 the real setup refuses a database that it cannot read: "+mode,{skip:!required&&!supported},use(tmp=>{
+  const s=setup(tmp,{candidate});fs.mkdirSync(s.data,{recursive:true});fs.writeFileSync(path.join(s.data,"bb.db"),"broken ".repeat(900));
+  const {stderr}=s.run();
+  assert.match(stderr,/could not find out whether a newer version of BB[^\n]*database-unreadable/);
+  assert.doesNotMatch(stderr,passed);
+ }));
+ test("D112 the real setup goes on with new and same-version data: "+mode,{skip:!required&&!supported},use(tmp=>{
+  for(const [name,whens] of [["new",null],["same",old]]){
+   const s=setup(path.join(tmp,name),{candidate});
+   if(whens)make(s.data,whens,{crashed:true});
+   const {stderr}=s.run();
+   assert.match(stderr,passed,name);assert.doesNotMatch(stderr,/before any change|could not check/,name);
+  }
+ }));
+}
+test("D112 BB-only setup without a usable Node warns about existing data and stays silent without",{skip:!required&&!supported},use(tmp=>{
+ const s=setup(path.join(tmp,"a"),{candidate:false,node:"none"});make(s.data,newer);
+ let r=s.run();
+ assert.match(r.stdout+r.stderr,/could not check whether a newer version of BB/);assert.match(r.stdout+r.stderr,/გაფრთხილება|Suliko-მ ვერ შეამოწმა/);
+ assert.match(r.stderr,passed);
+ r=setup(path.join(tmp,"b"),{candidate:false,node:"none"}).run();
+ assert.match(r.stderr,passed);assert.doesNotMatch(r.stdout+r.stderr,/could not check/);
+}));
+test("D112 the one-file preview commands check too",()=>{
+ for(const f of ["suliko-linux-preview.sh","suliko-macos-preview.sh"])
+  assert.match(fs.readFileSync(path.join(dir,f),"utf8"),/  --install-preview\)\n    bash "\$root\/d112-bb-data-check\.sh" default\n/,f);
+});
+// Item 3 of #112: no check may accept a Hello that is enabled but not running.
+test("D112 every check of Suliko Hello asks for the running status",()=>{
+ const flows=path.join(dir,"..",".github","workflows"),found=[];
+ for(const [folder,names] of [[dir,fs.readdirSync(dir)],[flows,fs.readdirSync(flows)]])
+  for(const name of names){
+   if(!/\.(yml|mjs|sh|ps1)$/.test(name)||/\.test\./.test(name))continue;
+   fs.readFileSync(path.join(folder,name),"utf8").split("\n").forEach((line,i,all)=>{
+    if(!/(\b(hello|own|installed)\[0\]\.enabled|suliko-hello["']\)\s*&&\s*x\.enabled)/i.test(line))return;
+    found.push(name);
+    assert.match(line+all.slice(i+1,i+3).join("\n"),/status["']?\]?[^\n]*running/,name+":"+(i+1));
+   });
+  }
+ assert.ok(found.length>=14,"found "+found.length);
+});

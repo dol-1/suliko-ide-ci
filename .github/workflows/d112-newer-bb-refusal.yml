@@ -1,0 +1,70 @@
+name: D-112 setup refuses data of a newer BB before any change (synthetic, 3OS, NO release)
+on:
+  push:
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d112-newer-bb-refusal.yml'
+      - 'scripts/d112-bb-data-guard.mjs'
+      - 'scripts/d112-bb-data-check.sh'
+      - 'scripts/d112-newer-bb-refusal.test.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d163-strict-native-plugin-state.test.mjs'
+      - 'scripts/d246-stock-state-readiness.ps1'
+      - 'scripts/d246-stock-state-readiness.test.ps1'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/suliko-linux-preview.sh'
+      - 'scripts/suliko-macos-preview.sh'
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run on macOS (few hosted runners)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: d112-refusal-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  refusal:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      D112_REQUIRE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Real setup scripts against real SQLite files; every Hello check asks for running
+        run: node --test scripts/d112-newer-bb-refusal.test.mjs scripts/d163-strict-native-plugin-state.test.mjs
+      - name: D246 predicate on Windows also refuses a Hello that is not running
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/d246-stock-state-readiness.test.ps1
+  refusal-macos:
+    if: github.repository == 'dol-1/suliko-ide-ci' && (github.event_name == 'push' || inputs.macos)
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      D112_REQUIRE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Real setup scripts against real SQLite files
+        run: node --test scripts/d112-newer-bb-refusal.test.mjs

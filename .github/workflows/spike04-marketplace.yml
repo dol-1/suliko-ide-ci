@@ -70,5 +70,5 @@ jobs:
           node stock-bb/packages/bb-app/dist/bb.js marketplace add "path:$GITHUB_WORKSPACE/marketplace"
           node stock-bb/packages/bb-app/dist/bb.js plugin install suliko-hello@suliko-experimental --yes
           node stock-bb/packages/bb-app/dist/bb.js plugin list --json >"$RUNNER_TEMP/spike04-plugin-list.json"
-          node -e 'const p=require(process.argv[1]);if(!p.plugins?.some(x=>x.id.includes("suliko-hello")&&x.enabled===true)) throw Error("Hello plugin not loaded")' "$RUNNER_TEMP/spike04-plugin-list.json"
+          node -e 'const p=require(process.argv[1]);if(!p.plugins?.some(x=>x.id.includes("suliko-hello")&&x.enabled===true&&x.status==="running")) throw Error("Hello plugin not loaded")' "$RUNNER_TEMP/spike04-plugin-list.json"
           echo "Experimental marketplace installed on disposable loopback BB. SDK harness checked panel/RPC. Actual interactive Desktop/Web mount remains a separate gate." >> "$GITHUB_STEP_SUMMARY"

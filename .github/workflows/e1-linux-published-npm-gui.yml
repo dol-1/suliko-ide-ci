@@ -155,7 +155,7 @@ jobs:
               throw Error('Published BB forbidden plugin not hardened');
           }
           const hello=value.plugins.filter(p=>p.id==='suliko-hello'||p.id==='bb-plugin-suliko-hello');
-          if(hello.length!==1||hello[0].enabled!==true)throw Error('Own Hello not enabled in published BB');
+          if(hello.length!==1||hello[0].enabled!==true||hello[0].status!=='running')throw Error('Own Hello not enabled in published BB');
           NODE
           bash scripts/verify-hardened.sh
           # D134: test the own Hello panel mounted by the actual *official

@@ -357,6 +357,9 @@ linux_check() {
 
 case "$mode" in
   install)
+    # D112: before any change, refuse BB data that a newer BB has used.
+    data_mode=default; if [[ -n "$plugin_sha" ]]; then data_mode=user-data; fi
+    bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "$data_mode"
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then

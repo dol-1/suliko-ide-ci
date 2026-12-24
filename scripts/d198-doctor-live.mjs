@@ -88,7 +88,8 @@ export function collectOwnedLiveDoctor() {
    if(rows.length===0){plugins[id]='absent';continue;}
    const row=rows[0];
    if(row.enabled===false && row.status==='disabled')plugins[id]='disabled';
-   else if(row.enabled===true && row.status!=='disabled')plugins[id]='enabled';
+   // D112: Suliko's own plugin counts only when it runs; a stock one also when it does not.
+   else if(row.enabled===true && (id.startsWith('suliko-')?row.status==='running':row.status!=='disabled'))plugins[id]='enabled';
    else plugins[id]='unknown';
  }
  // Detect names only: *never* read, print or serialize a provider key VALUE.
