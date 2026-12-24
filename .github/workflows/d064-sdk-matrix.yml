@@ -41,10 +41,11 @@ jobs:
         run: |
           set -euo pipefail
           printf 'BUILD\n' > "$RUNNER_TEMP/d228-phase.txt"
-          corepack enable
-          corepack prepare pnpm@9.15.0 --activate
           curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
             -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/get-bb/bb/branches/main > "$RUNNER_TEMP/bb-main-ref.json"
+          unset GH_TOKEN # npm, pnpm and corepack must not see it
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
           MAIN_SHA="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).commit.sha' "$RUNNER_TEMP/bb-main-ref.json")"
           [[ "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid upstream main SHA' >&2; exit 1; }
           curl --fail --silent --show-error --retry 2 --max-time 30 \
