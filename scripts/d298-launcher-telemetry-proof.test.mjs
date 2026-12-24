@@ -7,7 +7,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {LIMITS,isVendor,judge,launchEnv,openSink,ownedRecord,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
+import {LIMITS,TELEMETRY_URL,isVendor,judge,launchEnv,openSink,ownedRecord,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
 const dir=path.dirname(fileURLToPath(import.meta.url)),win=process.platform==="win32";
 const off={control:false,ready:true,channel:true,vendorRequests:0,idFile:false};
 
@@ -52,7 +52,7 @@ test("D298 proof: the control is the real launcher minus exactly its telemetry l
  assert.throws(()=>withoutTelemetryLine(make(true)),/telemetry-line-missing/);
 });
 test("D298 proof: only PostHog hosts count as the vendor",()=>{
- for(const h of ["posthog.com","us.i.posthog.com","eu.posthog.com"])assert.equal(isVendor(h),true,h);
+ for(const h of ["posthog.com","us.i.posthog.com","eu.posthog.com",new URL(TELEMETRY_URL).hostname])assert.equal(isVendor(h),true,h);
  for(const h of ["getbb.app","notposthog.com","posthog.com.example.test","unparsed"])assert.equal(isVendor(h),false,h);
 });
 test("D298 proof: a server counts only with our process, port, start time, version and desktop surface",()=>{
@@ -87,7 +87,11 @@ let on=(saved??process.env.BB_TELEMETRY)!=="false";
 if(mode==="mute")on=false;
 if(mode==="ignores"||mode==="late")on=on||saved===undefined;
 const ask=host=>{const u=new URL(process.env.HTTPS_PROXY),s=net.connect(u.port,u.hostname,()=>s.write("CONNECT "+host+":443 HTTP/1.1\r\n\r\n"));s.on("error",()=>{});s.resume()};
-const send=()=>{if(!on)return;fs.writeFileSync(file("telemetry-id"),"x");ask("us.i.posthog.com")};
+// BB 0.52.0: another id file, and batches to BB_TELEMETRY_URL.
+const v2=mode.startsWith("v2");
+if(mode==="v2-ignores")on=true;
+const send=()=>{if(!on)return;fs.writeFileSync(file(v2?"telemetry-id-v2":"telemetry-id"),"x");
+ if(mode!=="v2-idonly")ask(v2?new URL(process.env.BB_TELEMETRY_URL).hostname:"us.i.posthog.com")};
 if(mode==="swaps")fs.appendFileSync(process.argv[2],"# changed\n");
 if(mode==="stubborn")process.on("SIGTERM",()=>{});
 http.createServer((q,r)=>r.end('{"ok":true}')).listen(port,"127.0.0.1",()=>{
@@ -115,7 +119,7 @@ async function sequence(mode,{settleMs=300,readyMs=30000,stopMs=15000,before=()=
   const done=during?.({data,ports});
   let category=null;
   try{await proveLauncherTelemetryOff({launcher,official,data,ports,scratch,settleMs,readyMs,stopMs,log:l=>lines.push(l),
-   env:{...process.env,HOME:tmp,BB_SERVER_PORT:String(ports[0]),BB_HOST_DAEMON_PORT:String(ports[1])}})}
+   env:{...process.env,HOME:tmp,BB_TELEMETRY_URL:TELEMETRY_URL,BB_SERVER_PORT:String(ports[0]),BB_HOST_DAEMON_PORT:String(ports[1])}})}
   catch(err){category=err.category??String(err.stack)}
   await done?.();
   assert.equal(fs.readFileSync(envFile,"utf8"),saved,"env.json restored");
@@ -135,7 +139,13 @@ test("D298 sequence: installed, launcher-only and control all run, in this order
  assert.deepEqual(r.lines.map(l=>/ run=(\S+) .*result=(\S+)$/.exec(l)?.slice(1)??l),
   [["installed","off"],["launcher-only","off"],["control","on-as-expected"],"D298_REAL_BB_THROUGH_SULIKO_LAUNCHER_TELEMETRY_OFF=PASS"]);
 });
+test("D298 sequence: the telemetry of BB 0.52.0 is seen as well",{skip},async()=>{
+ const r=await sequence("v2");
+ assert.equal(r.category,null);assert.deepEqual(r.starts,[installed,only,control]);
+});
 for(const [mode,category,starts,options] of [
+ ["v2-ignores","d298-telemetry-on-through-launcher",1],
+ ["v2-idonly","d298-control-not-detected-not-proven",3],
  ["mute","d298-control-not-detected-not-proven",3],
  ["ignores","d298-telemetry-on-through-launcher",2],
  ["late","d298-telemetry-on-through-launcher",2,{settleMs:2500}],
@@ -154,6 +164,8 @@ test("D298 sequence: an app that ignores a normal stop is ended by force",{skip}
 test("D298 sequence: an old telemetry-id or a missing app stops it before any start",{skip},async()=>{
  const old=await sequence("ok",{before:({data})=>fs.writeFileSync(path.join(data,"telemetry-id"),"x")});
  assert.deepEqual([old.category,old.starts],["d298-telemetry-id-exists-before-start",[]]);
+ const v2=await sequence("ok",{before:({data})=>fs.writeFileSync(path.join(data,"telemetry-id-v2"),"x")});
+ assert.deepEqual([v2.category,v2.starts],["d298-telemetry-id-exists-before-start",[]]);
  const gone=await sequence("ok",{before:({official})=>fs.unlinkSync(official)});
  assert.deepEqual([gone.category,gone.starts],["d298-installed-bb-missing",[]]);
 });

@@ -3,6 +3,9 @@
 // value, so two effects of its own code are read (apps/server .../telemetry.ts):
 //  1. only an enabled service creates <data dir>/telemetry-id;
 //  2. an enabled service sends app_started to PostHog as soon as the server listens.
+// BB 0.52.0 changed both: the file is telemetry-id-v2, and events go to BB_TELEMETRY_URL
+// about once a minute. Its default host also serves the plugin catalog, so a proof of an
+// updated BB passes TELEMETRY_URL, a name that exists nowhere, and waits longer.
 // BB's documented HTTPS_PROXY points at a loopback sink that refuses every tunnel,
 // so a send is seen as "CONNECT us.i.posthog.com:443" and no byte of it leaves.
 // Three starts of the same installation:
@@ -20,7 +23,9 @@ const win=process.platform==="win32",mac=process.platform==="darwin";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fail=category=>{throw Object.assign(new Error(category),{category})};
 const OFF_LINE=win?"$env:BB_TELEMETRY='false'\n":"export BB_TELEMETRY=false\n";
-export const isVendor=host=>host==="posthog.com"||host.endsWith(".posthog.com");
+export const TELEMETRY_URL="https://d298-telemetry.invalid/v1/batch";
+export const isVendor=host=>host==="posthog.com"||host.endsWith(".posthog.com")||host===new URL(TELEMETRY_URL).hostname;
+const hasTelemetryId=data=>["telemetry-id","telemetry-id-v2"].some(name=>fs.existsSync(path.join(data,name)));
 export const LIMITS={readyMs:150000,settleMs:10000,stopMs:45000};
 // BB's server refreshes its plugin catalog right after the app_started point, so
 // this request shows both that the sink is in use and that the point has passed.
@@ -108,8 +113,8 @@ function processTracker(official){
 
 async function observe({launcher,official,data,ports,env,version,readyMs,settleMs,stopMs}){
  for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
- const idPath=path.join(data,"telemetry-id"),runtimePath=path.join(data,"bb-app-runtime.json");
- if(fs.existsSync(idPath))fail("d298-telemetry-id-exists-before-start");
+ const runtimePath=path.join(data,"bb-app-runtime.json");
+ if(hasTelemetryId(data))fail("d298-telemetry-id-exists-before-start");
  const tracker=processTracker(official);
  if(win&&tracker.list().size)fail("d298-installed-bb-already-running");
  const sink=await openSink();
@@ -146,7 +151,7 @@ async function observe({launcher,official,data,ports,env,version,readyMs,settleM
   if(!ready)ready=await healthy()&&ours();
   // The same waiting time for every run, so the control also calibrates it.
   if(ready){await sleep(settleMs);ready=await healthy()&&ours()}
-  return {ready,channel:cat(),idFile:fs.existsSync(idPath),
+  return {ready,channel:cat(),idFile:hasTelemetryId(data),
    vendorRequests:[...sink.hosts,...guiSink.hosts].filter(isVendor).length};
  }finally{
   let left=tracker.list();

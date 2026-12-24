@@ -8,7 +8,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
+import {TELEMETRY_URL,proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 const PINNED="0.49.0";
 const FEED="https://github.com/get-bb/bb/releases/download/desktop-latest/latest-linux.yml";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -121,8 +121,9 @@ async function main(){
   await update(c,user,c.stage,feed);
   expect(images(c)==="bb-x86_64.AppImage"&&holdsUpdate(c.stage,feed),"current-update-not-in-place");
   say("BB replaced itself in place: bb-x86_64.AppImage is now the published "+feed.version+" file");
-  await proveLauncherTelemetryOff({launcher:user,official:c.stage,data:c.data,ports,scratch:tmp,version:feed.version,
-   env:{...c.env,APPIMAGE_EXTRACT_AND_RUN:"1"}});
+  // Newer BB sends its events once a minute, so each start is watched for longer than that.
+  await proveLauncherTelemetryOff({settleMs:75000,launcher:user,official:c.stage,data:c.data,ports,scratch:tmp,version:feed.version,
+   env:{...c.env,APPIMAGE_EXTRACT_AND_RUN:"1",BB_TELEMETRY_URL:TELEMETRY_URL}});
   say("plugin setup launcher starts BB "+feed.version+" with telemetry off; the control without the setting was detected");
   await withBb(c,c.link,c.stage,async p=>{telemetryOff(c,p);await sleep(20000)});
   say("suliko-bb-desktop starts the updated BB with BB_TELEMETRY=false");
