@@ -122,8 +122,9 @@ try {
   if (!workspace || !path.isAbsolute(workspace)) category("missing-public-workspace");
   const fixture = path.join(workspace, "plugins", "suliko-hello");
   const fixturePackage = JSON.parse(fs.readFileSync(path.join(fixture, "package.json"), "utf8"));
+  const { testedRange } = await import("./d113-tested-bb.mjs");
   if (fixturePackage.name !== "bb-plugin-suliko-hello" ||
-      fixturePackage.engines?.bb !== ">=0.49.0 <0.49.1" ||
+      fixturePackage.engines?.bb !== testedRange() ||
       fixturePackage.devDependencies?.["@get-bb/plugin-sdk"] !== "0.6.132") {
     category("unreviewed-own-plugin-fixture");
   }

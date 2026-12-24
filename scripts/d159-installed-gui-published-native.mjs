@@ -124,8 +124,9 @@ try{
  fs.mkdirSync(roaming,{mode:0o700});
  fs.mkdirSync(data,{mode:0o700});
  const f=JSON.parse(fs.readFileSync(path.join(fixture,"package.json"),"utf8"));
+ const {testedRange}=await import("./d113-tested-bb.mjs");
  if(f.name!=="bb-plugin-suliko-hello"||
-    f.engines?.bb!==">=0.49.0 <0.49.1"||
+    f.engines?.bb!==testedRange()||
     f.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132")
    fail("unreviewed-own-plugin");
  // Real user-facing GUI setup executes once under synthetic host; not a source-built GUI.

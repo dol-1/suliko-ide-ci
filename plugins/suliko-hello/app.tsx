@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { definePluginApp, useRpc } from "@get-bb/plugin-sdk/app";
 import type { helloContract } from "./server.js";
 import { panelMessages } from "./i18n.js";
-import { publicBbVersion } from "./version-compat.js";
+import { ALLOWED_BB_VERSION_RANGE, publicBbVersion } from "./version-compat.js";
 
 /** Display only canonical UTC timestamps, never arbitrary RPC text. */
 function publicRpcTimestamp(value: unknown): string | null {
@@ -44,7 +44,7 @@ export function HelloPanel() {
         : { kind: "unsupported", version: publicBbVersion(result.currentVersion), allowedRange: result.allowedRange });
     }).catch(() => {
       if (active) setCompatibility({
-        kind: "unsupported", version: null, allowedRange: ">=0.49.0 <0.49.1",
+        kind: "unsupported", version: null, allowedRange: ALLOWED_BB_VERSION_RANGE,
       });
     });
     return () => { active = false; };
@@ -76,7 +76,7 @@ export function HelloPanel() {
       {compatibility.kind === "unsupported" ? (
         <p role="alert">
           {t.unsupportedPrefix} {compatibility.version ?? t.versionUnavailable} {t.unsupportedSuffix}
-          {t.required} {compatibility.allowedRange}. {t.updateOrRestore}
+          {t.required} {compatibility.allowedRange.replaceAll(" || ", ", ")}. {t.updateOrRestore}
         </p>
       ) : null}
       {compatibility.kind === "supported" ? (
