@@ -342,6 +342,9 @@ case "$mode" in
       mac_install_user
       if [[ -n "$plugin_sha" ]]; then
         node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
+      else
+        printf '%s\n' "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting." \
+          'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
       fi
       exit 0
     fi
@@ -358,6 +361,8 @@ case "$mode" in
       printf '%s\n' 'D165 official Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'
     else
       printf '%s\n' 'D141 Linux verified official AppImage staged user-only; SEC02/Hello/RC are NOT installed by this command.'
+      printf '%s\n' "Quit any running BB, then start it with the Suliko launcher: $HOME/.local/bin/suliko-bb-desktop" \
+        "დახურეთ გაშვებული BB და გახსენით Suliko-ს გამშვებით: $HOME/.local/bin/suliko-bb-desktop"
     fi
     ;;
   dry-run)

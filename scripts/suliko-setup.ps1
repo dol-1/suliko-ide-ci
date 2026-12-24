@@ -768,6 +768,8 @@ if ($Uninstall) {
     Write-Output 'D165 verified official GUI + published CLI SEC02 and Hello from explicit candidate digest; no released RC/SEC04/beta claim.'
   } else {
     Write-Output 'D141 verified NotSigned official BB installed in current-user space; launcher only. No provider keys, marketplace RC, public beta or SEC02 claim.'
+    Write-Output "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting."
+    Write-Output 'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
   }
 } elseif ($DownloadVerified) {
   Assert-ManagedCachePath

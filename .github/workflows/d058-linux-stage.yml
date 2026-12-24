@@ -54,12 +54,13 @@ jobs:
           app="$test_home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
           alias="$test_home/.local/bin/suliko-bb-desktop"
           test -x "$app"
-          test "$(readlink "$alias")" = "$app"
+          test -f "$alias" && test ! -L "$alias" && test -x "$alias"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$alias"
           echo '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770  '"$app" | sha256sum -c - >/dev/null
           HOME="$test_home" bash scripts/suliko-stage-linux.sh --stage >/dev/null
           HOME="$test_home" bash scripts/suliko-stage-linux.sh --remove-stage
           test ! -e "$app"
-          test ! -L "$alias"
+          test ! -e "$alias" && test ! -L "$alias"
           cache_marker="$test_home/.cache/suliko-ide/.suliko-managed-bb-0.49.0-x86_64.AppImage.sha256"
           original_cache_record="$(cat -- "$cache_marker")"
           printf '%s\n' 'FORGED-CACHE-OWNER' > "$cache_marker"

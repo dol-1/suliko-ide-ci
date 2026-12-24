@@ -15,6 +15,7 @@ on:
       - 'scripts/d165-setup-args.mjs'
       - 'scripts/d165-setup-args.test.mjs'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d298-telemetry-off.test.mjs'
       - 'scripts/d215-rc-pin.mjs'
       - 'scripts/d215-rc-pin.test.mjs'
       - '.gitattributes'
@@ -281,6 +282,7 @@ jobs:
           node --check scripts/d165-user-provision.mjs
           node --check scripts/d165-native-one-command.mjs
           node --test scripts/d165-setup-args.test.mjs
+          D298_REQUIRE=1 node --test scripts/d298-telemetry-off.test.mjs
           node --test scripts/d163-strict-native-plugin-state.test.mjs scripts/d164-native-listener-guard.test.mjs
           test "$VERIFIED_CANDIDATE_SHA" != ""
           node - <<'NODE'

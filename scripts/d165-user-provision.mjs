@@ -23,7 +23,8 @@ const safeProvisionCauses=new Set([
  "published-cli-server-exited","published-cli-live-state","real-local-listeners-not-proved-loopback",
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
- "staged-candidate-digest-mismatch","staged-candidate-nonregular"
+ "staged-candidate-digest-mismatch","staged-candidate-nonregular",
+ "modified-launcher-preserved","persist-telemetry-off-failed","unusable-bb-env-file"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 function fatalProvision(err){
@@ -149,13 +150,38 @@ function verifyAllExtracted(dir){
 const gui=win?path.join(base,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(base,"Applications","bb.app","Contents","MacOS","bb"):
  path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage");
-function launcherText(){
+// D298: beforeD298=true gives the exact text written up to and including rc.1.
+// It only recognizes an owned older launcher for uninstall; it is never written.
+function launcherText(beforeD298=false){
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n& "+quote(gui)+"\nexit $LASTEXITCODE\n";
+  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(gui)+"\nexit $LASTEXITCODE\n";
  }
  const quote=x=>"'"+x.replaceAll("'","'\\''")+"'";
- return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\nexec "+quote(gui)+" \"$@\"\n";
+ return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(gui)+" \"$@\"\n";
+}
+// D298: env.json in BB's data dir wins over the process environment. It is read
+// before anything is created, so a file BB would reject leaves setup retryable.
+function userSetTelemetry(){
+ const file=path.join(data,"env.json");
+ const plain=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+ try{
+  const doc=JSON.parse(readRegular(file,200000).toString("utf8"));
+  // Windows has no O_NOFOLLOW, so a link is refused here as well.
+  if(fs.lstatSync(file).isSymbolicLink()||!plain(doc)||Object.keys(doc).some(k=>k!=="env")||
+    (doc.env!==undefined&&(!plain(doc.env)||Object.values(doc.env).some(v=>typeof v!=="string"))))
+   fail("unusable-bb-env-file");
+  return Object.hasOwn(doc.env??{},"BB_TELEMETRY");
+ }catch(err){
+  if(err.code==="ENOENT")return false;
+  fail("unusable-bb-env-file");
+ }
+}
+// Save the opt-out with BB's own command, only in Suliko's UserData. A value that
+// is already there is the user's and stays. Uninstall keeps the file with UserData.
+function persistTelemetryOff(run){
+ if(userSetTelemetry())return;
+ run(["env","set","BB_TELEMETRY","false","--data-dir",data]);
 }
 function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
 if(args.mode==="dry-run"){
@@ -172,7 +198,10 @@ if(args.mode==="dry-run"){
    const names=fs.readdirSync(root);
    if(names.some(x=>!allowed.has(x)))fail("foreign-setup-root-file-preserved");
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
-   if(readRegular(launch,2000).toString("utf8")!==launcherText())fail("modified-launcher-preserved");
+   // Byte comparison: decoding would map different invalid bytes to one text.
+   const launchBytes=readRegular(launch,2000);
+   if(![launcherText(),launcherText(true)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
+    fail("modified-launcher-preserved");
    for(const f of [prefix,candidateRoot]){
     if(!isManaged(f))fail("foreign-subtree-preserved");
    }
@@ -197,6 +226,7 @@ if(args.mode==="dry-run"){
  verifyTar();
  console.log("D165_STAGE=candidate-archive-verified");
  regular(gui);
+ userSetTelemetry();
  if(fs.existsSync(root))fail("existing-provision-root-refused");
  fs.mkdirSync(sub,{recursive:true,mode:0o700});
  fs.mkdirSync(root,{recursive:false,mode:0o700});
@@ -285,6 +315,10 @@ if(args.mode==="dry-run"){
    regular(f);return f;
   };
   app=bin("bb-app");bb=bin("bb");
+  // The command also asks a running server to reload. Drop an inherited
+  // BB_SERVER_URL; a serverUrl in UserData's own config can still redirect it.
+  const {BB_SERVER_URL:_unused,...localEnv}=env;
+  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,localEnv));
   const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,env);
   server=spawn(process.execPath,[app,"start","--data-dir",data,
     "--server-bind-host","127.0.0.1","--server-port",env.BB_SERVER_PORT,
@@ -355,6 +389,11 @@ if(args.mode==="dry-run"){
   fs.writeFileSync(marker,mainRecord(args.sha)+"\n",{flag:"wx",mode:0o600});
   console.log("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS");
   console.log("D165_CANDIDATE_SHA256="+args.sha);
+  const start=(win?'pwsh -NoProfile -File "':'bash "')+launch+'"';
+  console.log("Quit any running BB, then start it with the Suliko launcher: "+start);
+  console.log("დახურეთ გაშვებული BB და გახსენით Suliko-ს გამშვებით: "+start);
+  console.log("Opening BB directly uses BB's own telemetry setting.");
+  console.log("BB-ის პირდაპირ გახსნისას მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.");
  }finally{
   if(app){
    try{shell(process.execPath,[app,"stop","--data-dir",data],"stop-owned-bb-app",20000,base,{

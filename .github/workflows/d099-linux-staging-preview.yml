@@ -49,7 +49,8 @@ jobs:
           cache="$HOME/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
           launcher="$HOME/.local/bin/suliko-bb-desktop"
           test -f "$marker" && test -f "$cache" && test -x "$app"
-          test "$(readlink "$launcher")" = "$app"
+          test -f "$launcher" && test ! -L "$launcher" && test -x "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           bash scripts/suliko-linux-preview.sh --install-preview >/dev/null
           original="$(cat "$marker")"
@@ -60,7 +61,7 @@ jobs:
           test -s "$app" && test -s "$cache"
           printf '%s\n' "$original" > "$marker"
           bash scripts/suliko-linux-preview.sh --uninstall-preview >/dev/null
-          test ! -e "$app" && test ! -e "$marker" && test ! -L "$launcher" && test ! -e "$cache"
+          test ! -e "$app" && test ! -e "$marker" && test ! -e "$launcher" && test ! -L "$launcher" && test ! -e "$cache"
           grep -qx 'preserve synthetic BB user data' "$HOME/bb-test-data/foreign.txt"
           elapsed="$(($(date +%s)-start))"
           echo "D099_PREVIEW_ELAPSED_SECONDS=$elapsed"

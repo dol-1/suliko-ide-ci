@@ -6,6 +6,14 @@
 2. The public [Suliko setup preflight scripts](https://github.com/dol-1/suliko-ide-ci/tree/main/scripts) are **preview-only**, when available: `suliko-setup.sh --dry-run` or PowerShell `suliko-setup.ps1 -DryRun`. Optional verified downloads check a pinned SHA-256 and **never execute or install** downloaded assets. The scripts are under active CI testing; do not interpret a passing dry-run as an installed BB.
 3. A real automated hardened-profile installer and marketplace setup require additional independent checks. Until this gate passes, do not turn on a remote-access endpoint or handle real private customer data.
 
+## Starting BB and usage data
+
+BB 0.49.0 sends anonymous usage data unless it is turned off. In the experimental Suliko setup:
+
+- **Quit a running BB first, then start it with the Suliko launcher.** Setup prints the command at the end. On Linux or macOS it is `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. On Windows, in PowerShell 7, it is `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. The Linux staging-only mode uses `~/.local/bin/suliko-bb-desktop`.
+- **Opening BB directly** (app icon, Start menu, AppImage file) leaves BB's own setting in force. To turn it off, open BB's Settings and switch off **Share anonymous usage data**. BB may send data before you do, and switching it off sends one last `telemetry_disabled` event.
+- The full setup also saves `BB_TELEMETRY=false` in Suliko's own BB data (`UserData/env.json`), unless a value is already there. Uninstall keeps that file with your data.
+
 ## Windows: CLI only via WSL2; native GUI (D-174)
 
 The pinned [official BB 0.49.0 bb-app documentation](https://github.com/get-bb/bb/blob/desktop-v0.49.0/packages/bb-app/README.md) supports **Windows CLI only inside Ubuntu WSL2**, using Linux paths; native PowerShell `bb project create` is not promised. The **official Windows Desktop GUI runs natively**, and isolated public CI previously verified a real installed `bb.exe` displaying Suliko Hello. D-174's integrated one-command installed GUI/SEC-02/loopback/safe-uninstall acceptance **has now passed isolated public CI on all three operating systems**, both [exact source 43743127349](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743127349) and [merged main 43743593613](https://github.com/dol-1/suliko-ide-ci/actions/runs/43743593613). This **does not constitute a published installer, publisher signature, or independent security approval**.
