@@ -1,11 +1,14 @@
-name: D-166 two independent Hello RC candidate builds, SPDX and attestation (NO release)
+name: D-166 two independent builds of the tagged rc.1 source (not this head), SPDX and attestation (NO release)
 on:
   push:
-    branches: [feat/d221-node24-after-d223, fix/d215-rc-pin-d117-icon-main-green, feat/d205-tag-proof-after-pages-fix, draft/d199-owner-rc-sha-main-1c747093, feat/d199-candidate-main-proof, feat/d166-repro-rc-candidate, feat/d176-repro-builder-env-hardening, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', draft/d199-owner-rc-sha-main-1c747093, main]
     paths:
       - 'scripts/d221-node24-pin.test.mjs'
       - '.github/workflows/d166-rc-candidate.yml'
       - 'scripts/d166-package-candidate.mjs'
+      - 'scripts/d166-rc1-source.mjs'
+      - 'scripts/d166-rc1-source.test.mjs'
       - 'plugins/suliko-hello/**'
       - 'marketplace/rc/EXPECTED_SHA.candidate'
       - 'marketplace/rc/EXPECTED_SHA'
@@ -37,12 +40,24 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: '22.19.0'
           package-manager-cache: false
       - name: D215 verify disjoint reviewed source commit and artifact digests
         run: node --test scripts/d215-rc-pin.test.mjs
+      - name: Require exact tagged rc.1 checkout, unmoved public tag and both literal pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d166-rc1-source.test.mjs
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
       - name: Frozen own-plugin build with source tests (independent runner)
         shell: bash
         run: |
@@ -56,7 +71,7 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           (
-            cd plugins/suliko-hello
+            cd rc1-source/plugins/suliko-hello
             pnpm install --frozen-lockfile --ignore-scripts
             pnpm run typecheck
             pnpm test
@@ -74,7 +89,7 @@ jobs:
           stage="$RUNNER_TEMP/d166-stage"
           out="$RUNNER_TEMP/d166-output"
           mkdir -m 700 -p "$stage" "$out"
-          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
           archive="$out/suliko-hello-v0.1.0-rc.1.tar.gz"
           (
             cd "$stage"
@@ -86,7 +101,7 @@ jobs:
           test -s "$archive"
           sha256sum "$archive" | awk '{print $1}' > "$out/candidate.sha256"
           test "$(wc -c < "$out/candidate.sha256")" = 65
-          echo 'D166 own-only candidate locally packaged on independent disposable GitHub runner; not a tag/release.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D166 own-only rc.1 candidate packaged from the pinned tagged source on independent disposable GitHub runner; not a tag/release.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload ephemeral independent candidate for strict comparison
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -134,8 +149,10 @@ jobs:
           test "$(find "$RUNNER_TEMP/d166-downloaded" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
           archive="suliko-hello-v0.1.0-rc.1.tar.gz"
           for d in "$a" "$b"; do
-            test -f "$d/$archive" && test ! -L "$d/$archive"
-            test -f "$d/candidate.sha256" && test ! -L "$d/candidate.sha256"
+            test -f "$d/$archive"
+            test ! -L "$d/$archive"
+            test -f "$d/candidate.sha256"
+            test ! -L "$d/candidate.sha256"
             expected="$(cat "$d/candidate.sha256")"
             [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
             test "$(sha256sum "$d/$archive" | cut -d' ' -f1)" = "$expected"
@@ -154,7 +171,8 @@ jobs:
             throw Error('D166_FAIL_CLOSED: candidate metadata mismatch');
           NODE
           # A reviewer-tracked candidate SHA is NEVER the approved RC/tag.
-          test -f marketplace/rc/EXPECTED_SHA.candidate && test ! -L marketplace/rc/EXPECTED_SHA.candidate
+          test -f marketplace/rc/EXPECTED_SHA.candidate
+          test ! -L marketplace/rc/EXPECTED_SHA.candidate
           reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
           [[ "$reviewed" =~ ^[a-f0-9]{64}$ ]]
           test "$reviewed" = "$(cat "$a/candidate.sha256")" || {
@@ -162,7 +180,7 @@ jobs:
             exit 1
           }
           echo "sha=$(cat "$a/candidate.sha256")" >> "$GITHUB_OUTPUT"
-          echo "D166 two independent clean build tarballs byte-identical SHA256 $(cat "$a/candidate.sha256")" >> "$GITHUB_STEP_SUMMARY"
+          echo "D166 two independent clean builds of tagged rc.1 source (not this head) byte-identical SHA256 $(cat "$a/candidate.sha256")" >> "$GITHUB_STEP_SUMMARY"
       - name: Generate exact candidate SPDX 2.3 inventory with verified Syft
         env:
           SYFT_CHECK_FOR_APP_UPDATE: 'false'

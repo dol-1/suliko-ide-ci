@@ -10,6 +10,8 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/d126-windows-same-run-sec02.yml'
       - 'scripts/suliko-setup.ps1'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
   workflow_dispatch:
 permissions: read-all
 jobs:
@@ -123,6 +125,10 @@ jobs:
                 if ($null -ne $parsed.plugins) { $ready = $true; break }
               }
               if (-not $ready) { throw 'D126 stock CLI not ready' }
+              # D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+              $json = & node ./scripts/d291-stock-startup-settled.mjs $bbCli
+              if ($LASTEXITCODE -ne 0) { throw 'D291 stock startup load not settled' }
+              $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop
               foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }

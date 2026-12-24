@@ -7,21 +7,28 @@
 // This never disables, retries or accepts anything: callers keep their strict final checks.
 import {spawnSync} from 'node:child_process';
 import {FORBIDDEN_IDS} from './d163-strict-native-plugin-state.mjs';
+// Closed status list of BB 0.49.0 (packages/server-contract/src/api/plugins.ts:10-19) without `starting`.
+const LEFT_STARTING=new Set(['running','error','incompatible','missing','disabled','degraded','needs-configuration']);
 const refuse=category=>{throw Object.assign(new Error('D291 startup load not settled reason='+category),{category})};
 // Returns one fixed public category; never plugin JSON, details or paths.
 export function startupLoadCategory(plugins){
  if(!Array.isArray(plugins))return 'json-or-cli-unavailable';
  for(const id of FORBIDDEN_IDS)
   if(plugins.filter(x=>x?.id===id).length>1)return 'forbidden-duplicate';
+ if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&typeof x.status==='string'&&x.status!=='starting'&&!LEFT_STARTING.has(x.status)))
+  return 'forbidden-unknown-status';
  // Rows are registered before the pass starts, so one enabled plugin that has left
  // `starting` proves the list is complete; until then a forbidden row may be missing.
- if(!plugins.some(x=>x?.enabled===true&&typeof x.status==='string'&&x.status!=='starting'))
+ // A user may disable every plugin, so a named disabled builtin proves it too: `name` is
+ // only in memory, written by loadOne, and only npm/git rollback loads before the pass.
+ if(!plugins.some(x=>LEFT_STARTING.has(x?.status)&&(x.enabled===true||
+    x.enabled===false&&x.provenance==='builtin'&&typeof x.name==='string'&&x.name!=='')))
   return 'load-pass-not-started';
- if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&(typeof x.status!=='string'||x.status==='starting')))
+ if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&!LEFT_STARTING.has(x.status)))
   return 'forbidden-still-starting';
  return 'settled';
 }
-export async function waitStartupSettled({read,timeoutMs=120000,intervalMs=1000,
+export async function waitStartupSettled({read,alive=()=>true,timeoutMs=120000,intervalMs=1000,
  now=()=>performance.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
  const deadline=now()+timeoutMs;
  let waited=null;
@@ -30,7 +37,8 @@ export async function waitStartupSettled({read,timeoutMs=120000,intervalMs=1000,
   try{plugins=await read()}catch{}
   const category=startupLoadCategory(plugins);
   if(category==='settled')return {plugins,attempt,waited};
-  if(category==='forbidden-duplicate'||now()>=deadline)refuse(category);
+  if(category==='forbidden-duplicate'||category==='forbidden-unknown-status'||now()>=deadline)refuse(category);
+  if(!alive())refuse('server-exited');
   waited=category;
   await sleep(intervalMs);
  }

@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [main, fix/d215-rc-pin-d117-icon-main-green, feat/d117-rc-tag-gated-marketplace]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - '.github/workflows/spike04-marketplace-rc.yml'
       - 'marketplace/rc/**'
@@ -144,7 +145,8 @@ jobs:
         run: |
           set -euo pipefail
           appimage="$(find stock-bb/apps/desktop/release -name '*.AppImage' -type f -print -quit)"
-          test -n "$appimage" && test -s "$appimage"
+          test -n "$appimage"
+          test -s "$appimage"
           chmod +x "$appimage"
           export BB_DESKTOP_BINARY="$GITHUB_WORKSPACE/$appimage"
           export BB_DATA_DIR="$RUNNER_TEMP/d117-rc-bb-data"

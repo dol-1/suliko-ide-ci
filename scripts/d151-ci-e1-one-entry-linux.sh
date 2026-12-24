@@ -60,7 +60,10 @@ bash scripts/suliko-setup.sh --install >/dev/null
 app="$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
 launcher="$HOME/.local/bin/suliko-bb-desktop"
 test -x "$app"
-test "$(readlink "$launcher")" = "$app"
+test -f "$launcher"
+test ! -L "$launcher"
+test -x "$launcher"
+printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
 printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
 
 npm view bb-app@0.49.0 --json >"$RUNNER_TEMP/d151-registry-metadata.json"
@@ -81,7 +84,8 @@ command -v bb
 command -v bb-app
 # The actual official AppImage must start under nonprivileged CI before any
 # source-level fixture assumptions. Never use provider accounts.
-setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d151-gui.log" 2>&1 &
+# TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
+setsid xvfb-run -a "$app" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d151-gui.log" 2>&1 &
 app_pid="$!"
 sleep 20
 kill -0 "$app_pid" 2>/dev/null || { echo 'D151 official AppImage GUI exited before liveness check' >&2; exit 1; }
@@ -96,6 +100,8 @@ for i in $(seq 1 60); do
   sleep 2
 done
 [[ "$ready" = 1 ]] || { echo 'D151 published loopback CLI unavailable' >&2; exit 1; }
+# D291: disabling before the startup load pass ends is overwritten by stock BB.
+node scripts/d291-stock-startup-settled.mjs "$pkg/node_modules/.bin/bb" >"$RUNNER_TEMP/d151-before.json"
 node - "$RUNNER_TEMP/d151-before.json" <<'NODE' >"$RUNNER_TEMP/d151-forbidden"
 const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 if(!Array.isArray(v.plugins))throw Error('D151 real BB plugins unavailable');
@@ -136,7 +142,10 @@ grep -Eq '127[.]0[.]0[.]1:38906([[:space:]]|$)' "$RUNNER_TEMP/d151-listeners"
 grep -Eq '127[.]0[.]0[.]1:38907([[:space:]]|$)' "$RUNNER_TEMP/d151-listeners"
 bb-app stop --data-dir "$BB_DATA_DIR" >/dev/null
 bash scripts/suliko-setup.sh --uninstall >/dev/null
-test ! -e "$app" && test ! -L "$launcher" && test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
+test ! -e "$app"
+test ! -e "$launcher"
+test ! -L "$launcher"
+test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
 elapsed="$(($(date +%s)-begin))"
 echo "D151_NATIVE_CI_ONE_ENTRY_PARTIAL=PASS" >>"$GITHUB_STEP_SUMMARY"
 echo "D151_SETUP_ELAPSED_SECONDS=$elapsed" >>"$GITHUB_STEP_SUMMARY"

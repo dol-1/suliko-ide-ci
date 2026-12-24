@@ -4,7 +4,8 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d094-remote-web-desktop-same-run]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**']
     paths:
       - '.github/workflows/d094-remote-web-desktop-same-run.yml'
       - 'tests/parity/d066-desktop-a11y.mjs'
@@ -107,7 +108,8 @@ jobs:
         run: |
           set -euo pipefail
           appimage="$(find stock-bb/apps/desktop/release -name '*.AppImage' -type f -print -quit)"
-          test -n "$appimage" && test -s "$appimage"
+          test -n "$appimage"
+          test -s "$appimage"
           chmod +x "$appimage"
           export BB_DESKTOP_BINARY="$GITHUB_WORKSPACE/$appimage"
           export BB_DATA_DIR="$RUNNER_TEMP/d066-desktop-data"

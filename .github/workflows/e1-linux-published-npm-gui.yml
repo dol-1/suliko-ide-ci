@@ -11,6 +11,8 @@ on:
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/verify-hardened.sh'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
@@ -103,14 +105,19 @@ jobs:
           app="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
           launcher="$home/.local/bin/suliko-bb-desktop"
           test -x "$app"
-          test "$(readlink "$launcher")" = "$app"
+          test -f "$launcher"
+          test ! -L "$launcher"
+          test -x "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           # Nonprivileged packaged GUI liveness. No provider key or remote host.
-          setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d091-app.log" 2>&1 &
+          # TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
+          setsid xvfb-run -a "$app" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d091-app.log" 2>&1 &
           app_pid=$!
           sleep 20
           kill -0 "$app_pid" 2>/dev/null || { echo 'D091 official GUI exited prematurely'; exit 1; }
           stop_app
+          set -e
           # Actual officially published versioned npm binary, NOT source CLI.
           bb-app start --data-dir "$BB_DATA_DIR" --server-bind-host 127.0.0.1 \
             --server-port 38906 --host-daemon-port 38907 --no-in-app-updates \
@@ -121,6 +128,8 @@ jobs:
             sleep 2
           done
           if [[ "$ready" != 1 ]]; then echo 'D091 live BB plugin CLI did not become ready'; exit 1; fi
+          # D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+          node scripts/d291-stock-startup-settled.mjs "$RUNNER_TEMP/d141-published-npm-runtime/node_modules/.bin/bb" >"$RUNNER_TEMP/d091-before.json"
           node - "$RUNNER_TEMP/d091-before.json" <<'NODE' >"$RUNNER_TEMP/d091-forbidden"
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing BB plugin list');
@@ -165,7 +174,10 @@ jobs:
           grep -Eq '127[.]0[.]0[.]1:38907([[:space:]]|$)' "$RUNNER_TEMP/d091-listeners"
           bb-app stop --data-dir "$BB_DATA_DIR" >/dev/null
           bash scripts/suliko-setup.sh --uninstall >/dev/null
-          test ! -e "$app" && test ! -L "$launcher" && test ! -f "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
+          test ! -e "$app"
+          test ! -e "$launcher"
+          test ! -L "$launcher"
+          test ! -f "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
           elapsed="$(($(date +%s)-begin))"
           echo "SETUP_ELAPSED_SECONDS=$elapsed"
           echo "SETUP_ELAPSED_SECONDS=$elapsed" >> "$GITHUB_STEP_SUMMARY"

@@ -79,7 +79,10 @@ jobs:
           app="$home/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
           launcher="$home/.local/bin/suliko-bb-desktop"
           test -x "$app"
-          test "$(readlink "$launcher")" = "$app"
+          test -f "$launcher"
+          test ! -L "$launcher"
+          test -x "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           (cd "$extract" && "$app" --appimage-extract >"$RUNNER_TEMP/d084-extract.log" 2>&1)
           test -x "$extract/squashfs-root/AppRun"
@@ -87,7 +90,8 @@ jobs:
           # Require an actual 20s windowed runtime lifespan; this is not proof
           # of a ready UI, installed profile hardening or marketplace success.
           # No unsafe --no-sandbox, sudo, provider token or production account.
-          setsid xvfb-run -a "$app" >"$RUNNER_TEMP/d084-window.log" 2>&1 &
+          # TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
+          setsid xvfb-run -a "$app" --proxy-server=http://127.0.0.1:9 >"$RUNNER_TEMP/d084-window.log" 2>&1 &
           pgid=$!
           sleep 20
           kill -0 "$pgid" 2>/dev/null || { echo 'D084 GUI exited before 20s liveness smoke' >&2; exit 1; }
@@ -96,7 +100,9 @@ jobs:
           # Uninstall only Suliko-owned files, preserving all unrelated data.
           bash scripts/suliko-stage-linux.sh --remove-stage >/dev/null
           bash scripts/suliko-setup.sh --uninstall >/dev/null
-          test ! -e "$app" && test ! -e "$launcher" && test ! -e "$owner"
+          test ! -e "$app"
+          test ! -e "$launcher"
+          test ! -e "$owner"
           test ! -e "$home/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage"
           test -d "$home/bb-disposable"
           stop="$(date +%s)"

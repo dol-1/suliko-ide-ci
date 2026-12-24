@@ -4,6 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, openSync, closeSync, fstatSync, constants } from "node:fs";
 import { join, resolve } from "node:path";
 import { connect } from "node:net";
+import { waitStartupSettled } from "./d291-stock-startup-settled.mjs";
 const e=process.env, root=e.RUNNER_TEMP&&resolve(e.RUNNER_TEMP);
 if(e.CI!=="true"||e.GITHUB_ACTIONS!=="true"||!["macOS","Windows"].includes(e.RUNNER_OS)||
    !root||e.BB_TELEMETRY!=="false"||e.BB_SERVER_BIND_HOST!=="127.0.0.1"||
@@ -47,7 +48,9 @@ try{
    await delay(1500);
  }
  if(!ready)throw Error("D125 isolated stock server readiness failed");
- const list=json(["plugin","list","--json"]);
+ // D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+ const list=await waitStartupSettled({read:()=>json(["plugin","list","--json"]).plugins,
+  alive:()=>server.exitCode===null&&server.signalCode===null});
  if(!Array.isArray(list.plugins)||list.plugins.some(x=>!x||typeof x.id!=="string"))
    throw Error("D125 unexpected plugin list");
  for(const [id,records] of [...forbidden].map(id=>[id,list.plugins.filter(x=>x.id===id)])){
