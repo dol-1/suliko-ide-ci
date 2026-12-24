@@ -6,6 +6,7 @@ import path from "node:path";
 import {spawn,spawnSync} from "node:child_process";
 import {FORBIDDEN_IDS, inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
+import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 const e=process.env, root=e.RUNNER_TEMP, workspace=e.GITHUB_WORKSPACE;
 const platform=process.platform, isWin=platform==="win32", isMac=platform==="darwin", isLinux=platform==="linux";
 const fail=(category)=>{throw Object.assign(new Error("D159"),{category})};
@@ -184,6 +185,9 @@ try{
   await wait(1500);
  }
  if(!plugins)fail("published-server-readiness");
+ // D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+ ({plugins}=await waitStartupSettled({read:getPlugins,
+  alive:()=>server.exitCode===null&&server.signalCode===null}));
  const forbidden=FORBIDDEN_IDS;
  for(const id of forbidden){
   const rows=plugins.filter(x=>x.id===id);
