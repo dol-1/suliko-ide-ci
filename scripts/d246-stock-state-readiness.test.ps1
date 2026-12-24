@@ -8,11 +8,13 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'dol-1/sulik
 function Snapshot([string]$Json) { ConvertFrom-Json -InputObject $Json -ErrorAction Stop }
 $safe = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
 $pending = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabling"},{"id":"memory","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
+# D291: exact shape left by a disable during BB's startup load pass (run 46801852624).
+$stale = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"running"},{"id":"suliko-hello","enabled":true,"status":"running"}]}'
 $enabled = Snapshot '{"plugins":[{"id":"connect","enabled":true,"status":"loaded"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
 $duplicate = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"},{"id":"connect","enabled":false,"status":"disabled"},{"id":"suliko-hello","enabled":true,"status":"loaded"}]}'
 $noHello = Snapshot '{"plugins":[{"id":"connect","enabled":false,"status":"disabled"}]}'
 if (-not (Test-D246StockPluginSnapshot $safe)) { throw 'D246 rejected known-good strict stock state' }
-foreach ($bad in @($pending, $enabled, $noHello, $null)) {
+foreach ($bad in @($pending, $stale, $enabled, $noHello, $null)) {
   if (Test-D246StockPluginSnapshot $bad) { throw 'D246 accepted unsafe or incomplete stock state' }
 }
 $duplicateRejected = $false
@@ -39,6 +41,8 @@ try { $null = Wait-D246StockPluginState -Read $neverSafe -MaxAttempts 3 -DelayMi
 if (-not $timedOut -or $script:d246Calls -ne 3) { throw 'D246 failed to refuse persistent unsafe state at bounded deadline' }
 
 if ((Get-D246PublicStateCategory -Snapshot $pending) -cne 'forbidden-status-not-disabled' -or
+    (Get-D246PublicStateCategory -Snapshot $stale) -cne 'forbidden-status-not-disabled' -or
+    (Get-D246PublicSnapshotTrace -Snapshot $stale) -cnotmatch 'connect=enabled-false/status-running' -or
     (Get-D246PublicStateCategory -Snapshot $enabled) -cne 'forbidden-enabled-or-unknown' -or
     (Get-D246PublicStateCategory -Snapshot $noHello) -cne 'hello-missing-or-duplicate' -or
     (Get-D246PublicStateCategory -Snapshot $null) -cne 'json-or-cli-unavailable') {
