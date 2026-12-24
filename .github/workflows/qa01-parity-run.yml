@@ -31,6 +31,15 @@ jobs:
       BB_HOST_DAEMON_PORT: '38890'
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
+      # 38887-38890 lie inside Linux's automatic client port range. A loopback
+      # connection that got one of them (even a closed one, for 60 seconds) stops
+      # BB from starting. Reserve them before anything connects.
+      - name: Reserve the fixed BB ports against automatic client use
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38887-38890
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38887-38890"
       - name: Checkout isolated parity fixture and reviewed plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
