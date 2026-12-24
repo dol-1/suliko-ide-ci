@@ -58,6 +58,9 @@ test('D297 an all-disabled profile settles only on a named disabled builtin',()=
  assert.equal(startupLoadCategory([off('agent-annotations',null),off('connect',null)]),'load-pass-not-started');
  assert.equal(startupLoadCategory([off('agent-annotations',''),off('connect',null)]),'load-pass-not-started');
  assert.equal(startupLoadCategory([off('agent-annotations','Annotations'),off('connect',null)]),'settled');
+ // A row that does not say `enabled` at all is not proof that the pass ran.
+ const {enabled,...unsaid}=off('agent-annotations','Annotations');
+ assert.equal(startupLoadCategory([unsaid,off('connect',null)]),'load-pass-not-started');
  // Rollback recovery can name an npm or git plugin before the pass starts.
  for(const provenance of ['npm','git'])
   assert.equal(startupLoadCategory([off('some-plugin','Some',provenance),off('connect',null)]),'load-pass-not-started',provenance);

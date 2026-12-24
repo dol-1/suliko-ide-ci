@@ -55,9 +55,9 @@ function startupAdvice(kind){
    " დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
    "ხელახლა საცდელად: "+ka+" და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თუ აქ ისევ შეჩერდა, კიდევ ცდა სავარაუდოდ ვერ დაგეხმარებათ.");
  }else{
-  console.error("Setup stopped: Suliko could not read or did not recognize the state of BB's built-in plugins, so it could not confirm its protection settings. "+kept+"\n"+
+  console.error("Setup stopped: Suliko did not recognize the state of BB's built-in plugins, so it could not confirm its protection settings. "+kept+"\n"+
    "Running setup again does not help. Do not change BB's files or plugin settings by hand. To undo this setup: "+en+".");
-  console.error("დაყენება შეჩერდა: Suliko-მ BB-ის ჩაშენებული პლაგინების მდგომარეობა ვერ წაიკითხა ან ვერ ამოიცნო, ამიტომ დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
+  console.error("დაყენება შეჩერდა: Suliko-მ BB-ის ჩაშენებული პლაგინების მდგომარეობა ვერ ამოიცნო, ამიტომ დაცვის პარამეტრები ვერ დაადასტურა. "+keptKa+"\n"+
    "დაყენების ხელახლა გაშვება არ დაგეხმარებათ. BB-ის ფაილები და პლაგინების პარამეტრები ხელით არ შეცვალოთ. ამ დაყენების გასაუქმებლად: "+ka+".");
  }
 }
