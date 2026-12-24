@@ -24,6 +24,11 @@ owner="$stage_dir/.suliko-owned-stage-$asset.sha256"
 owner_record="SULIKO-IDE-STAGE-v1 $asset $sha"
 link_dir="$HOME/.local/bin"
 link="$link_dir/suliko-bb-desktop"
+# D298: stock BB defaults telemetry to on, so the launcher is a small owned
+# wrapper, not a bare symlink. Its exact text is the ownership check.
+launcher="#!/usr/bin/env bash
+export BB_TELEMETRY=false
+exec \"\$HOME/.local/share/suliko-ide/$asset\" \"\$@\""
 safe_dirs() {
   for dir in "$HOME/.local" "$HOME/.local/share" "$stage_dir" "$link_dir" "$HOME/.cache" "$HOME/.cache/suliko-ide"; do
     if [[ -L "$dir" ]]; then echo 'Refusing redirected managed directory' >&2; return 1; fi
@@ -41,19 +46,26 @@ check_sha() {
 check_owner() {
   [[ -f "$owner" && ! -L "$owner" && "$(cat "$owner")" == "$owner_record" ]]
 }
+# The bare symlink written before D298 is still recognized, to replace or remove it.
+legacy_link() {
+  [[ -L "$link" && "$(readlink "$link")" = "$stage" ]]
+}
+own_link() {
+  legacy_link || [[ -f "$link" && ! -L "$link" && "$(cat "$link")" == "$launcher" ]]
+}
 safe_dirs
 if [[ "$1" = "--remove-stage" || "$1" = "--check-remove-stage" ]]; then
   if [[ -e "$link" || -L "$link" || -e "$stage" || -L "$stage" || -e "$owner" || -L "$owner" ]]; then
     check_owner || { echo 'Refusing unowned stage/launcher: missing or invalid ownership marker' >&2; exit 1; }
   fi
   if [[ -e "$link" || -L "$link" ]]; then
-    [[ -L "$link" && "$(readlink "$link")" = "$stage" ]] || { echo 'Refusing unrelated launcher' >&2; exit 1; }
+    own_link || { echo 'Refusing unrelated launcher' >&2; exit 1; }
   fi
   if [[ -e "$stage" || -L "$stage" ]]; then
     check_sha "$stage" || { echo 'Refusing modified/unowned AppImage' >&2; exit 1; }
   fi
   if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
-  [[ ! -L "$link" ]] || rm -- "$link"
+  [[ ! -e "$link" && ! -L "$link" ]] || rm -- "$link"
   [[ ! -f "$stage" ]] || rm -- "$stage"
   [[ ! -e "$owner" ]] || rm -- "$owner"
   [[ ! -d "$stage_dir" ]] || rmdir "$stage_dir" 2>/dev/null || true
@@ -64,7 +76,7 @@ if [[ -e "$link" || -L "$link" || -e "$stage" || -L "$stage" || -e "$owner" || -
   check_owner || { echo 'Refusing preexisting stage/launcher without verified ownership' >&2; exit 1; }
 fi
 if [[ -e "$link" || -L "$link" ]]; then
-  [[ -L "$link" && "$(readlink "$link")" = "$stage" ]] || { echo 'Refusing occupied Suliko launcher path' >&2; exit 1; }
+  own_link || { echo 'Refusing occupied Suliko launcher path' >&2; exit 1; }
 fi
 if [[ -e "$stage" || -L "$stage" ]]; then
   check_sha "$stage" || { echo 'Refusing modified/unowned AppImage' >&2; exit 1; }
@@ -98,9 +110,17 @@ else
   ( set -C; printf '%s\n' "$owner_record" > "$owner" ) ||
     { echo 'Could not write exclusive stage owner record' >&2; exit 1; }
 fi
+if legacy_link; then rm -- "$link"; fi
 if [[ ! -e "$link" && ! -L "$link" ]]; then
   mkdir -p -- "$link_dir"
-  ln -s -- "$stage" "$link"
+  temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"
+  trap 'rm -f -- "$temp"' EXIT
+  printf '%s\n' "$launcher" > "$temp"
+  chmod 700 "$temp"
+  # Hardlink is no-clobber: never replace a file that appeared meanwhile.
+  ln -- "$temp" "$link" || { echo 'Launcher path appeared; refusing overwrite' >&2; exit 1; }
+  rm -- "$temp"
+  trap - EXIT
 fi
 echo 'PREVIEW: official BB AppImage SHA-256 verified and staged for this user.'
 echo 'Not launched; no Suliko plugins, hardened profile, service or real setup performed.'

@@ -6,6 +6,7 @@ import path from "node:path";
 import {spawn,spawnSync} from "node:child_process";
 import {FORBIDDEN_IDS, inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
+import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 const e=process.env, root=e.RUNNER_TEMP, workspace=e.GITHUB_WORKSPACE;
 const platform=process.platform, isWin=platform==="win32", isMac=platform==="darwin", isLinux=platform==="linux";
 const fail=(category)=>{throw Object.assign(new Error("D159"),{category})};
@@ -149,7 +150,9 @@ try{
  if(!appStat.isFile()||appStat.isSymbolicLink())fail("invalid-official-launcher");
  if(isLinux){
   const launcher=path.join(home,".local","bin","suliko-bb-desktop");
-  if(!fs.lstatSync(launcher).isSymbolicLink()||fs.readlinkSync(launcher)!==official)
+  const launcherStat=fs.lstatSync(launcher);
+  if(!launcherStat.isFile()||launcherStat.isSymbolicLink()||fs.readFileSync(launcher,"utf8")!==
+    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"\n')
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];
   if(digest!=="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770")
@@ -184,6 +187,9 @@ try{
   await wait(1500);
  }
  if(!plugins)fail("published-server-readiness");
+ // D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+ ({plugins}=await waitStartupSettled({read:getPlugins,
+  alive:()=>server.exitCode===null&&server.signalCode===null}));
  const forbidden=FORBIDDEN_IDS;
  for(const id of forbidden){
   const rows=plugins.filter(x=>x.id===id);

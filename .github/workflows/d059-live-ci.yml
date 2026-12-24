@@ -4,10 +4,13 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d059-live-ci-observation, feat/d059-ci-support-bundle, feat/d059-portable-private-bundle, feat/d059-cli-version-pinned, feat/d059-redacted-managed-env-presence, fix/d111-doctor-duplicate-plugin-state, fix/d122-doctor-bundle-claim, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - scripts/d059-live-ci-readonly.mjs
       - scripts/d059-live-ci-readonly.test.mjs
+      - scripts/d291-stock-startup-settled.mjs
+      - scripts/d163-strict-native-plugin-state.mjs
       - .github/workflows/d059-live-ci.yml
   workflow_dispatch:
 permissions: read-all
@@ -92,6 +95,8 @@ jobs:
         run: |
           set -euo pipefail
           export BB_DATA_DIR="$RUNNER_TEMP/d059-live-data"
+          # D297: BB overwrites a disable issued during its startup load pass; wait it out first.
+          node scripts/d291-stock-startup-settled.mjs stock-bb/packages/bb-app/dist/bb.js >/dev/null
           node - <<'NODE' > "$RUNNER_TEMP/d059-forbidden-ids"
           const cp=require('child_process');
           const fs=require('fs');
