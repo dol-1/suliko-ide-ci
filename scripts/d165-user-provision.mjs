@@ -24,7 +24,7 @@ const safeProvisionCauses=new Set([
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
  "staged-candidate-digest-mismatch","staged-candidate-nonregular",
- "modified-launcher-preserved","persist-telemetry-off-failed","unusable-bb-env-file"
+ "modified-launcher-preserved","unexpected-setup-content-preserved","persist-telemetry-off-failed","unusable-bb-env-file"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 function fatalProvision(err){
@@ -75,6 +75,7 @@ const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","sulik
 const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
 const marker=path.join(root,".suliko-owned-v1");
 const candidateRoot=path.join(root,"candidate"),prefix=path.join(root,"cli");
+const inventoryFile=path.join(root,".suliko-inventory-v1.json");
 const sha=crypto.createHash, repoRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const approvedFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA");
 const candidateFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA.candidate");
@@ -184,6 +185,56 @@ function persistTelemetryOff(run){
  run(["env","set","BB_TELEMETRY","false","--data-dir",data]);
 }
 function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
+// D299: uninstall removes cli and candidate whole, so everything in them must be Suliko's.
+// Names only, never content: BB rewrites build output in place (dist/app.meta.json).
+const osMetadata=new Set([".DS_Store","Thumbs.db","desktop.ini"]);
+// BB builds into the path plugin's dist folder whenever it loads it.
+const bbBuild=/^candidate\/suliko-hello\/dist(\/\.stage-[A-Za-z0-9]{6})?(\/(app\.(js|css|meta\.json)|server\.(js|js\.map|meta\.json)))?$/;
+// Lists tree entries; one that keep() answers false for is listed but not entered.
+function listTree(folder,rel,keep=()=>true,found=[]){
+ for(const ent of fs.readdirSync(folder,{withFileTypes:true})){
+  if(ent.isFile()&&osMetadata.has(ent.name))continue;
+  const name=rel+"/"+ent.name;
+  found.push(name);
+  if(keep(name)&&ent.isDirectory())listTree(path.join(folder,ent.name),name,keep,found);
+ }
+ return found;
+}
+// Installs without an inventory (rc.1 and later): the candidate pinned since rc.1 and the
+// packages of the reviewed npm lock. What is inside a package folder cannot be checked.
+function legacyContent(){
+ const known=new Set(),packages=new Set();
+ const add=name=>name.split("/").forEach((_,i,parts)=>i&&known.add(parts.slice(0,i+1).join("/")));
+ for(const f of ["package.json","app.test.tsx","app.tsx","i18n.test.tsx","i18n.ts","pnpm-lock.yaml","public-sdk-only.test.ts",
+   "server.test.ts","server.ts","tsconfig.json","version-compat.test.ts","version-compat.ts","vitest.config.ts",
+   "dist/server.js","dist/app.js","dist/app.css","dist/app.meta.json"])add("candidate/suliko-hello/"+f);
+ for(const f of ["package.json","package-lock.json","node_modules/.package-lock.json"])add("cli/"+f);
+ const lock=JSON.parse(readRegular(path.join(repoRoot,"scripts","d197-bb-cli-lock","package-lock.json"),200000).toString("utf8"));
+ for(const [key,item] of Object.entries(lock.packages)){
+  if(!/^node_modules\/(@[^/]+\/)?[^/]+$/.test(key))continue;
+  add("cli/"+key);packages.add("cli/"+key);
+  for(const bin of Object.keys(item.bin??{}))
+   for(const shim of ["",".cmd",".ps1"])add("cli/node_modules/.bin/"+bin+shim);
+ }
+ return {known,packages};
+}
+function assertOnlySetupContent(){
+ let known,packages=new Set();
+ if(fs.existsSync(inventoryFile))known=new Set(JSON.parse(readRegular(inventoryFile).toString("utf8")));
+ else({known,packages}=legacyContent());
+ const expected=name=>known.has(name)||bbBuild.test(name);
+ const enter=name=>expected(name)&&!packages.has(name);
+ const foreign=[[prefix,"cli"],[candidateRoot,"candidate"]].flatMap(([folder,rel])=>listTree(folder,rel,enter))
+  .filter(name=>!expected(name));
+ if(!foreign.length)return;
+ const folder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
+ const list=foreign.sort().slice(0,10).map(x=>JSON.stringify(x)).join(", ")+(foreign.length>10?" (+"+(foreign.length-10)+")":"");
+ console.error("Suliko uninstall stopped: the plugin setup folder holds items that Suliko did not put there, so nothing in it was deleted. "+
+  "Move them out of that folder and run the same uninstall command again. Folder: "+folder+" Items: "+list);
+ console.error("Suliko-ს დეინსტალაცია შეჩერდა: პლაგინების საქაღალდეში არის ისეთი რამ, რაც იქ Suliko-ს არ ჩაუდია, ამიტომ იქ არაფერი წაშლილა. "+
+  "გადაიტანეთ ისინი ამ საქაღალდიდან სხვაგან და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. საქაღალდე: "+folder+" ობიექტები: "+list);
+ fail("unexpected-setup-content-preserved");
+}
 if(args.mode==="dry-run"){
  console.log("D165_PREVIEW_ONLY exact reviewed candidate source + one-entry published CLI setup requires --plugin-sha and --candidate-file; no writes.");
 }else if(args.mode==="uninstall"||args.mode==="check-uninstall"){
@@ -194,7 +245,7 @@ if(args.mode==="dry-run"){
   else{
    const m=readRegular(marker,500).toString("utf8").trim();
    if(!/^SULIKO-IDE-OWN-PROVISION-v1 [a-f0-9]{64}$/.test(m))fail("unrecognized-setup-owner-marker");
-   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1"]);
+   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1",path.basename(inventoryFile)]);
    const names=fs.readdirSync(root);
    if(names.some(x=>!allowed.has(x)))fail("foreign-setup-root-file-preserved");
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
@@ -205,11 +256,13 @@ if(args.mode==="dry-run"){
    for(const f of [prefix,candidateRoot]){
     if(!isManaged(f))fail("foreign-subtree-preserved");
    }
+   assertOnlySetupContent();
    if(args.mode==="check-uninstall")console.log("D292_OWNED_PROVISION_REMOVABLE; nothing deleted.");
    else{
     // Nothing under UserData is deleted; this is deliberately user-owned.
     for(const f of [prefix,candidateRoot])fs.rmSync(f,{recursive:true});
     fs.unlinkSync(launch);
+    fs.rmSync(inventoryFile,{force:true});
     fs.unlinkSync(marker);
     fs.rmdirSync(root);
     console.log("D165_OWNED_CLI_CANDIDATE_LAUNCHER_REMOVED; USER_BB_DATA_PRESERVED");
@@ -386,6 +439,9 @@ if(args.mode==="dry-run"){
   console.log("D165_STAGE=loopback-verified");
   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
   fs.writeFileSync(launch,launcherText(),{flag:"wx",mode:0o700});
+  // D299: what this setup made, for uninstall to compare against.
+  const inventory=[...listTree(prefix,"cli"),...listTree(candidateRoot,"candidate")];
+  fs.writeFileSync(inventoryFile,JSON.stringify(inventory),{flag:"wx",mode:0o600});
   fs.writeFileSync(marker,mainRecord(args.sha)+"\n",{flag:"wx",mode:0o600});
   console.log("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS");
   console.log("D165_CANDIDATE_SHA256="+args.sha);

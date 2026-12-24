@@ -120,6 +120,21 @@ test("D297 user setup passes for a user who had turned every plugin off",{skip},
   assert.equal(s.log.length,1);assert.match(s.log[0],/^install /);
  }finally{f.remove()}
 });
+test("D299 the setup records what it made, and its uninstall refuses anything added later",{skip},()=>{
+ const f=fixture();
+ try{
+  assert.equal(f.install("starting").status,0);
+  const added=path.join(f.setup,"cli","node_modules","bb-app","my-bb");
+  fs.writeFileSync(added,"user");
+  const refusal=f.install("starting",["--uninstall"]);
+  assert.match(refusal.stderr,cause("unexpected-setup-content-preserved"));
+  assert.ok(refusal.stderr.includes('"cli/node_modules/bb-app/my-bb"'),refusal.stderr);
+  assert.equal(fs.readFileSync(added,"utf8"),"user");
+  fs.unlinkSync(added);
+  const r=f.install("starting",["--uninstall"]);
+  assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(f.setup),false);
+ }finally{f.remove()}
+});
 test("D297 unfinished startup stops the setup with a fixed cause and steps that work",{skip},()=>{
  const f=fixture();
  try{

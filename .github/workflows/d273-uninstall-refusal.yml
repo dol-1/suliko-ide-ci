@@ -34,6 +34,8 @@ jobs:
           package-manager-cache: false
       - name: Verify real platform scripts refuse synthetic marker and payload mismatch
         run: node scripts/d273-uninstall-refusal.test.mjs
+      - name: D299 refuse setup folders that hold anything Suliko did not put there
+        run: node --test scripts/d299-uninstall-foreign-files.test.mjs
   macos-official-identity:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: macos-15

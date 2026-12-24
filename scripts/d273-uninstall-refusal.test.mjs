@@ -39,6 +39,8 @@ function putOwnedSetup(sub,home,local,current=false){
   "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\n"+(current?"export BB_TELEMETRY=false\n":"")+"exec '"+gui+"' \"$@\"\n";
  const bytes=["owned cli","owned candidate",text,"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n"];
  setupNames.forEach((name,i)=>put(path.join(setup,...name.split("/")),bytes[i]));
+ // D299: these stand-in names are what this setup made.
+ put(path.join(setup,".suliko-inventory-v1.json"),JSON.stringify(["cli/node_modules","cli/node_modules/owned.txt","candidate/suliko-hello","candidate/suliko-hello/owned.txt"]));
 }
 for(const scenario of (win?["marker","payload","marker-directory"]:["marker","payload","native-marker","native-payload"])){
  const home=path.join(root,scenario),local=path.join(home,"Local"),roam=path.join(home,"Roaming");
