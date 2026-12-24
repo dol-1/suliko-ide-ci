@@ -1,0 +1,41 @@
+// D166: prove that a checkout really is the immutable rc.1 source before it is built.
+// The commit and the archive digest are literal here AND in marketplace/rc, so editing
+// only one side fails closed. The public tag is read again on every run: a moved,
+// deleted or re-created (annotated) tag also fails closed. Read-only, no credentials.
+import fs from "node:fs";
+import path from "node:path";
+import {execFileSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {validateRcPins} from "./d215-rc-pin.mjs";
+export const RC1_TAG="refs/tags/suliko-hello/v0.1.0-rc.1";
+export const RC1_COMMIT="1c7470934ab694ce69ac92e70de300d6f6c50743";
+export const RC1_DIGEST="8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a";
+export const RC1_REMOTE="https://github.com/dol-1/suliko-ide-ci.git";
+const git=(args,cwd)=>execFileSync("git",args,{cwd,encoding:"utf8",timeout:60000,maxBuffer:1000000,
+ stdio:["ignore","pipe","pipe"],env:{...process.env,GIT_TERMINAL_PROMPT:"0"}});
+const fail=reason=>{throw new Error("D166_RC1_SOURCE_FAIL_CLOSED: "+reason)};
+function pin(file){
+ const st=fs.lstatSync(file);
+ if(!st.isFile()||st.isSymbolicLink())fail("nonregular-pin-file");
+ return fs.readFileSync(file,"utf8");
+}
+export function verifyRc1Source({source,pinDir,remote=RC1_REMOTE,commit=RC1_COMMIT,digest=RC1_DIGEST}){
+ const approved=pin(path.join(pinDir,"EXPECTED_SHA")).trim();
+ const candidates=[...pin(path.join(pinDir,"EXPECTED_SHA.candidate")).matchAll(/^sha256=(.*)$/gm)].map(m=>m[1]);
+ if(candidates.length!==1)fail("ambiguous-candidate-pin");
+ validateRcPins(approved,candidates[0],digest);
+ if(approved!==commit)fail("approved-commit-pin-changed");
+ // A missing nested checkout would otherwise resolve to the surrounding head repository.
+ if(git(["rev-parse","--show-toplevel"],source).trim()!==fs.realpathSync(source))fail("not-a-separate-checkout");
+ if(git(["rev-parse","HEAD"],source).trim()!==commit)fail("checkout-is-not-rc1-commit");
+ if(git(["status","--porcelain","--ignored","--untracked-files=all"],source)!=="")fail("checkout-is-modified");
+ const ref=git(["ls-remote",remote,RC1_TAG,RC1_TAG+"^{}"],source);
+ if(ref!==commit+"\t"+RC1_TAG+"\n")fail("public-tag-moved-missing-or-annotated");
+ return commit;
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const source=process.argv[2];
+ if(process.argv.length!==3||!path.isAbsolute(source))fail("requires-one-absolute-source-path");
+ const pinDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..","marketplace","rc");
+ console.log("D166_RC1_TAGGED_SOURCE_VERIFIED="+verifyRc1Source({source,pinDir}));
+}

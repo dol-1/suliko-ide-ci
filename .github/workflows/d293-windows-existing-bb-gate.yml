@@ -11,7 +11,11 @@ on:
       - 'scripts/d202-windows-uninstaller-hash.test.ps1'
       - 'scripts/suliko-setup.ps1'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d166-package-candidate.mjs'
+      - 'scripts/d166-rc1-source.mjs'
+      - 'scripts/d166-rc1-source.test.mjs'
       - 'marketplace/rc/EXPECTED_SHA.candidate'
+      - 'marketplace/rc/EXPECTED_SHA'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,10 +45,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.19.0'
           package-manager-cache: false
+      - name: Require exact tagged rc.1 checkout, unmoved public tag and both literal pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d166-rc1-source.test.mjs
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
       - name: Build the reviewed Hello candidate (same steps as D165) and require its pinned SHA-256
         shell: bash
         run: |
@@ -52,14 +68,14 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
           (
-            cd plugins/suliko-hello
-            pnpm install --frozen-lockfile
+            cd rc1-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
             pnpm run build
           )
           stage="$RUNNER_TEMP/d166-stage"
           out="$RUNNER_TEMP/d166-output"
           mkdir -m 700 -p "$stage" "$out"
-          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
           (
             cd "$stage"
             tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
