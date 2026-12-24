@@ -129,16 +129,32 @@ export function refusalText(state,mode,label){
  }
  return [en.join("\n"),ka.join("\n")];
 }
-// CLI: node d112-bb-data-guard.mjs user-data|default [folder for a private copy]. 0 = go on,
+// Setup with the plugin works with UserData, but suliko-bb-desktop, and BB opened directly, use
+// BB's own folder. Setup does not need that folder, so it warns there and goes on.
+export function warningText(state,label){
+ const newer=state==="newer";
+ return [
+  "Warning: "+(newer?"a newer version of BB has already used the BB data in this folder: "+label:
+   "Suliko could not find out whether a newer version of BB has used the BB data in this folder: "+label+" (reason: "+state+")")+
+  ". Setup goes on and does not touch that folder. The older BB 0.49.0 that Suliko installs cannot open data of a newer BB. So start it only with the launcher that setup names at the end, which uses Suliko's own data folder; do not open BB directly or with suliko-bb-desktop. "+
+  (newer?"For the data in that folder keep using the newer BB.":"If you have used a newer BB, keep using it for the data in that folder."),
+  "გაფრთხილება: "+(newer?"ამ საქაღალდეში არსებული BB მონაცემები უკვე გამოიყენა BB-ის უფრო ახალმა ვერსიამ: "+label:
+   "Suliko-მ ვერ დაადგინა, გამოიყენა თუ არა ამ საქაღალდეში არსებული BB მონაცემები BB-ის უფრო ახალმა ვერსიამ: "+label+" (მიზეზი: "+state+")")+
+  ". დაყენება გრძელდება და ამ საქაღალდეს არ ეხება. უფრო ძველი BB 0.49.0, რომელსაც Suliko აყენებს, უფრო ახალი BB-ის მონაცემებს ვერ ხსნის. ამიტომ ის მხოლოდ იმ გამშვებით გახსენით, რომელსაც დაყენება ბოლოს დაასახელებს: ის Suliko-ს საკუთარ მონაცემთა საქაღალდეს იყენებს. BB პირდაპირ ან suliko-bb-desktop-ით არ გახსნათ. "+
+  (newer?"ამ საქაღალდის მონაცემებისთვის გააგრძელეთ უფრო ახალი BB-ის გამოყენება.":"თუ უფრო ახალი BB გამოგიყენებიათ, ამ საქაღალდის მონაცემებისთვის გააგრძელეთ მისი გამოყენება.")];
+}
+// CLI: node d112-bb-data-guard.mjs user-data|default|default-warn [folder for a private copy].
+// default-warn: the default folder, but it only warns and never refuses. 0 = go on,
 // 4 = refused and explained, 5 = this Node cannot check. Any other code, or no Node at all,
 // also means "not checked".
 if(process.argv[1]?.endsWith("d112-bb-data-guard.mjs")){
  const [mode,copyRoot]=process.argv.slice(2);
- if(process.argv.length<3||process.argv.length>4||!["user-data","default"].includes(mode))process.exit(2);
+ if(process.argv.length<3||process.argv.length>4||!["user-data","default","default-warn"].includes(mode))process.exit(2);
  if(process.platform==="win32")try{removeStaleCopies()}catch{}
  const {dir,label}=dataFolder(mode),state=inspectBbData(dir,copyRoot?{copyRoot}:{});
  if(state==="unchecked")process.exit(5);
  if(state==="fresh"||state==="usable")process.exit(0);
+ if(mode==="default-warn"){for(const text of warningText(state,label))console.error(text);process.exit(0)}
  for(const text of refusalText(state,mode,label))console.error(text);
  process.exit(4);
 }

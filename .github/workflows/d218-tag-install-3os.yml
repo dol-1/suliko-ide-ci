@@ -10,6 +10,9 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d230-first15-metrics.mjs'
       - '.github/workflows/d218-tag-install-3os.yml'
+      - 'scripts/d110-candidate-statement.mjs'
+      - 'scripts/d110-candidate-statement.test.mjs'
+      - 'scripts/d166-rc1-source.mjs'
       - 'scripts/d218-tag-install-docs.mjs'
       - 'site/docs/install.en.md'
       - 'site/docs/install.ka.md'
@@ -128,9 +131,6 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     outputs:
       sha: ${{ steps.compare.outputs.sha }}
     steps:
@@ -214,29 +214,6 @@ jobs:
             !Array.isArray(d.relationships))throw Error('D166_FAIL_CLOSED: missing candidate SPDX packages');
           console.log('D166 SPDX candidate packages:',d.packages.length);
           NODE
-      - name: Attest VERIFIED candidate bytes to GitHub public source run
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
-        with:
-          subject-path: ${{ runner.temp }}/d166-verified/suliko-hello-v0.1.0-rc.1.tar.gz
-          push-to-registry: false
-          show-summary: false
-      - name: Verify GitHub OIDC provenance bound to candidate, no publish or tags
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh attestation verify "$RUNNER_TEMP/d166-verified/suliko-hello-v0.1.0-rc.1.tar.gz" \
-            --repo "$GITHUB_REPOSITORY" \
-            --source-digest "$GITHUB_SHA" \
-            --source-ref "$GITHUB_REF" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/d218-tag-install-3os.yml" \
-            --format=json > "$RUNNER_TEMP/d166-attestation.json"
-          node - "$RUNNER_TEMP/d166-attestation.json" <<'NODE'
-          const fs=require('node:fs'),d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          if(!Array.isArray(d)||!d.length)throw Error('D166_FAIL_CLOSED: no verified attestation');
-          NODE
-          echo 'D166 candidate is NOT approved/tagged or publicly shipped; source-only CI attestation.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload verified SHA-pinned reviewer candidate and SPDX (ephemeral)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -247,6 +224,54 @@ jobs:
             ${{ runner.temp }}/d166-verified/candidate.spdx.json
           if-no-files-found: error
           retention-days: 1
+  # D110: only main signs. The candidate comes from the tagged source, so the signed statement
+  # names that commit; GitHub's standard provenance would name the commit of this run.
+  attest:
+    needs: [verify, docs-parity]
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e
+        with:
+          name: d166-verified-candidate
+          path: ${{ runner.temp }}/d166-verified
+      - name: State the true source of these exact bytes
+        shell: bash
+        run: node scripts/d110-candidate-statement.mjs --write "$RUNNER_TEMP/d166-verified/suliko-hello-v0.1.0-rc.1.tar.gz" "$RUNNER_TEMP/d110-statement.json"
+      - name: Sign the statement for the VERIFIED candidate bytes (not a release)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/d166-verified/suliko-hello-v0.1.0-rc.1.tar.gz
+          predicate-type: https://github.com/dol-1/suliko-ide-ci/attestation/candidate-source/v1
+          predicate-path: ${{ runner.temp }}/d110-statement.json
+          push-to-registry: false
+          show-summary: false
+      - name: Verify the signature, its signer and the stated source, no publish or tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/d166-verified/suliko-hello-v0.1.0-rc.1.tar.gz"
+          # Source digest and ref here are those of the signing run, from its certificate.
+          gh attestation verify "$archive" \
+            --repo "$GITHUB_REPOSITORY" \
+            --predicate-type https://github.com/dol-1/suliko-ide-ci/attestation/candidate-source/v1 \
+            --source-digest "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/d218-tag-install-3os.yml" \
+            --format=json > "$RUNNER_TEMP/d166-attestation.json"
+          node scripts/d110-candidate-statement.mjs --check "$archive" "$RUNNER_TEMP/d166-attestation.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo 'D166 candidate is NOT approved/tagged or publicly shipped; source-only CI attestation.' >> "$GITHUB_STEP_SUMMARY"
   native:
     needs: [verify, docs-parity]
     if: github.repository == 'dol-1/suliko-ide-ci' && needs.verify.result == 'success' && needs.docs-parity.result == 'success'
@@ -320,7 +345,7 @@ jobs:
           echo 'D165 genuine same-run candidate, actual one user entry (native), strict five forbidden stock plugins disabled and own Hello enabled, GUI mounted, D170 data preserved. CI-only, NOT independently approved immutable release RC/SEC04 or beta.' >> "$GITHUB_STEP_SUMMARY"
   strict_three_os_fan_in:
     if: always() && github.repository == 'dol-1/suliko-ide-ci'
-    needs: [docs-parity,independent_builds,verify,native]
+    needs: [docs-parity,independent_builds,verify,native,attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -328,6 +353,7 @@ jobs:
       BUILDS_RESULT: ${{ needs.independent_builds.result }}
       NATIVE_RESULT: ${{ needs.native.result }}
       DOCS_RESULT: ${{ needs.docs-parity.result }}
+      ATTEST_RESULT: ${{ needs.attest.result }}
     steps:
       - name: Require 2 build plus verify D166 and all 3 D165 native OS jobs completed SUCCESS
         shell: bash
@@ -337,5 +363,12 @@ jobs:
             echo 'D165_FAIL_CLOSED: exact candidate or genuine three-OS native user setup matrix missing, failed or skipped' >&2
             exit 1
           fi
+          # D110: on main the signature must have succeeded; elsewhere signing must have been skipped.
+          wanted=skipped; if [[ "$GITHUB_REF" = refs/heads/main ]]; then wanted=success; fi
+          if [[ "$ATTEST_RESULT" != "$wanted" ]]; then
+            echo "D110_FAIL_CLOSED: candidate signing ended as $ATTEST_RESULT, expected $wanted" >&2
+            exit 1
+          fi
+          echo "D110 candidate signing: $ATTEST_RESULT (only runs on main sign)" >> "$GITHUB_STEP_SUMMARY"
           echo 'D165_ALL_THREE_REAL_NATIVE_OS_ONE_COMMAND_SAME_CANDIDATE=PASS' >> "$GITHUB_STEP_SUMMARY"
           echo 'User-facing CI synthetic 3OS gate only; SHA candidate not tag/review, SEC04 unsigned, beta NO-GO.' >> "$GITHUB_STEP_SUMMARY"

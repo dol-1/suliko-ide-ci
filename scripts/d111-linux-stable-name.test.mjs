@@ -338,6 +338,7 @@ scenario("D112 a run with the plugin candidate checks its own data also when an 
  f.put(path.join(f.tmp,"c.tar.gz"),"x");
  const run=()=>f.script("suliko-setup.sh","--install","--plugin-sha","a".repeat(64),"--candidate-file",path.join(f.tmp,"c.tar.gz"));
  // Data that BB opens by itself is not used in this mode; the stand-in candidate is refused later.
+ // The updated BB that is there stays and can open that data, so there is no warning either.
  assert.ok(!run().all.includes(newerData));
  fs.mkdirSync(f.data,{recursive:true});fs.copyFileSync(path.join(f.home,".bb","bb.db"),path.join(f.data,"bb.db"));
  const before=f.tree();

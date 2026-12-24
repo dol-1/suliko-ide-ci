@@ -363,6 +363,10 @@ case "$mode" in
     if [[ "$data_mode" = user-data || "$(uname -s)" != Linux ]]; then
       bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "$data_mode"
     fi
+    # With the plugin, BB's own folder gets only a warning; on Linux from the stage script.
+    if [[ "$data_mode" = user-data && "$(uname -s)" = Darwin ]]; then
+      bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" default-warn
+    fi
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then

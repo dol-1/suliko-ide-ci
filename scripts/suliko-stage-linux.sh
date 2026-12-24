@@ -147,6 +147,10 @@ if ! occupied "$stage"; then
     'Suliko აქ BB-ს ვერ დააყენებს და ვერ გაასწორებს: ის ისევ BB 0.49.0-ს დააბრუნებდა, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას.' \
     'დეინსტალაციის ბრძანება მუშაობს: ის მხოლოდ Suliko-ს ფაილებს შლის, ეს BB და თქვენი BB მონაცემები კი რჩება. თუ ამ BB ფაილს პირდაპირ გახსნით, Suliko-ს პარამეტრები (გამორთული ტელემეტრია, საკუთარი მონაცემთა საქაღალდე) არ იმოქმედებს.'
   bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "${SULIKO_BB_DATA:-default}"
+  # The launcher made below uses BB's own folder also after a setup with the plugin.
+  if [[ "${SULIKO_BB_DATA:-default}" = user-data ]]; then
+    bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" default-warn
+  fi
 fi
 # The launcher in an older plugin setup starts the old file name. Moving the file
 # under it would break it, and only its own uninstall may change that folder.

@@ -33,6 +33,7 @@ concurrency:
 jobs:
   # D112: the npm package of a newer BB on the data of a real setup. That workflow has its own push
   # and daily triggers; this call lets a person start both proofs together, also from a branch.
+  # A manual run measures the latest stable BB, so it can turn red without any code change here.
   newer-bb-on-suliko-data:
     if: github.repository == 'dol-1/suliko-ide-ci' && github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/d112-bb-upgrade-measure.yml

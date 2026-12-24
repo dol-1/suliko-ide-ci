@@ -242,6 +242,20 @@ for(const candidate of [true,false]){
   }
  }));
 }
+// suliko-bb-desktop, and BB opened directly, use BB's own folder also after a setup with the plugin.
+test("D112 setup with the plugin candidate warns about newer data in BB's own folder and goes on",{skip:win||!required&&!supported},use(tmp=>{
+ const run=(name,make)=>{const s=setup(path.join(tmp,name),{candidate:true});make(path.join(s.home,".bb"));return s.run().stderr};
+ let err=run("newer",d=>make(d,newer));
+ assert.match(err,/Warning: a newer version of BB has already used the BB data in this folder: ~\/\.bb\. Setup goes on/);
+ assert.match(err,/გაფრთხილება: ამ საქაღალდეში არსებული BB მონაცემები უკვე გამოიყენა BB-ის უფრო ახალმა ვერსიამ: ~\/\.bb\. დაყენება გრძელდება/);
+ assert.match(err,passed);assert.doesNotMatch(err,/before any change/);
+ err=run("unreadable",d=>{fs.mkdirSync(d);fs.writeFileSync(path.join(d,"bb.db"),"broken ".repeat(900))});
+ assert.match(err,/Warning: Suliko could not find out[^\n]*~\/\.bb \(reason: database-unreadable\)\. Setup goes on/);
+ assert.match(err,/გაფრთხილება: Suliko-მ ვერ დაადგინა/);assert.match(err,passed);
+ for(const [name,make_] of [["none",()=>{}],["same",d=>make(d,old)]]){
+  err=run(name,make_);assert.match(err,passed);assert.doesNotMatch(err,/Warning|გაფრთხილება/,name);
+ }
+}));
 test("D112 BB-only setup without a usable Node warns about existing data and stays silent without",{skip:!required&&!supported},use(tmp=>{
  const s=setup(path.join(tmp,"a"),{candidate:false,node:"none"});make(s.data,newer);
  let r=s.run();

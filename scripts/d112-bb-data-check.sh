@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # D112: setup calls this before any change. It refuses BB data that a newer BB has used. Read-only.
-# user-data: what Suliko's launcher opens; default: what BB opens without it.
+# user-data: what Suliko's launcher opens; default: what BB opens without it; default-warn: the
+# same folder, but only a warning, because setup with the plugin does not work with it.
 set -euo pipefail
 mode="${1:-}"
-[[ $# -eq 1 && ( "$mode" = user-data || "$mode" = default ) ]] || { printf '%s\n' 'Usage: d112-bb-data-check.sh user-data|default' >&2; exit 2; }
+[[ $# -eq 1 && ( "$mode" = user-data || "$mode" = default || "$mode" = default-warn ) ]] || { printf '%s\n' 'Usage: d112-bb-data-check.sh user-data|default|default-warn' >&2; exit 2; }
 code=5
 if command -v node >/dev/null 2>&1; then
   # A database that BB left open is read from a private copy: never leave that behind.
