@@ -2,6 +2,7 @@
 # What does stock BB's own updater do to the AppImage that Suliko's Linux launcher starts?
 # Disposable runner, disposable HOME, official pinned AppImage, BB's own public update feed.
 # No secrets, no account. BB code is not changed. It ends green also when nothing could be measured.
+# Started once by hand on 2026-12-24 for the decision in suliko-ide#111.
 name: D-111 Linux BB self-update measurement (not a gate)
 on:
   workflow_dispatch:
