@@ -1,10 +1,15 @@
-/** Source pin: get-bb/bb@desktop-v0.49.0; do not silently accept a newer BB release. */
-export const ALLOWED_BB_VERSION_RANGE = ">=0.49.0 <0.49.1" as const;
+/**
+ * The BB releases that Suliko tested, one by one. Do not edit here: change "tested" in
+ * config/bb-compat/recorded-newer-bb.json and run `node scripts/d113-tested-bb.mjs --write`.
+ */
+export const TESTED_BB_VERSIONS: readonly string[] = ["0.49.0", "0.52.0"];
+/** The same list as package.json declares it to BB (engines.bb). */
+export const ALLOWED_BB_VERSION_RANGE = TESTED_BB_VERSIONS.join(" || ");
 
-// Matches the tagged 0.49.0 release (optional semver build metadata), never
-// prereleases or later patches. No extra semver package needed.
+// Matches a tested release (optional semver build metadata), never prereleases or
+// versions in between or later. No extra semver package needed.
 export function isCompatibleBbVersion(value: unknown): value is string {
-  return typeof value === "string" && /^0\.49\.0(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+  return typeof value === "string" && TESTED_BB_VERSIONS.includes(value.replace(/\+[0-9A-Za-z.-]+$/, ""));
 }
 
 /** Return only a bounded numeric release for a status label, never raw SDK text. */

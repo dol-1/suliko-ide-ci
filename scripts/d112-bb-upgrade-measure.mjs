@@ -1,14 +1,17 @@
 // D112: what happens to a Suliko setup when BB moves on to a newer published version?
 // Real published packages on one data folder, Linux, no BB code changed:
-//  1 the real suliko-setup.sh installs the pinned BB, Hello and the protection settings;
+//  1 the real suliko-setup.sh installs the pinned BB, Hello rc.1 and the protection settings;
 //  In a network namespace that holds only its own loopback, checked from inside, so that nothing
 //  can reach a real service whatever BB does with its proxy settings:
 //  2 the newer bb-app on an empty folder with telemetry on: our own sink must see it, and how
 //    long that takes says how long silence must last in step 3 to mean anything;
-//  3 the newer bb-app is started on the data of step 1; its state is read, not changed;
+//  D113: this commit's Hello replaces rc.1 on the pinned BB and must run, answer, and go off and on;
+//  3 the newer bb-app is started on the same data; its state is read first, then the same Hello,
+//    not installed again, must pass the same check there;
 //  4 setup is run again on the data the newer BB has used, and must refuse to touch it.
 // Results: SAFE_AND_RECORDED (exit 0), NEW_BB_NEEDS_REVIEW (exit 3), UNSAFE_OR_NOT_MEASURED (exit 1).
-// Usage: node d112-bb-upgrade-measure.mjs recorded|latest|X.Y.Z   (env D112_ARCHIVE: Hello rc.1)
+// Usage: node d112-bb-upgrade-measure.mjs recorded|latest|X.Y.Z   (env D112_ARCHIVE: Hello rc.1,
+//   D112_HELLO: folder with the packed Hello of this commit)
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -22,6 +25,7 @@ import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {PINNED_LAST_MIGRATION,inspectBbData} from "./d112-bb-data-guard.mjs";
+import {readTested} from "./d113-tested-bb.mjs";
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const recordFile=path.join(repo,"config","bb-compat","recorded-newer-bb.json");
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -35,23 +39,22 @@ export function describe(plugins){
  return {hello:hello.length===1?mode(hello[0]):hello.length?"duplicate":"missing",
   builtins:Object.fromEntries(plugins.filter(p=>p.provenance==="builtin").map(p=>[p.id,mode(p)]).sort(([a],[b])=>a<b?-1:1))};
 }
+// D113: no exception here for a Hello that does not run, also not for a recorded release.
 export function judge(record,version,plugins){
  const seen=describe(plugins),unsafe=[],review=[],notes=[];
  for(const o of inspectStrictNativePluginState(plugins).forbiddenOffenders)unsafe.push("forbidden plugin is not off: "+o.id);
  if(!Object.keys(seen.builtins).length)unsafe.push("no built-in plugins were listed");
- for(const [id,now] of Object.entries(seen.builtins)){
+ // The record describes the built-in plugins of the newest tested release, not of earlier ones.
+ const compared=!record.tested.slice(0,-1).includes(version);
+ if(compared)for(const [id,now] of Object.entries(seen.builtins)){
   const before=record.builtins[id];
   if(now==="off"){if(before===undefined)notes.push("new built-in plugin, off: "+id);}
   else if(before===undefined)review.push("new built-in plugin that is on by default: "+id+" ("+now+")");
   else if(before==="off")review.push("built-in plugin that was off is now on: "+id+" ("+now+")");
   else if(before!==now)notes.push("status changed: "+id+" "+before+" -> "+now);
  }
- for(const id of Object.keys(record.builtins))if(!Object.hasOwn(seen.builtins,id))notes.push("built-in plugin is gone: "+id);
- if(seen.hello!=="running"){
-  const text="Suliko Hello does not run on BB "+version+" (status: "+seen.hello+")";
-  if(version===record.version&&seen.hello===record.hello)notes.push(text+"; already recorded");
-  else review.push(text);
- }
+ if(compared)for(const id of Object.keys(record.builtins))if(!Object.hasOwn(seen.builtins,id))notes.push("built-in plugin is gone: "+id);
+ if(seen.hello!=="running")review.push("Suliko Hello does not run on BB "+version+" (status: "+seen.hello+")");
  // Known but not decided: said on every run until it is, also for later releases.
  const open=record.open??[];
  return {seen,unsafe,review,notes,open};
@@ -87,9 +90,43 @@ export function treeHash(dir){
  return h.digest("hex");
 }
 // What a person puts into the record: the state, and every question that is still open.
-export function template(version,{seen,open,review}){
+export function template(record,version,{seen,open,review}){
  const added=review.filter(x=>/^(new )?built-in plugin /.test(x)).map(x=>x+" since "+version);
- return {version,open:[...open,...added],...seen};
+ return {tested:[...new Set([...record.tested,version])],open:[...open,...added],builtins:seen.builtins};
+}
+export const versionsToMeasure=(record,wanted)=>wanted==="recorded"?record.tested.slice(1):[wanted];
+// D113: "running" alone is not enough. BB builds a folder plugin's panel again for its own SDK and
+// keeps the plugin running without a panel if that fails.
+export function helloProblem(plugins,dir){
+ const found=plugins.filter(isHello),row=found[0];
+ if(found.length!==1||row.enabled!==true||row.status!=="running")return "status is "+(found.length===1?row.status+(row.statusDetail?" ("+row.statusDetail+")":""):"not one plugin");
+ if(row.source!=="path:"+dir)return "another copy of Hello is installed";
+ if(row.app?.bundle?.compatible!==true)return "its panel was not built";
+ if(!row.services?.length||row.services.some(x=>x.state!=="running"))return "its background service does not run";
+ return null;
+}
+export const rpcProblem=(compatibility,ping,version)=>
+ compatibility?.supported===true&&compatibility.currentVersion===version&&ping?.ok===true?null:"it does not answer as supported on this version";
+async function checkHello({list,bb},version,dir,work){
+ const input=path.join(work,"empty.json");fs.writeFileSync(input,"{}");
+ const call=method=>{try{return JSON.parse(bb(["plugin","rpc","call","suliko-hello",method,"--input-file",input,"--json"]).stdout)}catch{return null}};
+ const runs=async()=>{
+  let problem;
+  for(let i=0;i<20;i++){problem=helloProblem(list(),dir);if(!problem)break;await sleep(1500)}
+  return problem??rpcProblem(call("compatibility"),call("ping"),version);
+ };
+ let problem=await runs();
+ if(!problem){
+  bb(["plugin","disable","suliko-hello"]);
+  if(describe(list()).hello!=="off")problem="it cannot be turned off";
+  bb(["plugin","enable","suliko-hello"]);
+  problem??=await runs().then(x=>x&&"after off and on, "+x);
+ }
+ // The log also names a refused load or a failed panel build that a later state can hide.
+ const log=bb(["plugin","logs","suliko-hello"]);
+ const bad=log.status===0?log.stdout.split("\n").filter(l=>/"level":"(warn|error)"/.test(l)):["its log could not be read"];
+ return [problem,bad.length?"its log has warnings or errors: "+bad.slice(-3).join(" ").slice(0,600):null].filter(Boolean)
+  .map(x=>"Suliko Hello on BB "+version+": "+x);
 }
 // Fails unless this process can reach nothing but its own loopback.
 export async function assertIsolated(interfaces=os.networkInterfaces()){
@@ -131,11 +168,9 @@ async function withServer({pkg,data,home,sink,telemetry},use){
  const server=spawn(process.execPath,[bin("bb-app"),"start","--data-dir",data,"--server-bind-host","127.0.0.1",
   "--server-port",String(PORTS[0]),"--host-daemon-port",String(PORTS[1]),"--no-in-app-updates"],{cwd:home,env,stdio:"ignore"});
  try{
-  const list=()=>{
-   const o=spawnSync(process.execPath,[bin("bb"),"plugin","list","--json"],{cwd:home,env,encoding:"utf8",timeout:30000,maxBuffer:20e6});
-   return JSON.parse(o.stdout).plugins;
-  };
-  return await use({list,alive:()=>server.exitCode===null&&server.signalCode===null});
+  const bb=args=>spawnSync(process.execPath,[bin("bb"),...args],{cwd:home,env,encoding:"utf8",timeout:90000,maxBuffer:20e6});
+  const list=()=>JSON.parse(bb(["plugin","list","--json"]).stdout).plugins;
+  return await use({list,bb,alive:()=>server.exitCode===null&&server.signalCode===null});
  }finally{
   spawnSync(process.execPath,[bin("bb-app"),"stop","--data-dir",data],{cwd:home,env,timeout:30000,stdio:"ignore"});
   for(let i=0;i<40;i++){
@@ -168,7 +203,7 @@ function rows(data,sql){
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
 // Steps 2 and 3, already inside the namespace.
-async function observe({version,record,target,data,home,work},facts){
+async function observe({version,record,target,pinned,hello,data,home,work},facts){
  await assertIsolated();
  const sink=await openSink();
  let verdict,seenAfter=null;
@@ -180,9 +215,15 @@ async function observe({version,record,target,data,home,work},facts){
    while(Date.now()-start<150000&&alive()&&!sink.count())await sleep(1000);
    if(sink.count())seenAfter=Date.now()-start;
   });
+  // D113: replace rc.1 by this commit's Hello while the pinned BB runs, as before a self-update.
+  const helloProblems=await withServer({pkg:pinned,data,home,sink},async({list,bb,alive})=>{
+   await waitStartupSettled({read:list,alive,timeoutMs:180000});
+   if(bb(["plugin","install",hello,"--yes"]).status!==0)fail("hello-install-on-the-pinned-bb");
+   return checkHello({list,bb},record.tested[0],hello,work);
+  });
   // 3. The newer BB on the same data. Telemetry is off only by what setup saved (env.json).
   const before=sink.count();
-  verdict=await withServer({pkg:target,data,home,sink},async({list,alive})=>{
+  verdict=await withServer({pkg:target,data,home,sink},async({list,bb,alive})=>{
    const start=Date.now();
    await waitStartupSettled({read:list,alive,timeoutMs:180000});
    await sleep(Math.max(20000,start+(seenAfter??0)+30000-Date.now()));
@@ -191,7 +232,13 @@ async function observe({version,record,target,data,home,work},facts){
    if(addresses.length<PORTS.length||!addresses.every(isLoopback))fail("listener-not-loopback");
    facts.push("Listeners, loopback only: "+addresses.length);
    if(!alive())fail("newer-bb-exited");
-   return judge(record,version,plugins);
+   const seen=judge(record,version,plugins);
+   // A Hello that is refused is already in the verdict.
+   if(seen.seen.hello==="running")helloProblems.push(...await checkHello({list,bb},version,hello,work));
+   seen.review.push(...helloProblems);
+   if(!helloProblems.length)facts.push("Suliko Hello of this commit runs, answers and goes off and on with BB "+
+    [record.tested[0],...(seen.seen.hello==="running"?[version]:[])].join(" and ")+"; one package, not installed again");
+   return seen;
   });
   if(sink.count()>before)verdict.unsafe.push("the newer BB sent telemetry although setup had turned it off");
   else if(seenAfter!==null)facts.push("Telemetry: none with Suliko's saved setting; when turned on, our own sink saw it after "+Math.round(seenAfter/1000)+" s");
@@ -219,6 +266,8 @@ async function measure(version,record,work,facts){
  const home=path.join(work,"home"),sub=path.join(home,".local","share","suliko-ide"),data=path.join(sub,"UserData"),setupRoot=path.join(sub,"UserSetup");
  fs.mkdirSync(home);
  const archive=process.env.D112_ARCHIVE;
+ // BB writes into the folder of such a plugin, so it gets its own copy.
+ const hello=path.join(work,"suliko-hello");fs.cpSync(process.env.D112_HELLO,hello,{recursive:true});
  const sha=/^sha256=([a-f0-9]{64})$/m.exec(fs.readFileSync(path.join(repo,"marketplace","rc","EXPECTED_SHA.candidate"),"utf8"))[1];
  const {BB_DATA_DIR:_a,BB_TELEMETRY:_b,...outer}=process.env,setupEnv={...outer,HOME:home};
  const setup=(args,ok)=>run("bash",[path.join(repo,"scripts","suliko-setup.sh"),...args],"setup"+args[0],{env:setupEnv,cwd:work,timeout:900000,ok});
@@ -226,12 +275,13 @@ async function measure(version,record,work,facts){
  const target=installPublished(version,path.join(work,"target"));
  // 1. The real setup with the pinned BB.
  if(!setup(install).stdout.includes("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS"))fail("setup-without-pass");
- if(lastMigration(path.join(setupRoot,"cli","node_modules","bb-app"))!==PINNED_LAST_MIGRATION)fail("guard-constant-is-not-the-pinned-bb");
+ const pinned=path.join(setupRoot,"cli","node_modules","bb-app");
+ if(lastMigration(pinned)!==PINNED_LAST_MIGRATION)fail("guard-constant-is-not-the-pinned-bb");
  if(inspectBbData(data)!=="usable")fail("guard-blocks-same-version-data");
  const stored=rows(data,"SELECT id,enabled,enabled_follows_default AS follows FROM plugins").filter(x=>FORBIDDEN_IDS.includes(x.id));
  if(!stored.length||stored.some(x=>x.enabled!==0||x.follows!==0))fail("setup-did-not-store-explicit-off");
  facts.push("Setup stored an explicit off for: "+stored.map(x=>x.id).sort().join(", "));
- const verdict=isolated({version,record,target,data,home,work},facts);
+ const verdict=isolated({version,record,target,pinned,hello,data,home,work},facts);
  // 4. Setup again, now on data of the newer BB.
  if(lastMigration(target)>PINNED_LAST_MIGRATION){
   setup(["--uninstall"]);
@@ -245,7 +295,14 @@ async function measure(version,record,work,facts){
 }
 async function main(wanted){
  const record=JSON.parse(fs.readFileSync(recordFile,"utf8"));
- const version=wanted==="recorded"?record.version:wanted==="latest"?JSON.parse(run("npm",["view","bb-app","dist-tags.latest","--json"],"npm-view").stdout):wanted;
+ record.tested=readTested(repo);
+ const codes=[];
+ for(const x of versionsToMeasure(record,wanted))
+  codes.push(await report(record,wanted,x==="latest"?JSON.parse(run("npm",["view","bb-app","dist-tags.latest","--json"],"npm-view").stdout):x));
+ if(!codes.length)fail("no-newer-version-recorded");
+ return codes.includes(1)?1:Math.max(...codes);
+}
+async function report(record,wanted,version){
  if(!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version??""))fail("not-a-stable-version");
  const work=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),"d112-measure-")),facts=[];
  let verdict;
@@ -254,14 +311,14 @@ async function main(wanted){
  finally{fs.rmSync(work,{recursive:true,force:true})}
  const result=resultOf(verdict),problems=[...verdict.unsafe,...verdict.review];
  const next={SAFE_AND_RECORDED:"Nothing to do.",
-  NEW_BB_NEEDS_REVIEW:(wanted==="recorded"?"This BB release was recorded before, so a change in this repository or in the record caused the difference.":"This is about a new BB release, not about a change in this repository.")+" Review the points above, then put the recorded state below into config/bb-compat/recorded-newer-bb.json; the check is green again after that.",
+  NEW_BB_NEEDS_REVIEW:(wanted==="recorded"?"This BB release was recorded before, so a change in this repository or in the record caused the difference.":"This is about a new BB release, not about a change in this repository.")+" Review the points above. To support this version, put the state below into config/bb-compat/recorded-newer-bb.json and run: node scripts/d113-tested-bb.mjs --write. This check is green only when Suliko Hello then really runs on it.",
   UNSAFE_OR_NOT_MEASURED:"A protection failed on this BB, or it could not be measured. Do not record it; find the cause first."}[result];
  const title={SAFE_AND_RECORDED:"BB "+version+": protections hold, nothing new",NEW_BB_NEEDS_REVIEW:"New BB needs review: "+version,
   UNSAFE_OR_NOT_MEASURED:"BB "+version+": unsafe or not measured"}[result];
- const report=["# "+title,"",...problems.map(x=>"- **"+x+"**"),...facts.map(x=>"- "+x),...verdict.notes.map(x=>"- Note: "+x),...verdict.open.map(x=>"- Not decided yet: "+x),"",next];
- if(verdict.seen&&result==="NEW_BB_NEEDS_REVIEW")report.push("","```json",JSON.stringify(template(version,verdict),null,1),"```");
- console.log(report.join("\n"));
- if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report.join("\n")+"\n");
+ const lines=["# "+title,"",...problems.map(x=>"- **"+x+"**"),...facts.map(x=>"- "+x),...verdict.notes.map(x=>"- Note: "+x),...verdict.open.map(x=>"- Not decided yet: "+x),"",next];
+ if(verdict.seen&&result==="NEW_BB_NEEDS_REVIEW")lines.push("","```json",JSON.stringify(template(record,version,verdict),null,1),"```");
+ console.log(lines.join("\n"));
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join("\n")+"\n");
  console.log("::"+(result!=="SAFE_AND_RECORDED"?"error":verdict.open.length?"warning":"notice")+" title="+title+"::"+([...problems,...verdict.notes,...verdict.open].join("; ")||next));
  console.log("D112_RESULT="+result);
  return {SAFE_AND_RECORDED:0,NEW_BB_NEEDS_REVIEW:3}[result]??1;

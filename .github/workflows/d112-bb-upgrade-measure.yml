@@ -1,7 +1,8 @@
 name: D-112 newer published BB on Suliko's data (Linux, daily, NO release)
 # RED on a schedule: a new stable BB differs from config/bb-compat/recorded-newer-bb.json or breaks a
 # protection. The run title, annotation and summary say which. It stays red until a person records it.
-# A push measures only the BB release that is already recorded, so a new BB never turns a change red.
+# A push measures only the BB releases that are already recorded, so a new BB never turns a change red.
+# D113: on a recorded release the Hello of this commit must run; the record cannot excuse it.
 on:
   workflow_call:
   push:
@@ -13,6 +14,10 @@ on:
       - 'scripts/d112-bb-data-guard.mjs'
       - 'scripts/d112-bb-data-check.sh'
       - 'config/bb-compat/**'
+      - 'scripts/d113-tested-bb.mjs'
+      - 'scripts/d113-tested-bb.test.mjs'
+      - 'scripts/d166-package-candidate.mjs'
+      - 'plugins/suliko-hello/**'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/d165-user-provision.mjs'
@@ -39,7 +44,7 @@ jobs:
   measure:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -55,7 +60,7 @@ jobs:
           node-version: '22.19.0'
           package-manager-cache: false
       - name: Verdict rules, sink and trigger contract
-        run: node --test scripts/d112-bb-upgrade-measure.test.mjs
+        run: node --test scripts/d112-bb-upgrade-measure.test.mjs scripts/d113-tested-bb.test.mjs
       - name: Build the reviewed Hello candidate (same steps as D293) and require its pinned SHA-256
         shell: bash
         run: |
@@ -79,6 +84,20 @@ jobs:
           gzip -n "$RUNNER_TEMP/hello.tar"
           reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
           test "$(sha256sum "$RUNNER_TEMP/hello.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - name: Test and pack the Hello of this commit (never named rc.1, not kept)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d113-tested-bb.mjs --check
+          (
+            cd plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run typecheck
+            pnpm test
+            pnpm run build
+          )
+          mkdir -m 700 "$RUNNER_TEMP/d113-stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/d113-stage" --head
       - name: Pinned BB, then the newer published BB on the same data
         shell: bash
         env:
@@ -91,4 +110,5 @@ jobs:
             *) wanted="${VERSION:-latest}" ;;
           esac
           export D112_ARCHIVE="$RUNNER_TEMP/hello.tar.gz"
+          export D112_HELLO="$RUNNER_TEMP/d113-stage/suliko-hello"
           node scripts/d112-bb-upgrade-measure.mjs "$wanted"

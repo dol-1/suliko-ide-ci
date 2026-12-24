@@ -1,9 +1,8 @@
 {
- "version": "0.52.0",
+ "tested": ["0.49.0", "0.52.0"],
  "open": [
   "bb--harness, bb--mcp-gateway, bb--skills and bulk-reply are new and on by default; Suliko's policy does not cover them (suliko-ide #112, owner decision)"
  ],
- "hello": "incompatible",
  "builtins": {
   "account-pool": "off",
   "agent-annotations": "off",
