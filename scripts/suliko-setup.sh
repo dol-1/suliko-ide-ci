@@ -48,6 +48,8 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) asset="bb-0.49.0-arm64.dmg"; sha="5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17" ;;
   *) printf '%s\n' 'Unsupported platform/CPU. See official BB README for npx fallback.' >&2; exit 2 ;;
 esac
+[[ -n "${HOME:-}" ]] ||
+  { printf '%s\n' 'HOME is not set, so Suliko cannot tell where your files are. Nothing was changed. Set HOME to your home folder and run the same command again.' 'HOME ცვლადი მითითებული არ არის, ამიტომ Suliko ვერ ადგენს, სად არის თქვენი ფაილები. არაფერი შეცვლილა. HOME-ში თქვენი საშინაო საქაღალდე მიუთითეთ და იგივე ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
 cache="$HOME/.cache/suliko-ide"
 destination="$cache/$asset"
 marker="$cache/.suliko-managed-$asset.sha256"
@@ -144,7 +146,7 @@ d273_refusal() {
     printf '%s\n' 'D273 uninstall refused: bb.app comes from the pinned BB publisher and its signed content still verifies, but it carries extra data, for example Finder information, that the strict check does not allow. Nothing was deleted. If this is the BB you want to remove: quit BB, move bb.app from ~/Applications to the Trash yourself, then run the same uninstall again; it removes only the remaining Suliko files. Keep the Suliko marker and UserData.' 'D273 დეინსტალაციაზე უარი: bb.app BB-ის დადასტურებული გამომცემლისგანაა და მისი ხელმოწერილი შიგთავსის შემოწმება კვლავ წარმატებით სრულდება, მაგრამ აპს ახლავს დამატებითი მონაცემები, მაგალითად Finder-ის ინფორმაცია, რომლებსაც მკაცრი შემოწმება არ უშვებს. არაფერი წაშლილა. თუ სწორედ ამ BB-ის წაშლა გსურთ: დახურეთ BB, თავად გადაიტანეთ bb.app საქაღალდიდან ~/Applications სანაგვეში და იგივე დეინსტალაცია ხელახლა გაუშვით; ის მხოლოდ Suliko-ს დარჩენილ ფაილებს წაშლის. Suliko-ს ჩანაწერი და UserData შეინარჩუნეთ.' >&2
     return 0
   fi
-  printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData; use support to verify Suliko-owned files before manual cleanup. Never delete foreign BB or UserData.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით გასუფთავებამდე დახმარების გზით გადაამოწმეთ მხოლოდ Suliko-ს კუთვნილი ფაილები. უცხო BB და UserData არასოდეს წაშალოთ.' >&2
+  printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData, and delete nothing by hand unless this output names a step. Never delete foreign BB or UserData. There is no Suliko support channel yet.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ აქ კონკრეტული ნაბიჯი არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.' >&2
 }
 # D292 macOS removal rule: exact Suliko marker + pinned Developer ID Team +
 # pinned bundle identifier + valid signature. A complete self-update by the same
@@ -187,8 +189,8 @@ mac_find_leftover() {
   return 1
 }
 mac_leftover_note() {
-  printf 'An earlier uninstall did not finish. BB, or a part of it, may be in this hidden folder: %s\nSuliko does not delete it. You may move that folder to the Trash and then run the uninstall again.\n' "$mac_leftover" >&2
-  printf 'წინა დეინსტალაცია ბოლომდე ვერ შესრულდა. BB ან მისი ნაწილი შეიძლება იყოს ამ დამალულ საქაღალდეში: %s\nSuliko მას არ წაშლის. შეგიძლიათ ეს საქაღალდე სანაგვეში გადაიტანოთ და დეინსტალაცია ხელახლა გაუშვათ.\n' "$mac_leftover" >&2
+  printf 'A folder from an earlier uninstall is still there. BB, or a part of it, may be in this hidden folder: %s\nTo see hidden folders in Finder, press Command+Shift+Period. Suliko does not delete it. You may move that folder to the Trash and then run the uninstall again.\n' "$mac_leftover" >&2
+  printf 'წინა დეინსტალაციის საქაღალდე ჯერ კიდევ ადგილზეა. BB ან მისი ნაწილი შეიძლება იყოს ამ დამალულ საქაღალდეში: %s\nFinder-ში დამალული საქაღალდეების სანახავად დააჭირეთ Command+Shift+წერტილს. Suliko მას არ წაშლის. შეგიძლიათ ეს საქაღალდე სანაგვეში გადაიტანოთ და დეინსტალაცია ხელახლა გაუშვათ.\n' "$mac_leftover" >&2
 }
 # mac_tracked: 0 = no marker, 1 = marker and app, 2 = marker but the app is gone.
 mac_tracked=0
@@ -251,7 +253,15 @@ mac_uninstall_remove() {
   [[ "$mac_tracked" = "$checked" ]] ||
     { printf '%s\n' 'bb.app or its marker changed during uninstall; stopping' >&2; return 1; }
   [[ "$mac_tracked" != 0 ]] || return 0
-  if [[ "$mac_tracked" = 2 ]]; then rm -f -- "$mac_owner" || return 1; return 0; fi
+  if [[ "$mac_tracked" = 2 ]]; then
+    rm -f -- "$mac_owner" || return 1
+    note_removed "Suliko's record of the BB app" 'Suliko-ს ჩანაწერი BB აპზე'
+    # BB's updater can have had the app moved away during both checks.
+    if [[ -e "$mac_app" || -L "$mac_app" ]]; then
+      printf '%s\n' 'bb.app appeared again after its Suliko marker was removed. It was not deleted; Suliko no longer tracks it.' 'Suliko-ს ჩანაწერის წაშლის შემდეგ bb.app კვლავ გაჩნდა. ის არ წაშლილა; Suliko მას აღარ აღრიცხავს.' >&2
+    fi
+    return 0
+  fi
   mac_aside="$(mktemp -d "$HOME/Applications/.suliko-uninstall.XXXXXXXX")" || { mac_aside=""; return 1; }
   if ! mv -- "$mac_app" "$mac_aside/bb.app" ||
      ! mac_app_shape_ok "$mac_aside/bb.app" ||
@@ -292,6 +302,7 @@ d273_stop() {
   fi
   if [[ "$d165_started" = 1 && ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'
   elif [[ "$d165_started" = 1 ]]; then note_removed 'the Suliko plugin setup (UserSetup), possibly only in part' 'Suliko-ს პლაგინების საქაღალდე (UserSetup), შესაძლოა მხოლოდ ნაწილობრივ'; fi
+  if [[ "$linux_link" = 1 && ! -e "$HOME/.local/bin/suliko-bb-desktop" && ! -L "$HOME/.local/bin/suliko-bb-desktop" ]]; then note_removed 'the Suliko launcher (suliko-bb-desktop)' 'Suliko-ს გამშვები (suliko-bb-desktop)'; fi
   if [[ "$linux_staged" = 1 && ! -e "$stage" ]]; then note_removed 'the BB AppImage' 'BB-ის AppImage ფაილი'; fi
   if [[ "$cache_present" = 1 && ! -e "$destination" ]]; then note_removed 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
   if [[ -z "$d273_removed_en" ]]; then d273_refusal; exit "$code"; fi
@@ -301,8 +312,8 @@ d273_stop() {
   if [[ -e "$destination" || -L "$destination" ]]; then note_kept 'the downloaded BB installer' 'BB-ის ჩამოტვირთული ინსტალერი'; fi
   note_kept 'BB user data (UserData) and any foreign BB' 'BB-ის მონაცემები (UserData) და უცხო BB'
   # Advise a rerun only where it can succeed.
-  advice_en='Quit BB completely, wait a minute and run the same uninstall command again; if it is refused again, use support.'
-  advice_ka='სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე ბრძანება ხელახლა გაუშვით; თუ კვლავ უარს მიიღებთ, მიმართეთ დახმარებას.'
+  advice_en='Quit BB completely, wait a minute and run the same uninstall command again; if it is refused again, leave the remaining files as they are. There is no Suliko support channel yet.'
+  advice_ka='სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე ბრძანება ხელახლა გაუშვით; თუ კვლავ უარს მიიღებთ, დარჩენილი ფაილები უცვლელად დატოვეთ. Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.'
   if [[ "$asset" = *.dmg ]] && mac_find_leftover; then
     advice_en="Move this folder to the Trash, then run the uninstall again: $mac_leftover"
     advice_ka="გადაიტანეთ ეს საქაღალდე სანაგვეში და შემდეგ დეინსტალაცია ხელახლა გაუშვით: $mac_leftover"
@@ -310,8 +321,8 @@ d273_stop() {
     advice_en="A new run would be refused because the plugin setup is incomplete or changed. If you keep no files of your own in it, move this folder to the Trash, then run the uninstall again: $d165_root"
     advice_ka="ხელახალ გაშვებაზე უარს მიიღებთ, რადგან პლაგინების საქაღალდე არასრულია ან შეცვლილია. თუ მასში თქვენი ფაილები არ გაქვთ, გადაიტანეთ ეს საქაღალდე სანაგვეში და შემდეგ დეინსტალაცია ხელახლა გაუშვით: $d165_root"
   elif ! cache_check 2>/dev/null || ! linux_check 2>/dev/null; then
-    advice_en='A new run would be refused; use support.'
-    advice_ka='ხელახალ გაშვებაზე უარს მიიღებთ; მიმართეთ დახმარებას.'
+    advice_en='A new run would be refused; leave the remaining files as they are. There is no Suliko support channel yet.'
+    advice_ka='ხელახალ გაშვებაზე უარს მიიღებთ; დარჩენილი ფაილები უცვლელად დატოვეთ. Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.'
   fi
   printf 'D273 uninstall incomplete: a later step could not be verified or finished, so removal stopped. Already removed: %s. Preserved: %s. Do not change the remaining Suliko marker files. %s\n' "$d273_removed_en" "$d273_kept_en" "$advice_en" >&2
   printf 'D273 დეინსტალაცია ბოლომდე ვერ შესრულდა: ერთ-ერთი შემდეგი ნაბიჯი ვერ დადასტურდა ან ვერ დასრულდა, ამიტომ წაშლა შეჩერდა. უკვე წაშლილია: %s. შენარჩუნებულია: %s. Suliko-ს დარჩენილი ჩანაწერები არ შეცვალოთ. %s\n' "$d273_removed_ka" "$d273_kept_ka" "$advice_ka" >&2
@@ -396,12 +407,14 @@ case "$mode" in
     # D292 phase 1: every ownership decision for every tracked item. No deletion.
     script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
     d165_root="$HOME/.local/share/suliko-ide/UserSetup"
-    d165_present=0 d165_started=0 linux_staged=0 cache_present=0
+    d165_present=0 d165_started=0 linux_staged=0 linux_link=0 cache_present=0
     cache_check || { d273_refusal; exit 1; }
     if [[ -d "$d165_root" && ! -L "$d165_root" ]]; then
       d165_present=1
       [[ "$(node --version 2>/dev/null)" = "v22.19.0" ]] ||
-        { printf '%s\n' 'D165 cannot safely uninstall owned plugin: reviewed Node unavailable' >&2; d273_refusal; exit 2; }
+        { printf '%s\n' 'D165 cannot safely uninstall owned plugin: reviewed Node unavailable' \
+            'D273 uninstall refused: the Suliko plugin setup can only be removed with Node.js 22.19.0, which was not found. This does not mean that BB or any Suliko file changed. Nothing was deleted. Install or select Node.js 22.19.0 and run the same uninstall command again.' \
+            'D273 დეინსტალაციაზე უარი: Suliko-ს პლაგინების საქაღალდის წასაშლელად საჭიროა Node.js 22.19.0, რომელიც ვერ მოიძებნა. ეს არ ნიშნავს, რომ BB ან Suliko-ს რომელიმე ფაილი შეიცვალა. არაფერი წაშლილა. დააყენეთ ან აირჩიეთ Node.js 22.19.0 და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
       d165_check || { d273_refusal; exit 1; }
     fi
     if [[ "$asset" = *.dmg ]]; then
@@ -413,6 +426,7 @@ case "$mode" in
     # updater can still change it; any later stop reports what is already gone.
     # The traps cover every OS and marker state: no silent partial uninstall.
     if [[ "$asset" = *.AppImage && -e "$HOME/.local/share/suliko-ide/$asset" ]]; then linux_staged=1; fi
+    if [[ "$asset" = *.AppImage && ( -e "$HOME/.local/bin/suliko-bb-desktop" || -L "$HOME/.local/bin/suliko-bb-desktop" ) ]]; then linux_link=1; fi
     if [[ -e "$marker" && -e "$destination" ]]; then cache_present=1; fi
     trap mac_restore_aside EXIT
     trap 'd273_stop 129' HUP
@@ -426,8 +440,8 @@ case "$mode" in
       d165_started=1
       node "$script_dir/d165-user-provision.mjs" --uninstall || d273_stop
       # An unmarked setup folder is preserved by the helper; do not claim it is gone.
-      d165_started=0
       if [[ ! -e "$d165_root" ]]; then note_removed 'the Suliko plugin setup (UserSetup)' 'Suliko-ს პლაგინების საქაღალდე (UserSetup)'; fi
+      d165_started=0
     fi
     if [[ "$asset" = *.AppImage ]]; then
       bash "$script_dir/suliko-stage-linux.sh" --remove-stage >/dev/null || d273_stop

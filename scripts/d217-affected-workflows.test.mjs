@@ -94,3 +94,16 @@ test('D256 shared feature/fix patterns preserve main and exclude independent tes
   assert.equal(matchBranch('unclassified/d256',spec),false,name);
  }
 });
+
+// H-08 (!329): the workflows converted by F-04 stay on the shared filters.
+test('D256 shared filters of the D273 conversions, with and without main',()=>{
+ const withMain=["d058-linux-stage","d058-portable-stage","d058-preflight","d084-e1-portable-stage","d091-linux-installed-profile-hello","d091-macos-installed-profile-hello","d099-linux-staging-preview","d102-macos-staging-preview","d190-docs-as-test-3os","d202-windows-uninstaller-hash","d224-evidence-digest"];
+ const withoutMain=["d084-e1-linux-user-install","d084-macos-user-app-install","d084-windows-user-nsis-install","d090-windows-signature-diagnostics","d126-windows-same-run-sec02","e1-linux-published-npm-gui"];
+ for(const [names,main] of [[withMain,true],[withoutMain,false]])for(const name of names){
+  const spec=readPushTrigger(fs.readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8'));
+  assert.ok(spec,name);
+  for(const ref of ['feat/d256-docs-only-future','fix/nested/d256-replay','cc/nested/d256-replay'])assert.equal(matchBranch(ref,spec),true,name+' '+ref);
+  assert.equal(matchBranch('main',spec),main,name+' main');
+  assert.equal(matchBranch('test/d256-probe-negative',spec),false,name);
+ }
+});

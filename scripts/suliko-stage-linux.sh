@@ -69,6 +69,11 @@ if [[ "$1" = "--remove-stage" || "$1" = "--check-remove-stage" ]]; then
   [[ ! -f "$stage" ]] || rm -- "$stage"
   [[ ! -e "$owner" ]] || rm -- "$owner"
   [[ ! -d "$stage_dir" ]] || rmdir "$stage_dir" 2>/dev/null || true
+  # G-03: an update saved under another name is not tracked. Name it; never delete it.
+  for other in "$stage_dir"/*.AppImage; do
+    [[ ( -e "$other" || -L "$other" ) && "$other" != "$stage" ]] || continue
+    printf 'Left in place (not tracked by Suliko, not deleted): %s\nადგილზე დარჩა (Suliko მას არ აღრიცხავს და არ წაშალა): %s\n' "$other" "$other" >&2
+  done
   echo 'PREVIEW staging removed; unrelated files, official BB data and other software untouched.'
   exit 0
 fi

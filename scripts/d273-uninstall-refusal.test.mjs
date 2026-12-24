@@ -76,7 +76,9 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  // profile outside the measured fixture; LOCALAPPDATA and APPDATA remain
  // inside it, as do all Suliko, foreign BB and UserData sentinels.
  const profile=win?path.join(root,"pwsh-profile-"+scenario):home;
- if(win)fs.mkdirSync(profile);
+ // G-05: the profile is not snapshotted, so it carries its own sentinels.
+ const sentinels=win?[".bb","foreign-bb"].map(x=>path.join(profile,x,"sentinel")):[];
+ if(win){fs.mkdirSync(profile);for(const f of sentinels)put(f,"profile data preserved");}
  const before=snapshot(home);
  const cmd=win?"pwsh":"bash",args=win?["-NoProfile","-NonInteractive","-File",path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.ps1"),"-Uninstall"]:[path.join(e.GITHUB_WORKSPACE,"scripts/suliko-setup.sh"),"--uninstall"];
  const r=spawnSync(cmd,args,{env:{...e,HOME:home,USERPROFILE:profile,LOCALAPPDATA:local,APPDATA:roam},encoding:"utf8",timeout:60000,windowsHide:true});
@@ -86,6 +88,7 @@ for(const scenario of (win?["marker","payload","marker-directory"]:["marker","pa
  console.log("D273_MESSAGE_DIAG "+scenario+" en="+en+" ka="+ka+" path-refusal="+output.includes("Refusing linked/non-directory Suliko installation path")+" d202-refusal="+output.includes("D202 refused changed uninstaller executable")+" marker-refusal="+output.includes("ownership marker")+" unsupported-path="+output.includes("NSIS target path has unsupported whitespace/quote"));
  assert(en&&ka,"fixed bilingual refusal missing");
  assert.deepEqual(snapshot(home),before,"refusal changed files");
+ for(const f of sentinels)assert.equal(fs.readFileSync(f,"utf8"),"profile data preserved","refusal changed the user profile");
  console.log("D273_NATIVE_"+scenario.toUpperCase()+"_REFUSAL_NO_FILE_CHANGE=PASS");
 }
 if(win){
