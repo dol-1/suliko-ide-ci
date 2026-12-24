@@ -63,6 +63,9 @@ test("D298 proof: a server counts only with our process, port, start time, versi
   {serverUrl:"x"},{version:"0.50.0"},{surface:"web"}])
   assert.equal(ownedRecord({...good,...bad},now),false,JSON.stringify(bad));
  assert.equal(ownedRecord(null,now),false);
+ // D111 proves an updated BB: then exactly that version counts, and the pinned one does not.
+ assert.equal(ownedRecord({...good,version:"0.52.0"},{...now,version:"0.52.0"}),true);
+ assert.equal(ownedRecord(good,{...now,version:"0.52.0"}),false);
 });
 test("D298 proof: the D165 gate runs it with the default limits before uninstall",()=>{
  assert.ok(LIMITS.settleMs>=10000&&LIMITS.readyMs>=60000&&LIMITS.stopMs>=30000);

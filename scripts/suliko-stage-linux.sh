@@ -19,113 +19,175 @@ cache="$HOME/.cache/suliko-ide/$asset"
 cache_marker="$HOME/.cache/suliko-ide/.suliko-managed-$asset.sha256"
 cache_record="SULIKO-IDE-VERIFIED-v1 $asset $sha"
 stage_dir="$HOME/.local/share/suliko-ide"
-stage="$stage_dir/$asset"
-owner="$stage_dir/.suliko-owned-stage-$asset.sha256"
-owner_record="SULIKO-IDE-STAGE-v1 $asset $sha"
+# D111: BB's updater replaces its AppImage in place only if the file name holds no
+# version (electron-updater 6.8.11, AppImageUpdater.doInstall). Otherwise it deletes
+# the file and saves the new one under another name, which breaks Suliko's launchers.
+app='bb-x86_64.AppImage'
+stage="$stage_dir/$app"
+owner="$stage_dir/.suliko-owned-stage-$app.sha256"
+owner_record="SULIKO-IDE-STAGE-v2 $app $asset $sha"
 link_dir="$HOME/.local/bin"
 link="$link_dir/suliko-bb-desktop"
 # D298: stock BB defaults telemetry to on, so the launcher is a small owned
 # wrapper, not a bare symlink. Its exact text is the ownership check.
-launcher="#!/usr/bin/env bash
-export BB_TELEMETRY=false
-exec \"\$HOME/.local/share/suliko-ide/$asset\" \"\$@\""
+launcher_for() {
+  printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' "exec \"\$HOME/.local/share/suliko-ide/$1\" \"\$@\""
+}
+launcher="$(launcher_for "$app")"
+# What Suliko staged up to D111, rc.1 included: recognized to move or remove it.
+old_stage="$stage_dir/$asset"
+old_owner="$stage_dir/.suliko-owned-stage-$asset.sha256"
+old_record="SULIKO-IDE-STAGE-v1 $asset $sha"
+old_launcher="$(launcher_for "$asset")"
 safe_dirs() {
   for dir in "$HOME/.local" "$HOME/.local/share" "$stage_dir" "$link_dir" "$HOME/.cache" "$HOME/.cache/suliko-ide"; do
     if [[ -L "$dir" ]]; then echo 'Refusing redirected managed directory' >&2; return 1; fi
   done
 }
-check_sha() {
-  [[ -f "$1" && ! -L "$1" ]] || return 1
-  local got
-  if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$1" | awk '{print $1}')"
-  elif command -v shasum >/dev/null 2>&1; then got="$(shasum -a 256 "$1" | awk '{print $1}')"
+occupied() { [[ -e "$1" || -L "$1" ]]; }
+plain() { [[ -f "$1" && ! -L "$1" ]]; }
+holds() { plain "$1" && [[ "$(cat "$1")" == "$2" ]]; }
+hash_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'
   else return 1
   fi
-  [[ "$got" = "$sha" ]]
 }
-check_owner() {
-  [[ -f "$owner" && ! -L "$owner" && "$(cat "$owner")" == "$owner_record" ]]
-}
+check_sha() { plain "$1" && [[ "$(hash_stdin <"$1")" = "$sha" ]]; }
 # The bare symlink written before D298 is still recognized, to replace or remove it.
-legacy_link() {
-  [[ -L "$link" && "$(readlink "$link")" = "$stage" ]]
+old_link() { [[ -L "$link" && "$(readlink "$link")" = "$old_stage" ]] || holds "$link" "$old_launcher"; }
+refuse() { printf '%s\n' "$@" >&2; exit 1; }
+# Every ownership decision, for both layouts, before anything is changed. Each
+# launcher text counts only together with the marker of its own layout.
+check_layout() {
+  if occupied "$old_stage" || occupied "$old_owner"; then
+    holds "$old_owner" "$old_record" || refuse 'Refusing unowned stage/launcher: missing or invalid ownership marker'
+  fi
+  if occupied "$owner"; then
+    holds "$owner" "$owner_record" || refuse 'Refusing unowned stage/launcher: missing or invalid ownership marker'
+    ! occupied "$stage" || plain "$stage" || refuse 'Refusing a staged AppImage that is not a regular file'
+  fi
+  if occupied "$link"; then
+    { occupied "$owner" && holds "$link" "$launcher"; } || { occupied "$old_owner" && old_link; } ||
+      refuse 'Refusing unrelated launcher'
+  fi
+  ! occupied "$old_stage" || check_sha "$old_stage" || refuse 'Refusing modified/unowned AppImage'
 }
-own_link() {
-  legacy_link || [[ -f "$link" && ! -L "$link" && "$(cat "$link")" == "$launcher" ]]
+# Delete a file only if it holds the pinned bytes. BB can replace it at any moment,
+# so the name must still lead to the file that was read.
+remove_pinned() {
+  occupied "$1" || return 0
+  plain "$1" || return 1
+  exec 9<"$1"
+  if [[ "$(hash_stdin <&9)" = "$sha" && ! -L "$1" && "$1" -ef /dev/fd/9 ]]; then
+    exec 9<&-
+    rm -- "$1" || refuse "Could not delete: $1"
+  else
+    exec 9<&-
+    return 1
+  fi
 }
-safe_dirs
-if [[ "$1" = "--remove-stage" || "$1" = "--check-remove-stage" ]]; then
-  if [[ -e "$link" || -L "$link" || -e "$stage" || -L "$stage" || -e "$owner" || -L "$owner" ]]; then
-    check_owner || { echo 'Refusing unowned stage/launcher: missing or invalid ownership marker' >&2; exit 1; }
-  fi
-  if [[ -e "$link" || -L "$link" ]]; then
-    own_link || { echo 'Refusing unrelated launcher' >&2; exit 1; }
-  fi
-  if [[ -e "$stage" || -L "$stage" ]]; then
-    check_sha "$stage" || { echo 'Refusing modified/unowned AppImage' >&2; exit 1; }
-  fi
-  if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
-  [[ ! -e "$link" && ! -L "$link" ]] || rm -- "$link"
-  [[ ! -f "$stage" ]] || rm -- "$stage"
-  [[ ! -e "$owner" ]] || rm -- "$owner"
-  [[ ! -d "$stage_dir" ]] || rmdir "$stage_dir" 2>/dev/null || true
+name_other_appimages() {
+  local other
   # G-03: an update saved under another name is not tracked. Name it; never delete it.
   for other in "$stage_dir"/*.AppImage; do
-    [[ ( -e "$other" || -L "$other" ) && "$other" != "$stage" ]] || continue
+    occupied "$other" && [[ "$other" != "$stage" ]] || continue
     printf 'Left in place (not tracked by Suliko, not deleted): %s\nადგილზე დარჩა (Suliko მას არ აღრიცხავს და არ წაშალა): %s\n' "$other" "$other" >&2
   done
+}
+safe_dirs
+check_layout
+if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
+if [[ "$1" = "--remove-stage" ]]; then
+  ! occupied "$link" || rm -- "$link"
+  remove_pinned "$old_stage" || refuse 'Refusing modified/unowned AppImage'
+  if occupied "$stage" && { ! occupied "$owner" || ! remove_pinned "$stage"; }; then
+    printf '%s\n' "Left in place, not deleted: $stage" \
+      'It is not the BB file that Suliko installed. BB replaces that file when it updates itself; Suliko could not verify this one. If you do not need it, move it to the Trash. Before you install Suliko again, move it out of this folder.' \
+      "ადგილზე დარჩა, არ წაშლილა: $stage" \
+      'ეს ის BB ფაილი აღარ არის, რომელიც Suliko-მ დააყენა. თვითგანახლებისას BB ამ ფაილს ცვლის; Suliko-მ მისი წარმომავლობა ვერ დაადასტურა. თუ არ გჭირდებათ, გადაიტანეთ სანაგვეში. Suliko-ს ხელახლა დაყენებამდე ეს ფაილი ამ საქაღალდიდან სხვაგან გადაიტანეთ.' >&2
+  fi
+  rm -f -- "$owner" "$old_owner"
+  [[ ! -d "$stage_dir" ]] || rmdir "$stage_dir" 2>/dev/null || true
+  name_other_appimages
   echo 'PREVIEW staging removed; unrelated files, official BB data and other software untouched.'
   exit 0
 fi
-if [[ -e "$link" || -L "$link" || -e "$stage" || -L "$stage" || -e "$owner" || -L "$owner" ]]; then
-  check_owner || { echo 'Refusing preexisting stage/launcher without verified ownership' >&2; exit 1; }
+if occupied "$stage" && ! occupied "$owner"; then
+  refuse 'Refusing preexisting stage/launcher without verified ownership' \
+    'Nothing was changed. This BB file is not tracked by Suliko; an earlier uninstall may have left it.' \
+    "Move it to the Trash or to another folder, then run the same command again: $stage" \
+    'არაფერი შეცვლილა. ამ BB ფაილს Suliko არ აღრიცხავს; შესაძლოა ის წინა დეინსტალაციის შემდეგ დარჩა.' \
+    "გადაიტანეთ ის სანაგვეში ან სხვა საქაღალდეში და იგივე ბრძანება ხელახლა გაუშვით: $stage"
 fi
-if [[ -e "$link" || -L "$link" ]]; then
-  own_link || { echo 'Refusing occupied Suliko launcher path' >&2; exit 1; }
+# The launcher in an older plugin setup starts the old file name. Moving the file
+# under it would break it, and only its own uninstall may change that folder.
+if occupied "$old_owner" && occupied "$stage_dir/UserSetup"; then
+  refuse 'Nothing was changed. An older Suliko script made this setup, and its launcher stops working after BB updates itself.' \
+    'Run the uninstall command first, then the same install command again. Your BB data (UserData) is kept.' \
+    'არაფერი შეცვლილა. ეს დაყენება Suliko-ს ძველი სკრიპტით შეიქმნა და მისი გამშვები BB-ის თვითგანახლების შემდეგ აღარ მუშაობს.' \
+    'ჯერ დეინსტალაციის ბრძანება გაუშვით, შემდეგ კი დაყენების იგივე ბრძანება. თქვენი BB მონაცემები (UserData) შენარჩუნდება.'
 fi
-if [[ -e "$stage" || -L "$stage" ]]; then
-  check_sha "$stage" || { echo 'Refusing modified/unowned AppImage' >&2; exit 1; }
+result=verified
+if occupied "$stage"; then
+  check_sha "$stage" || result=changed
 else
-  [[ ! -e "$owner" && ! -L "$owner" ]] || { echo 'Orphaned ownership marker; refusing stage' >&2; exit 1; }
-  # Never trust a cached asset without a fresh digest, even when download
-  # itself verified the original official GitHub release.
-  if [[ ! -f "$cache" ]]; then
-    bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-setup.sh" --download-verified >/dev/null
+  source="$old_stage"
+  if ! occupied "$old_stage"; then
+    source="$cache"
+    # Never trust a cached asset without a fresh digest, even when download
+    # itself verified the original official GitHub release.
+    if [[ ! -f "$cache" ]]; then
+      bash "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-setup.sh" --download-verified >/dev/null
+    fi
+    # Exact verified bytes are not enough to adopt somebody else's existing
+    # cache file. The preflight's genuine managed marker is also required.
+    holds "$cache_marker" "$cache_record" || refuse 'Refusing cache without genuine Suliko ownership record'
+    check_sha "$cache" || refuse 'Pinned official BB asset checksum mismatch'
   fi
-  # Exact verified bytes are not enough to adopt somebody else's existing
-  # cache file. The preflight's genuine managed marker is also required.
-  [[ -f "$cache_marker" && ! -L "$cache_marker" &&
-     "$(cat -- "$cache_marker")" == "$cache_record" ]] ||
-    { echo 'Refusing cache without genuine Suliko ownership record' >&2; exit 1; }
-  check_sha "$cache" || { echo 'Pinned official BB asset checksum mismatch' >&2; exit 1; }
   mkdir -p -- "$stage_dir" "$link_dir"
   safe_dirs
   temp="$(mktemp "$stage_dir/.stage.XXXXXXXX")"
-  trap 'rm -f -- "$temp"' EXIT
-  cp -- "$cache" "$temp"
-  check_sha "$temp" || { echo 'Staged AppImage copy checksum mismatch' >&2; exit 1; }
+  new_owner=""
+  trap 'rm -f -- "$temp" ${new_owner:+"$new_owner"}' EXIT
+  cp -- "$source" "$temp"
+  check_sha "$temp" || refuse 'Staged AppImage copy checksum mismatch'
   chmod 700 "$temp"
-  [[ ! -e "$stage" && ! -L "$stage" ]] || { echo 'Stage path occupied' >&2; exit 1; }
+  # The marker comes first: a run that is killed here can simply be repeated.
+  # Any other failure takes the new marker away again.
+  if ! occupied "$owner"; then
+    ( set -C; printf '%s\n' "$owner_record" > "$owner" ) || refuse 'Could not write exclusive stage owner record'
+    new_owner="$owner"
+  fi
   # Atomic same-filesystem, no-clobber hardlink; never replace a foreign asset.
-  ln -- "$temp" "$stage" || { echo 'Stage target appeared; refusing overwrite' >&2; exit 1; }
+  ln -T -- "$temp" "$stage" || refuse 'Stage target appeared; refusing overwrite'
+  new_owner=""
   rm -- "$temp"
   trap - EXIT
-  # If marker creation races/fails, leave an untracked orphan; never authorize
-  # uninstall of it implicitly. Owner can remove that orphan manually.
-  ( set -C; printf '%s\n' "$owner_record" > "$owner" ) ||
-    { echo 'Could not write exclusive stage owner record' >&2; exit 1; }
 fi
-if legacy_link; then rm -- "$link"; fi
-if [[ ! -e "$link" && ! -L "$link" ]]; then
+if occupied "$old_owner" && old_link; then rm -- "$link"; fi
+if ! occupied "$link"; then
   mkdir -p -- "$link_dir"
   temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"
   trap 'rm -f -- "$temp"' EXIT
   printf '%s\n' "$launcher" > "$temp"
   chmod 700 "$temp"
   # Hardlink is no-clobber: never replace a file that appeared meanwhile.
-  ln -- "$temp" "$link" || { echo 'Launcher path appeared; refusing overwrite' >&2; exit 1; }
+  ln -T -- "$temp" "$link" || refuse 'Launcher path appeared; refusing overwrite'
   rm -- "$temp"
   trap - EXIT
 fi
-echo 'PREVIEW: official BB AppImage SHA-256 verified and staged for this user.'
+if occupied "$old_owner"; then
+  remove_pinned "$old_stage" || refuse 'Refusing modified/unowned AppImage'
+  rm -- "$old_owner"
+  name_other_appimages
+fi
+if [[ "$result" = changed ]]; then
+  printf '%s\n' "Kept the BB that is already there: $stage" \
+    'It is no longer the pinned BB 0.49.0 file, most likely because BB updated itself. Suliko could not verify it. If BB does not start, run the uninstall command, move that file to the Trash and install again.' \
+    "უკვე არსებული BB შენარჩუნდა: $stage" \
+    'ეს BB 0.49.0-ის თავდაპირველი ფაილი აღარ არის, სავარაუდოდ იმიტომ, რომ BB თავად განახლდა. Suliko-მ ის ვერ დაადასტურა. თუ BB არ იხსნება, გაუშვით დეინსტალაციის ბრძანება, გადაიტანეთ ეს ფაილი სანაგვეში და Suliko ხელახლა დააყენეთ.' >&2
+else
+  echo 'PREVIEW: official BB AppImage SHA-256 verified and staged for this user.'
+fi
 echo 'Not launched; no Suliko plugins, hardened profile, service or real setup performed.'

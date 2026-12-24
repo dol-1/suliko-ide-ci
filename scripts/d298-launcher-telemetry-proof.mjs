@@ -68,9 +68,9 @@ export function launchEnv(base,proxy){
 
 // BB's documented runtime file names the process that started this server. It must
 // be the desktop app of this version, on our port, started now and by our launcher.
-export function ownedRecord(r,{since,port,pids}){
+export function ownedRecord(r,{since,port,pids,version="0.49.0"}){
  try{
-  return r.surface==="desktop"&&r.version==="0.49.0"&&Date.parse(r.startedAt)>=since-1000&&
+  return r.surface==="desktop"&&r.version===version&&Date.parse(r.startedAt)>=since-1000&&
    new URL(r.serverUrl).port===String(port)&&pids.has(r.pid);
  }catch{return false}
 }
@@ -106,7 +106,7 @@ function processTracker(official){
  },kill(pids,force){for(const p of pids)try{process.kill(p,force?"SIGKILL":"SIGTERM")}catch{}}};
 }
 
-async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs}){
+async function observe({launcher,official,data,ports,env,version,readyMs,settleMs,stopMs}){
  for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
  const idPath=path.join(data,"telemetry-id"),runtimePath=path.join(data,"bb-app-runtime.json");
  if(fs.existsSync(idPath))fail("d298-telemetry-id-exists-before-start");
@@ -131,7 +131,7 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
   const ours=()=>{
    let record;
    try{record=JSON.parse(fs.readFileSync(runtimePath,"utf8"))}catch{return false}
-   return ownedRecord(record,{since,port:ports[0],pids:tracker.list()});
+   return ownedRecord(record,{since,port:ports[0],pids:tracker.list(),version});
   };
   const healthy=async()=>{
    try{return (await (await fetch("http://127.0.0.1:"+ports[0]+"/health",{signal:AbortSignal.timeout(2000)})).json()).ok===true}
@@ -168,7 +168,7 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
  }
 }
 
-export async function proveLauncherTelemetryOff({launcher,official,data,ports,env,scratch,
+export async function proveLauncherTelemetryOff({launcher,official,data,ports,env,scratch,version="0.49.0",
  readyMs=LIMITS.readyMs,settleMs=LIMITS.settleMs,stopMs=LIMITS.stopMs,log=console.log}){
  // A missing app is its own finding: stock BB replaces its AppImage when it updates.
  if(!fs.existsSync(official))fail("d298-installed-bb-missing");
@@ -179,7 +179,7 @@ export async function proveLauncherTelemetryOff({launcher,official,data,ports,en
  fs.writeFileSync(controlLauncher,withoutTelemetryLine(text),{flag:"wx",mode:0o700});
  const run=async(name,file)=>{
   const control=name==="control";
-  const seen=await observe({launcher:file,official,data,ports,env,readyMs,settleMs,stopMs});
+  const seen=await observe({launcher:file,official,data,ports,env,version,readyMs,settleMs,stopMs});
   const problem=judge({control,...seen});
   log("D298_LAUNCHER_START run="+name+" server-from-launcher="+seen.ready+" sink-in-use="+seen.channel+
    " telemetry-id="+(seen.idFile?"created":"absent")+" vendor-requests="+seen.vendorRequests+

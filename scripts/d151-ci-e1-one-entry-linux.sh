@@ -57,13 +57,13 @@ trap cleanup EXIT
 # in a SINGLE explicit CI-only orchestrator, not a claim of shipped installer.
 bash scripts/suliko-setup.sh --dry-run >/dev/null
 bash scripts/suliko-setup.sh --install >/dev/null
-app="$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage"
+app="$HOME/.local/share/suliko-ide/bb-x86_64.AppImage"
 launcher="$HOME/.local/bin/suliko-bb-desktop"
 test -x "$app"
 test -f "$launcher"
 test ! -L "$launcher"
 test -x "$launcher"
-printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-0.49.0-x86_64.AppImage" "$@"' | cmp - "$launcher"
+printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
 printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
 
 npm view bb-app@0.49.0 --json >"$RUNNER_TEMP/d151-registry-metadata.json"

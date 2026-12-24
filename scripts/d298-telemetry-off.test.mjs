@@ -63,7 +63,15 @@ test("D298 Linux suliko-bb-desktop launcher starts BB with telemetry off",
    env:{PATH:process.env.PATH,HOME:home,...extra},...(root?{uid:65534,gid:65534}:{})});
   const stage=mode=>run("bash",[script,mode]);
   const link=path.join(home,".local","bin","suliko-bb-desktop");
-  const staged=path.join(home,".local","share","suliko-ide",asset);
+  const sub=path.join(home,".local","share","suliko-ide"),app="bb-x86_64.AppImage";
+  const staged=path.join(sub,app),oldStaged=path.join(sub,asset);
+  // D111: the bare link belongs to the older layout, so its file name and marker go with it.
+  const makeOld=()=>{
+   fs.renameSync(staged,oldStaged);fs.unlinkSync(path.join(sub,".suliko-owned-stage-"+app+".sha256"));
+   const marker=path.join(sub,".suliko-owned-stage-"+asset+".sha256");
+   fs.writeFileSync(marker,"SULIKO-IDE-STAGE-v1 "+asset+" "+sha+"\n");if(root)fs.chownSync(marker,65534,65534);
+   fs.unlinkSync(link);fs.symlinkSync(oldStaged,link);
+  };
   const launch=()=>run(link,["a b"],{BB_TELEMETRY:"true"}).stdout;
 
   assert.equal(stage("--stage").status,0);
@@ -82,7 +90,7 @@ test("D298 Linux suliko-bb-desktop launcher starts BB with telemetry off",
    }finally{fs.closeSync(fd)}
   }
   // An owned pre-D298 symlink is replaced, not left launching without the setting.
-  fs.unlinkSync(link);fs.symlinkSync(staged,link);
+  makeOld();
   assert.equal(stage("--stage").status,0);
   const good=regular(link);
   assert.equal(launch(),"false|a b");
@@ -99,8 +107,9 @@ test("D298 Linux suliko-bb-desktop launcher starts BB with telemetry off",
 
   // A pre-D298 symlink install can still be removed directly.
   assert.equal(stage("--stage").status,0);
-  fs.unlinkSync(link);fs.symlinkSync(staged,link);
+  makeOld();
   assert.equal(stage("--remove-stage").status,0);
+  assert.equal(fs.existsSync(oldStaged),false);
   assert.throws(()=>fs.lstatSync(link),{code:"ENOENT"});
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
 });
@@ -115,12 +124,14 @@ test("D298 uninstall accepts only the exact pre-D298 launcher of the same path",
   const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
   const gui=win?path.join(tmp,"SulikoIDE","InstalledBB","bb.exe"):
    process.platform==="darwin"?path.join(tmp,"Applications","bb.app","Contents","MacOS","bb"):
-   path.join(sub,"bb-0.49.0-x86_64.AppImage");
+   path.join(sub,"bb-x86_64.AppImage");
+  // D111: Linux launchers up to then started the versioned file name.
+  const oldGui=process.platform==="linux"?path.join(sub,"bb-0.49.0-x86_64.AppImage"):gui;
   const now=launcherText(win,gui,data);
   // Literal rc.1 text, independent of the function under test.
   const legacyFor=d=>win?
-   "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+d.replaceAll("'","''")+"'\n& '"+gui.replaceAll("'","''")+"'\nexit $LASTEXITCODE\n":
-   "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+d.replaceAll("'","'\\''")+"'\nexec '"+gui.replaceAll("'","'\\''")+"' \"$@\"\n";
+   "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+d.replaceAll("'","''")+"'\n& '"+oldGui.replaceAll("'","''")+"'\nexit $LASTEXITCODE\n":
+   "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+d.replaceAll("'","'\\''")+"'\nexec '"+oldGui.replaceAll("'","'\\''")+"' \"$@\"\n";
   const legacy=legacyFor(data);
   const attempt=text=>{
    fs.rmSync(root,{recursive:true,force:true});
@@ -197,7 +208,7 @@ test("D298 setup refuses an unusable env.json before creating UserSetup",
   const root=path.join(sub,"UserSetup"),file=path.join(sub,"UserData","env.json");
   const gui=win?path.join(tmp,"SulikoIDE","InstalledBB","bb.exe"):
    process.platform==="darwin"?path.join(tmp,"Applications","bb.app","Contents","MacOS","bb"):
-   path.join(sub,"bb-0.49.0-x86_64.AppImage");
+   path.join(sub,"bb-x86_64.AppImage");
   for(const f of [gui,file])fs.mkdirSync(path.dirname(f),{recursive:true});
   fs.writeFileSync(gui,"stand-in, never executed");
   const install=()=>spawnSync(process.execPath,[path.join(repo,"scripts","d165-user-provision.mjs"),
