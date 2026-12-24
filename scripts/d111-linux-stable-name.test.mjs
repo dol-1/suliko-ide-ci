@@ -77,10 +77,10 @@ function fixture(){
    f.put(path.join(f.setup,"cli","package.json"),"{}");f.put(path.join(f.setup,"candidate","suliko-hello","package.json"),"{}");
    f.put(path.join(f.data,"keep"),"user");
   },
-  tree:()=>fs.readdirSync(home,{recursive:true}).sort().map(x=>{
-   const p=path.join(home,x),s=fs.lstatSync(p);
-   return x+" "+(s.isSymbolicLink()?"-> "+fs.readlinkSync(p):s.isFile()?fs.readFileSync(p,"utf8"):"dir");
-  })};
+  tree:()=>fs.readdirSync(home,{recursive:true,withFileTypes:true}).map(entry=>{
+   const p=path.join(entry.parentPath,entry.name);
+   return p+" "+(entry.isSymbolicLink()?"-> "+fs.readlinkSync(p):entry.isFile()?fs.readFileSync(p,"utf8"):"dir");
+  }).sort()};
  fs.mkdirSync(home,{mode:0o700});
  return f;
 }
