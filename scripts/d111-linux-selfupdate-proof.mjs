@@ -79,7 +79,7 @@ async function main(){
  // Start through a Suliko launcher and check what the running BB got from it.
  async function withBb(c,launcher,appImage,work){
   const log=fs.openSync(path.join(c.home,"d111-start-"+(++starts)+".log"),"wx");
-  const child=spawn("xvfb-run",["-a","bash",launcher,"--no-sandbox"],{env:c.env,stdio:["ignore",log,log]});
+  const child=spawn("xvfb-run",["-a",launcher,"--no-sandbox"],{env:c.env,stdio:["ignore",log,log]});
   fs.closeSync(log);
   let main;
   try{
