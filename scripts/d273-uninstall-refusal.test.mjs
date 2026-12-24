@@ -29,12 +29,14 @@ function snapshot(dir,base=dir){
 // D292/G-04: a complete, genuinely OWNED plugin setup, which the real cleanup
 // would delete. An unowned sentinel would survive even a wrong order.
 const setupNames=["cli/node_modules/owned.txt","candidate/suliko-hello/owned.txt",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1"];
-function putOwnedSetup(sub,home,local){
+// The default launcher text is the pre-D298 one, which uninstall must keep
+// accepting; current=true gives the text provisioning writes now.
+function putOwnedSetup(sub,home,local,current=false){
  const data=path.join(sub,"UserData"),setup=path.join(sub,"UserSetup");
  const gui=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
   mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):path.join(sub,"bb-0.49.0-x86_64.AppImage");
- const text=win?"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+data+"'\n& '"+gui+"'\nexit $LASTEXITCODE\n":
-  "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\nexec '"+gui+"' \"$@\"\n";
+ const text=win?"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+data+"'\n"+(current?"$env:BB_TELEMETRY='false'\n":"")+"& '"+gui+"'\nexit $LASTEXITCODE\n":
+  "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\n"+(current?"export BB_TELEMETRY=false\n":"")+"exec '"+gui+"' \"$@\"\n";
  const bytes=["owned cli","owned candidate",text,"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n"];
  setupNames.forEach((name,i)=>put(path.join(setup,...name.split("/")),bytes[i]));
 }
@@ -101,12 +103,12 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
  process.exit(1);
 }
 `);
- const make=name=>{
+ const make=(name,current=false)=>{
   const home=path.join(root,"win-"+name),local=path.join(home,"Local"),sub=path.join(local,"SulikoIDE"),target=path.join(sub,"InstalledBB"),profile=path.join(root,"pwsh-profile-win-"+name);
   fs.mkdirSync(path.join(home,"Roaming"),{recursive:true});fs.mkdirSync(profile);
   put(path.join(sub,"UserData","sentinel"),"user-data");
   put(path.join(home,"foreign-bb","sentinel"),"foreign bb preserved");
-  putOwnedSetup(sub,home,local);
+  putOwnedSetup(sub,home,local,current);
   put(path.join(target,"bb.exe"),"synthetic not executable");
   const uninstaller=path.join(target,"Uninstall bb.exe");
   fs.copyFileSync(process.execPath,uninstaller);
@@ -149,6 +151,7 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   return r;
  };
  const rerun="run the same uninstall command again";
+ removed("current-launcher",make("current-launcher",true));
  // F-03: only the cached installer is missing.
  removed("cached-installer-missing",make("cached-installer-missing"));
  {
@@ -220,6 +223,43 @@ if(mode==="setup-fails"&&process.argv.includes("--uninstall")){
   console.log("D273_WIN_POWERSHELL_5_CLEAR_STOP=PASS");
  }
 }
+// D298: a successful Linux uninstall, with either launcher text, must leave the
+// user able to stage again. Copies differ only in the pinned digest, so a stand-in
+// file takes the AppImage's place; nothing staged is executed.
+if(!win&&!mac){
+ const asset="bb-0.49.0-x86_64.AppImage",pinned="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770";
+ const bytes="synthetic stand-in AppImage",sha=crypto.createHash("sha256").update(bytes).digest("hex");
+ const copy=path.join(root,"linux-restage","scripts");
+ fs.cpSync(path.join(e.GITHUB_WORKSPACE,"scripts"),copy,{recursive:true});
+ for(const name of ["suliko-setup.sh","suliko-stage-linux.sh"]){
+  const f=path.join(copy,name),text=fs.readFileSync(f,"utf8");
+  assert(text.includes(pinned),name+": pinned digest missing");
+  fs.writeFileSync(f,text.replaceAll(pinned,sha));
+ }
+ for(const current of [false,true]){
+  const name=current?"current":"legacy",home=path.join(root,"linux-restage-"+name);
+  const sub=path.join(home,".local","share","suliko-ide"),cache=path.join(home,".cache","suliko-ide");
+  const link=path.join(home,".local","bin","suliko-bb-desktop");
+  const fill=()=>{
+   put(path.join(cache,asset),bytes);
+   put(path.join(cache,".suliko-managed-"+asset+".sha256"),"SULIKO-IDE-VERIFIED-v1 "+asset+" "+sha+"\n");
+  };
+  const run=(script,arg)=>{
+   const r=spawnSync("bash",[path.join(copy,script),arg],{env:{...e,HOME:home},encoding:"utf8",timeout:60000});
+   assert.equal(r.status,0,name+" "+arg+": "+r.stdout+r.stderr);
+  };
+  put(path.join(sub,"UserData","sentinel"),"user-data");
+  putOwnedSetup(sub,home,undefined,current);
+  fill();run("suliko-stage-linux.sh","--stage");
+  run("suliko-setup.sh","--uninstall");
+  assert(!fs.existsSync(link)&&!fs.existsSync(path.join(sub,asset))&&!fs.existsSync(path.join(sub,"UserSetup")),name+": owned item left");
+  assert(fs.existsSync(path.join(sub,"UserData","sentinel")),name+": user data touched");
+  if(!fs.existsSync(path.join(cache,asset)))fill();
+  run("suliko-stage-linux.sh","--stage");
+  assert(fs.lstatSync(link).isFile()&&fs.readFileSync(link,"utf8").includes("\nexport BB_TELEMETRY=false\n"),name+": restage launcher");
+  console.log("D298_LINUX_"+name.toUpperCase()+"_UNINSTALL_RESTAGE=PASS");
+ }
+}
 // D292 macOS removal rule. Each case has a valid Suliko marker, an owned plugin
 // setup and a verified-looking bundle; only signer identity and timing differ.
 const macAsset="bb-0.49.0-arm64.dmg",macSha="5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17";
@@ -228,11 +268,11 @@ const source=win?"":fs.readFileSync(script,"utf8");
 const pinnedTeam=/^mac_team_id='([A-Z0-9]{10})'$/m.exec(source)?.[1];
 const team=pinnedTeam??"STUBTEAM01";
 const requirement=/^mac_requirement="(.+)"$/m.exec(source)?.[1].replaceAll('\\"','"').replace("$mac_team_id",team);
-function macHome(name){
+function macHome(name,current=false){
  const home=path.join(root,name),sub=path.join(home,".local","share","suliko-ide");
  put(path.join(sub,"UserData","sentinel"),"user-data");
  put(path.join(home,"foreign-bb","sentinel"),"foreign bb preserved");
- putOwnedSetup(sub,home);
+ putOwnedSetup(sub,home,undefined,current);
  return {home,sub,app:path.join(home,"Applications","bb.app"),owner:path.join(home,"Applications",".suliko-owned-bb-0.49.0-arm64.sha256")};
 }
 const putMarker=h=>put(h.owner,"SULIKO-IDE-MAC-USER-APP-v1 "+macAsset+" "+macSha+"\n");
@@ -315,7 +355,7 @@ exec /bin/rm "$@"
  tool("node",`[[ "\${D292_NODE_FAIL:-}" = half && "$2" = --uninstall ]] && { /bin/rm -rf -- "$HOME/.local/share/suliko-ide/UserSetup/cli"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = term && "$2" = --uninstall ]] && { kill -TERM "$PPID"; exit 1; }\n[[ "\${D292_NODE_FAIL:-}" = 1 && "$2" = --uninstall ]] && exit 1\nexec "${realNode}" "$@"\n`);
  const good=team+" dev.bb.desktop";
  const make=(name,signer,extra={})=>{
-  const h=macHome("stub-"+name);
+  const h=macHome("stub-"+name,name==="current-launcher");
   put(path.join(h.app,"Contents","MacOS","bb"),"synthetic");fs.chmodSync(path.join(h.app,"Contents","MacOS","bb"),0o700);
   if(signer)put(path.join(h.app,"SIGNER"),signer+"\n");
   putMarker(h);
@@ -369,6 +409,7 @@ exec /bin/rm "$@"
  assertRefusedUntouched("stub-late-invalid",...make("late-invalid",good,{D292_SECOND:"invalid"}));
  assertRefusedUntouched("stub-interrupted",...make("interrupted",good,{D292_SECOND:"term"}),143);
  assertRemoved("stub-pinned-identity",...make("pinned-identity",good));
+ assertRemoved("stub-current-launcher",...make("current-launcher",good));
  {
   const [h,extra]=make("successor-appeared",good,{D292_SECOND:"respawn"}),r=uninstall(h,extra);
   assert(r.status===1&&r.partial&&!r.refused,"successor: partial message missing");
