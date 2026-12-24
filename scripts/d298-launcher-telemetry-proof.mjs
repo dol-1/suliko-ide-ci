@@ -26,7 +26,9 @@ export const LIMITS={readyMs:150000,settleMs:10000,stopMs:45000};
 // this request shows both that the sink is in use and that the point has passed.
 const CHANNEL_HOST="getbb.app";
 
-export async function openSink(){
+// The system may hand out one of BB's own ports here, and a sink on it would look
+// like a BB that never stopped. Such a sink is replaced while it still holds the port.
+export async function openSink(avoid=[],listenOn=0){
  const hosts=[];
  const server=net.createServer(socket=>{
   let head="";
@@ -41,7 +43,10 @@ export async function openSink(){
    socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
   });
  });
- await new Promise((ok,no)=>{server.once("error",no);server.listen(0,"127.0.0.1",ok)});
+ await new Promise((ok,no)=>{server.once("error",no);server.listen(listenOn,"127.0.0.1",ok)});
+ if(avoid.includes(server.address().port)){
+  try{return await openSink(avoid)}finally{await new Promise(ok=>server.close(ok))}
+ }
  return {url:"http://127.0.0.1:"+server.address().port,hosts,close:()=>new Promise(ok=>server.close(ok))};
 }
 
@@ -106,20 +111,24 @@ function processTracker(official){
  },kill(pids,force){for(const p of pids)try{process.kill(p,force?"SIGKILL":"SIGTERM")}catch{}}};
 }
 
-async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs}){
+async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs,log}){
  for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
  const idPath=path.join(data,"telemetry-id"),runtimePath=path.join(data,"bb-app-runtime.json");
  if(fs.existsSync(idPath))fail("d298-telemetry-id-exists-before-start");
  const tracker=processTracker(official);
  if(win&&tracker.list().size)fail("d298-installed-bb-already-running");
- const sink=await openSink();
+ const sink=await openSink(ports);
  // The desktop's own Chromium traffic goes to a second sink, so that the first one
  // speaks for BB's Node processes only. It also keeps the pinned app from updating
  // itself. The Windows launcher takes no arguments: there the app is not isolated,
  // it is ended without a normal quit, and its hash is compared afterwards.
- const guiSink=await openSink();
+ const guiSink=await openSink(ports);
  const since=Date.now(),cat=()=>sink.hosts.includes(CHANNEL_HOST);
  let child=null;
+ // Ended from outside (a cancelled job, a timeout): do not leave the started BB behind.
+ const signals=["SIGINT","SIGTERM","SIGHUP"];
+ const abandoned=()=>{try{tracker.kill(tracker.list(),true)}finally{process.exit(1)}};
+ for(const s of signals)process.once(s,abandoned);
  try{
   const gui=["--proxy-server="+guiSink.url];
   const [cmd,args]=win?["pwsh",["-NoProfile","-File",launcher]]:mac?["bash",[launcher,...gui]]:
@@ -152,16 +161,22 @@ async function observe({launcher,official,data,ports,env,readyMs,settleMs,stopMs
   let left=tracker.list();
   tracker.kill(left,false);
   const until=Date.now()+stopMs,force=Date.now()+stopMs/3;
-  let open=true;
-  while(Date.now()<until){
+  let open=[];
+  // It never gives up before a forced stop was tried and its effect was read.
+  for(let forced=false;;){
    left=tracker.list();
-   open=(await Promise.all(ports.map(portOpen))).some(Boolean);
-   if(!left.size&&!open)break;
-   if(win||Date.now()>force)tracker.kill(left,true);
+   open=(await Promise.all(ports.map(portOpen))).map((o,i)=>o?["server","daemon"][i]:null).filter(Boolean);
+   if(!left.size&&!open.length)break;
+   if(forced&&Date.now()>=until)break;
+   if(win||Date.now()>=force){tracker.kill(left,true);forced=true}
    await sleep(500);
   }
+  for(const s of signals)process.removeListener(s,abandoned);
   await sink.close();await guiSink.close();
-  if(left.size||open)fail("d298-started-bb-not-stopped");
+  if(left.size||open.length){
+   log("D298_STOP_FAILED processes="+left.size+" open-ports="+(open.join(",")||"none"));
+   fail("d298-started-bb-not-stopped");
+  }
   // BB removes this record on a normal exit. After a forced one (always on Windows)
   // a reused process id would make the next start look like a second BB.
   fs.rmSync(runtimePath,{force:true});
@@ -179,7 +194,7 @@ export async function proveLauncherTelemetryOff({launcher,official,data,ports,en
  fs.writeFileSync(controlLauncher,withoutTelemetryLine(text),{flag:"wx",mode:0o700});
  const run=async(name,file)=>{
   const control=name==="control";
-  const seen=await observe({launcher:file,official,data,ports,env,readyMs,settleMs,stopMs});
+  const seen=await observe({launcher:file,official,data,ports,env,readyMs,settleMs,stopMs,log});
   const problem=judge({control,...seen});
   log("D298_LAUNCHER_START run="+name+" server-from-launcher="+seen.ready+" sink-in-use="+seen.channel+
    " telemetry-id="+(seen.idFile?"created":"absent")+" vendor-requests="+seen.vendorRequests+

@@ -6,7 +6,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import {fileURLToPath} from "node:url";
+import {spawn} from "node:child_process";
+import {fileURLToPath,pathToFileURL} from "node:url";
 import {LIMITS,isVendor,judge,launchEnv,openSink,ownedRecord,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
 const dir=path.dirname(fileURLToPath(import.meta.url)),win=process.platform==="win32";
 const off={control:false,ready:true,channel:true,vendorRequests:0,idFile:false};
@@ -95,8 +96,17 @@ http.createServer((q,r)=>r.end('{"ok":true}')).listen(port,"127.0.0.1",()=>{
  if(mode!=="nochannel")ask("getbb.app");
 });
 `;
-const freePort=()=>new Promise(ok=>{const s=net.createServer().listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>ok(p))})});
-async function sequence(mode,{settleMs=300,readyMs=30000,stopMs=15000,before=()=>{},during}={}){
+// Not port 0: the system could give the same port to a sink or another test meanwhile.
+// 20000-32000 is below the automatic range of Linux and macOS.
+async function freePorts(){
+ const found=new Set();
+ while(found.size<2){
+  const p=20000+Math.floor(Math.random()*12000);
+  if(await new Promise(ok=>{const s=net.createServer().once("error",()=>ok(false)).listen(p,"127.0.0.1",()=>s.close(()=>ok(true)))}))found.add(p);
+ }
+ return [...found];
+}
+async function sequence(mode,{settleMs=300,readyMs=30000,stopMs=15000,before=()=>{},during,partial=false,run=proveLauncherTelemetryOff}={}){
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d298-fake-"));
  try{
   const data=path.join(tmp,"data"),scratch=path.join(tmp,"scratch"),log=path.join(tmp,"log");
@@ -107,16 +117,16 @@ async function sequence(mode,{settleMs=300,readyMs=30000,stopMs=15000,before=()=
   fs.writeFileSync(launcher,"#!/usr/bin/env bash\nexport BB_DATA_DIR='"+data+"'\nexport BB_TELEMETRY=false\nexec '"+official+"' \"$@\"\n",{mode:0o700});
   const saved='{"env":{"BB_TELEMETRY":"false"}}\n',envFile=path.join(data,"env.json");
   fs.writeFileSync(envFile,saved);
-  const ports=[await freePort(),await freePort()],lines=[];
-  before({data,official});
+  const ports=await freePorts(),lines=[];
+  await before({data,official,ports});
   const done=during?.({data,ports});
   let category=null;
-  try{await proveLauncherTelemetryOff({launcher,official,data,ports,scratch,settleMs,readyMs,stopMs,log:l=>lines.push(l),
+  try{await run({launcher,official,data,ports,scratch,settleMs,readyMs,stopMs,log:l=>lines.push(l),
    env:{...process.env,HOME:tmp,BB_SERVER_PORT:String(ports[0]),BB_HOST_DAEMON_PORT:String(ports[1])}})}
   catch(err){category=err.category??String(err.stack)}
   await done?.();
   assert.equal(fs.readFileSync(envFile,"utf8"),saved,"env.json restored");
-  assert.deepEqual(fs.readdirSync(scratch),[],"scratch cleaned");
+  if(!partial)assert.deepEqual(fs.readdirSync(scratch),[],"scratch cleaned");
   const starts=fs.readFileSync(log,"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));
   return {category,starts,lines};
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
@@ -148,6 +158,45 @@ test("D298 sequence: "+mode+" is refused",{skip},async()=>{
 test("D298 sequence: an app that ignores a normal stop is ended by force",{skip},async()=>{
  assert.equal((await sequence("stubborn",{stopMs:6000})).category,null);
 });
+test("D298 sequence: even with no time left, a forced stop is tried and checked",{skip},async()=>{
+ assert.equal((await sequence("stubborn",{stopMs:0})).category,null);
+});
+test("D298 sequence: a port that is already in use stops it before any start",{skip},async()=>{
+ for(const i of [0,1]){
+  const holder=net.createServer(s=>s.destroy());
+  try{
+   const r=await sequence("ok",{before:({ports})=>new Promise(ok=>holder.listen(ports[i],"127.0.0.1",ok))});
+   assert.deepEqual([r.category,r.starts],["d298-port-in-use",[]]);
+  }finally{await new Promise(ok=>holder.close(ok))}
+ }
+});
+test("D298 proof: a sink never keeps one of BB's ports",async()=>{
+ const [a,b]=await freePorts(),sink=await openSink([a,b],b);
+ try{assert.ok(![a,b].includes(Number(new URL(sink.url).port)))}finally{await sink.close()}
+ const free=net.createServer();
+ await new Promise((ok,no)=>free.once("error",no).listen(b,"127.0.0.1",ok));
+ await new Promise(ok=>free.close(ok));
+ const src=fs.readFileSync(path.join(dir,"d298-launcher-telemetry-proof.mjs"),"utf8");
+ assert.equal(src.split("=await openSink(ports);").length,3);
+});
+test("D298 sequence: a proof that is ended from outside takes its BB with it",{skip},async()=>{
+ const r=await sequence("stubborn",{settleMs:0,run:async options=>{
+  const code="import(process.argv[1]).then(m=>m.proveLauncherTelemetryOff(JSON.parse(process.argv[2])))";
+  const {log,...plain}=options;
+  const proof=spawn(process.execPath,["-e",code,pathToFileURL(path.join(dir,"d298-launcher-telemetry-proof.mjs")).href,
+   JSON.stringify({...plain,settleMs:60000})],{stdio:"ignore"});
+  const exited=new Promise(ok=>proof.once("exit",ok)),record=path.join(options.data,"bb-app-runtime.json");
+  try{
+   let pid=0;
+   for(let i=0;i<300&&!pid;i++){try{pid=JSON.parse(fs.readFileSync(record,"utf8")).pid}catch{}await new Promise(ok=>setTimeout(ok,100))}
+   assert.ok(pid>1,"fake BB started");
+   proof.kill("SIGTERM");await exited;
+   for(let i=0;i<50;i++){try{process.kill(pid,0)}catch{return}await new Promise(ok=>setTimeout(ok,100))}
+   process.kill(pid,"SIGKILL");assert.fail("the started BB survived");
+  }finally{proof.kill("SIGKILL")}
+ },partial:true});
+ assert.equal(r.category,null);assert.deepEqual(r.starts,[installed]);
+});
 test("D298 sequence: an old telemetry-id or a missing app stops it before any start",{skip},async()=>{
  const old=await sequence("ok",{before:({data})=>fs.writeFileSync(path.join(data,"telemetry-id"),"x")});
  assert.deepEqual([old.category,old.starts],["d298-telemetry-id-exists-before-start",[]]);
@@ -161,4 +210,5 @@ test("D298 sequence: a port that stays open after the stop is a failure",{skip},
   return ()=>new Promise(ok=>{clearInterval(wait);holder.close(()=>ok())});
  }});
  assert.equal(r.category,"d298-started-bb-not-stopped");assert.equal(r.starts.length,1);
+ assert.deepEqual(r.lines,["D298_STOP_FAILED processes=0 open-ports=daemon"]);
 });
