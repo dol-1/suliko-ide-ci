@@ -5,11 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
-import {spawnSync} from "node:child_process";
+import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {FORBIDDEN_IDS,unreviewedBuiltins} from "./d163-strict-native-plugin-state.mjs";
-import {FILES,freshServer,keepOff,knownBuiltins,messages} from "./d112-keep-plugins-off.mjs";
+import * as protection from "./d112-keep-plugins-off.mjs";
+const {FILES,freshServer,keepOff,knownBuiltins,messages}=protection;
 const dir=path.dirname(fileURLToPath(import.meta.url)),repo=path.resolve(dir,".."),win=process.platform==="win32";
 const read=f=>fs.readFileSync(path.join(repo,f),"utf8");
 const sorted=x=>[...x].sort();
@@ -47,6 +49,17 @@ test("fixtures, the user guide and the record of the newest tested BB agree with
  for(const id of ["bb--harness","bb--mcp-gateway","bb--skills","bulk-reply"])assert.equal(builtins[id],"off",id);
 });
 
+test("until the owner decides, the record and both texts of each document say that the decision is pending",()=>{
+ const four=["bb--harness","bb--mcp-gateway","bb--skills","bulk-reply"];
+ const {open}=JSON.parse(read("config/bb-compat/recorded-newer-bb.json"));
+ assert.ok(open.some(x=>four.every(id=>x.includes(id))&&/owner has not decided/.test(x)&&x.includes("#112")),"record");
+ const line=(f,start)=>read(f).split("\n").filter(x=>x.startsWith(start)).join("\n");
+ for(const [f,start,said] of [["docs/release/RC2-DECISION.md","7. The SEC-02 allowlist",/your separate decision.*still pending/],
+  ["docs/release/RC2-DECISION.md","7. SEC-02-ის",/თქვენი ცალკე გადაწყვეტილება.*ჯერ არ არის მიღებული/],
+  ["docs/release/CHANGELOG.md","D112 plugins, English:",/owner has not decided yet/],["docs/release/CHANGELOG.md","D112 პლაგინები, ქართული:",/მფლობელს ჯერ არ გადაუწყვეტია/]])
+  assert.match(line(f,start),said,f+" "+start);
+});
+
 const builtin=(id,on=true,status=on?"running":"disabled")=>({id,provenance:"builtin",enabled:on,status});
 const fakeBb=(rows,{ignore=[],stale=0}={})=>{
  const calls=[],saved=[];let left=stale;
@@ -60,15 +73,15 @@ const fakeBb=(rows,{ignore=[],stale=0}={})=>{
   }};
 };
 const old=()=>["bb--mcp","account-pool","connect"].map(id=>builtin(id,false));
-const state=()=>({known:knownBuiltins(repo),handled:["bb--mcp","account-pool","connect"]});
+const known=knownBuiltins(repo),state=()=>({handled:["bb--mcp","account-pool","connect"],announced:[]});
 
 test("on BB 0.49.0 the new plugins are absent: nothing is done and nothing is said",async()=>{
- const bb=fakeBb([...old(),builtin("navigation")]),r=await keepOff({...bb,state:state()});
+ const bb=fakeBb([...old(),builtin("navigation")]),r=await keepOff({...bb,known,state:state()});
  assert.deepEqual(bb.calls,[]);assert.deepEqual(bb.saved,[]);assert.deepEqual(messages(r),[]);
 });
 test("after a self-update every new plugin of the list is turned off once",async()=>{
  const fresh=["bb--harness","bb--mcp-gateway","bb--skills","bulk-reply"],bb=fakeBb([...old(),...fresh.map(id=>builtin(id)),builtin("navigation")]),s=state();
- const r=await keepOff({...bb,state:s});
+ const r=await keepOff({...bb,known,state:s});
  assert.deepEqual(r,{turnedOff:fresh,failed:[],unreviewed:[]});assert.deepEqual(bb.calls,fresh);
  assert.ok(bb.rows.filter(p=>fresh.includes(p.id)).every(p=>!p.enabled&&p.status==="disabled"));
  assert.ok(bb.rows.find(p=>p.id==="navigation").enabled,"a reviewed plugin outside the list stays on");
@@ -76,27 +89,52 @@ test("after a self-update every new plugin of the list is turned off once",async
  assert.equal(messages(r).length,2);assert.match(messages(r)[0],/bb--skills/);assert.match(messages(r)[1],/გამორთო/);
  // The user turns one on again: that is the user's choice, and it stays.
  Object.assign(bb.rows.find(p=>p.id==="bb--skills"),builtin("bb--skills"));bb.calls.length=0;
- assert.deepEqual(messages(await keepOff({...bb,state:s})),[]);
+ assert.deepEqual(messages(await keepOff({...bb,known,state:s})),[]);
  assert.deepEqual(bb.calls,[]);assert.ok(bb.rows.find(p=>p.id==="bb--skills").enabled);
 });
 test("a plugin that the user installed is not touched; one that is off already is stored silently",async()=>{
  const own={...builtin("bb--tailscale"),provenance:"catalog"},bb=fakeBb([...old(),own,builtin("bb--skills",false)]);
- const r=await keepOff({...bb,state:state()});
+ const r=await keepOff({...bb,known,state:state()});
  assert.deepEqual(bb.calls,["bb--skills"]);assert.ok(bb.rows.find(p=>p.id==="bb--tailscale").enabled);assert.deepEqual(messages(r),[]);
 });
 test("off counts only when BB says so, and a failure is said and tried again at the next start",async()=>{
  const late=fakeBb([...old(),builtin("bb--skills")],{stale:1});
- assert.deepEqual((await keepOff({...late,state:state()})).turnedOff,["bb--skills"]);assert.equal(late.calls.length,2);
- const s=state(),stuck=fakeBb([...old(),builtin("bb--harness"),builtin("bulk-reply")],{ignore:["bb--harness"]}),r=await keepOff({...stuck,state:s});
+ assert.deepEqual((await keepOff({...late,known,state:state()})).turnedOff,["bb--skills"]);assert.equal(late.calls.length,2);
+ const s=state(),stuck=fakeBb([...old(),builtin("bb--harness"),builtin("bulk-reply")],{ignore:["bb--harness"]}),r=await keepOff({...stuck,known,state:s});
  assert.deepEqual([r.failed,r.turnedOff],[["bb--harness"],["bulk-reply"]]);
  assert.ok(!s.handled.includes("bb--harness"));assert.match(messages(r).join(),/could not check or turn off new BB plugins: bb--harness/);
 });
 test("a new built-in plugin that nobody reviewed is named, not changed",async()=>{
  const bb=fakeBb([...old(),builtin("shiny"),builtin("quiet",false),{...builtin("mine"),provenance:"direct"},builtin("BAD\u001b[1m")]);
- const r=await keepOff({...bb,state:state()});
+ const r=await keepOff({...bb,known,state:state()});
  assert.deepEqual(r.unreviewed,["(unnamed)","shiny"]);assert.deepEqual(bb.calls,[]);
  assert.match(messages(r)[0],/not reviewed.*shiny/);
- assert.deepEqual(unreviewedBuiltins(knownBuiltins(repo).map(id=>builtin(id)),knownBuiltins(repo)),[]);
+ assert.deepEqual(unreviewedBuiltins(known.map(id=>builtin(id)),known),[]);
+});
+test("a plugin that nobody reviewed is named once, not at every start",async()=>{
+ const bb=fakeBb([...old(),builtin("shiny")]),s=state();
+ assert.deepEqual((await keepOff({...bb,known,state:s})).unreviewed,["shiny"]);
+ assert.deepEqual(bb.saved.at(-1)?.announced,["shiny"],"remembered for the next start");
+ assert.deepEqual(messages(await keepOff({...bb,known,state:s})),[]);
+ bb.rows.push(builtin("newer"),builtin("BAD\u001b[1m"));
+ assert.deepEqual((await keepOff({...bb,known,state:s})).unreviewed,["(unnamed)","newer"]);
+ assert.deepEqual(messages(await keepOff({...bb,known,state:s})),[]);
+});
+test("when BB quits, the protection stops quietly and leaves the rest to the next start",async()=>{
+ for(const quitAt of [1,2]){
+  const bb=fakeBb([...old(),builtin("bb--harness"),builtin("bb--skills"),builtin("shiny")]),s=state(),turnOff=bb.disable;let on=true;
+  bb.disable=id=>{if(bb.calls.length+1===quitAt){on=false;bb.calls.push(id);throw Error("ECONNREFUSED")}turnOff(id)};
+  const r=await keepOff({...bb,alive:()=>on,known,state:s}),done=["bb--harness"].slice(0,quitAt-1);
+  assert.equal(bb.calls.length,quitAt,"no command after BB has quit");
+  assert.deepEqual([r.turnedOff,r.failed,r.unreviewed],[done,[],[]]);
+  assert.deepEqual(s.handled,[...state().handled,...done]);assert.deepEqual(s.announced,[]);
+  assert.doesNotMatch(messages(r).join(),/could not/);
+ }
+});
+test("a state that cannot be saved does not keep the other plugins on, and is said",async()=>{
+ const bb=fakeBb([...old(),builtin("bb--harness"),builtin("bb--skills")]);
+ const r=await keepOff({...bb,known,state:state(),save:()=>{throw Error("EBUSY")}});
+ assert.deepEqual(r.turnedOff,["bb--harness","bb--skills"]);assert.match(messages(r).join(),/could not save/);assert.match(messages(r).join(),/ვერ შეინახა/);
 });
 test("only a loopback BB that started just now is used",()=>{
  const good={serverUrl:"http://127.0.0.1:38886",startedAt:"2026-01-01T00:00:10Z",pid:7},since=Date.parse("2026-01-01T00:00:05Z");
@@ -105,44 +143,163 @@ test("only a loopback BB that started just now is used",()=>{
   assert.equal(freshServer({...good,...bad},since),null,JSON.stringify(bad));
  assert.equal(freshServer(null,since),null);
 });
-// The copied files as setup leaves them, started as the launcher starts them, with a stand-in BB.
+// The copied files as setup leaves them, started as the launcher starts them. The stand-in BB command
+// takes its server from the places and in the order of BB 0.49.0: config.json, env.json, environment.
+const bbStub=`const fs=require("node:fs"),path=require("node:path"),args=process.argv.slice(3);
+const json=n=>{try{return JSON.parse(fs.readFileSync(path.join(process.env.BB_DATA_DIR,n),"utf8"))}catch{return {}}};
+const env={...process.env,...json("env.json").env};
+if(env.BB_CLI){fs.appendFileSync(env.BB_CLI,"ran");process.exit(1)}
+fetch((json("config.json").serverUrl??env.BB_SERVER_URL)+"/"+args.join("/")).then(async r=>{process.stdout.write(await r.text());process.exitCode=r.ok?0:1},()=>{process.exitCode=1});`;
+// A stand-in BB server: it keeps its plugins and lists what it was asked.
+async function standIn(rows=[...old(),builtin("bb--skills"),builtin("navigation")],answers=true){
+ const asked=[],server=http.createServer((q,r)=>{
+  asked.push(q.url);
+  if(!answers)return;
+  const [,verb,id]=q.url.split("/"),row=rows.find(p=>p.id===id);
+  if(verb==="disable")Object.assign(row,{enabled:false,status:"disabled"});
+  r.end(JSON.stringify({plugins:rows}));
+ });
+ await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
+ return {asked,url:"http://127.0.0.1:"+server.address().port,on:id=>rows.find(p=>p.id===id).enabled,
+  close:()=>new Promise(ok=>{server.close(ok);server.closeAllConnections()})};
+}
 function installed(tmp){
- const cli=path.join(tmp,"cli"),keep=path.join(cli,"suliko-protection"),pkg=path.join(cli,"node_modules","bb-app"),data=path.join(tmp,"data");
- for(const d of [keep,pkg,data])fs.mkdirSync(d,{recursive:true});
+ const cli=path.join(tmp,"cli"),keep=path.join(cli,"suliko-protection"),pkg=path.join(cli,"node_modules","bb-app"),data=path.join(tmp,"data"),scratch=path.join(tmp,"scratch");
+ for(const d of [keep,pkg,data,scratch])fs.mkdirSync(d,{recursive:true});
  for(const f of FILES)fs.copyFileSync(path.join(dir,f),path.join(keep,f));
  fs.writeFileSync(path.join(keep,"node-path"),process.execPath);
+ fs.writeFileSync(path.join(keep,"reviewed.json"),JSON.stringify(known));
  fs.writeFileSync(path.join(keep,"state.json"),JSON.stringify(state()));
  fs.writeFileSync(path.join(pkg,"package.json"),JSON.stringify({name:"bb-app",bin:{bb:"bb.cjs"}}));
- fs.writeFileSync(path.join(data,"rows.json"),JSON.stringify([...old(),builtin("bb--skills"),builtin("navigation")]));
- fs.writeFileSync(path.join(pkg,"bb.cjs"),`const fs=require("node:fs"),f=require("node:path").join(process.env.BB_DATA_DIR,"rows.json"),[,,,what,id]=process.argv;
-if(process.env.BB_SERVER_URL!=="http://127.0.0.1:1")process.exit(1);
-const plugins=JSON.parse(fs.readFileSync(f,"utf8"));
-if(what==="list")console.log(JSON.stringify({plugins}));
-else{const p=plugins.find(x=>x.id===id);p.enabled=false;p.status="disabled";fs.writeFileSync(f,JSON.stringify(plugins))}`);
- return {keep,data,skills:()=>JSON.parse(fs.readFileSync(path.join(data,"rows.json"),"utf8")).find(p=>p.id==="bb--skills").enabled};
+ fs.writeFileSync(path.join(pkg,"bb.cjs"),bbStub);
+ return {keep,data,scratch,stateFile:path.join(keep,"state.json"),saved:()=>JSON.parse(fs.readFileSync(path.join(keep,"state.json"),"utf8")),
+  record:(url,more={})=>fs.writeFileSync(path.join(data,"bb-app-runtime.json"),JSON.stringify({serverUrl:url,startedAt:new Date().toISOString(),pid:process.pid,...more})),
+  limits(from,to){const f=path.join(keep,FILES[0]),text=fs.readFileSync(f,"utf8");assert.ok(text.includes(from),from);fs.writeFileSync(f,text.replace(from,to))},
+  run:(env={},args=[])=>new Promise((ok,no)=>{
+   const child=spawn(process.execPath,[path.join(keep,FILES[0]),...args],{timeout:60000,stdio:["ignore","ignore","pipe"],
+    env:{...process.env,BB_DATA_DIR:data,TMPDIR:scratch,TEMP:scratch,TMP:scratch,...env}});
+   let said="";child.stderr.on("data",x=>{said+=x});child.once("error",no);
+   child.once("close",status=>{try{assert.equal(status,0,said);assert.deepEqual(fs.readdirSync(scratch),[],"nothing left in the temporary folder");ok(said)}catch(err){no(err)}});
+  })};
 }
-const temp=use=>{
+const temp=async use=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d112-უსახლო o'x-"));
- try{return use(tmp)}finally{fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5})}
+ try{return await use(tmp)}finally{fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5})}
 };
-const record=data=>fs.writeFileSync(path.join(data,"bb-app-runtime.json"),JSON.stringify({serverUrl:"http://127.0.0.1:1",startedAt:new Date().toISOString(),pid:process.pid}));
-test("the installed copy works alone, without the repository",()=>temp(tmp=>{
- const f=installed(tmp);record(f.data);
- const r=spawnSync(process.execPath,[path.join(f.keep,FILES[0])],{encoding:"utf8",timeout:60000,env:{...process.env,BB_DATA_DIR:f.data}});
- assert.equal(r.status,0,r.stderr);assert.match(r.stderr,/turned off new BB plugins: bb--skills\./);assert.equal(f.skills(),false);
- assert.ok(JSON.parse(fs.readFileSync(path.join(f.keep,"state.json"),"utf8")).handled.includes("bb--skills"));
+const withServers=async(count,use)=>{
+ const all=await Promise.all(Array.from({length:count},()=>standIn()));
+ try{return await use(...all)}finally{for(const x of all)await x.close()}
+};
+test("the installed copy works alone, without the repository",()=>temp(tmp=>withServers(1,async own=>{
+ const f=installed(tmp);f.record(own.url);
+ assert.match(await f.run(),/turned off new BB plugins: bb--skills\./);assert.equal(own.on("bb--skills"),false);
+ assert.ok(f.saved().handled.includes("bb--skills"));
+ assert.equal(await f.run(),"","the next start has nothing to do");
+})));
+test("only Suliko's own BB is changed, wherever UserData or the environment point to another one",()=>temp(async tmp=>{
+ const f=installed(tmp),cli=path.join(tmp,"other-cli");fs.writeFileSync(cli,"");
+ const routes={
+  "serverUrl in config.json":url=>[{"config.json":{serverUrl:url}},{}],
+  "BB_SERVER_URL in env.json":url=>[{"env.json":{env:{BB_SERVER_URL:url}}},{}],
+  "BB_CLI in env.json":()=>[{"env.json":{env:{BB_CLI:cli}}},{}],
+  "the environment of another BB's terminal":url=>[{},{BB_SERVER_URL:url,BB_CLI:cli}]};
+ for(const [name,route] of Object.entries(routes))await withServers(2,async(own,other)=>{
+  const [files,env]=route(other.url);
+  for(const x of ["config.json","env.json"])fs.rmSync(path.join(f.data,x),{force:true});
+  for(const [x,doc] of Object.entries(files))fs.writeFileSync(path.join(f.data,x),JSON.stringify(doc));
+  fs.writeFileSync(f.stateFile,JSON.stringify(state()));f.record(own.url);
+  const said=await f.run(env);
+  assert.deepEqual(other.asked,[],name+": the other BB was asked");assert.ok(other.on("bb--skills"),name);
+  assert.equal(fs.readFileSync(cli,"utf8"),"",name+": the other BB's command ran");
+  assert.equal(own.on("bb--skills"),false,name);assert.match(said,/turned off new BB plugins: bb--skills\./,name);
+  for(const [x,doc] of Object.entries(files))assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.data,x),"utf8")),doc,"UserData is only read");
+ });
 }));
-test("Suliko's launcher starts the protection and BB; without Node it says so and still starts BB",()=>temp(tmp=>{
- const src=read("scripts/d165-user-provision.mjs"),from=src.indexOf("function launcherText("),to=src.indexOf("function userSetTelemetry(");
+test("a damaged or missing state file does not switch the protection off, and is repaired",()=>temp(async tmp=>{
+ const f=installed(tmp);
+ for(const text of ["","{\"handled\":[\"bb--mc","null","[]","{\"handled\":\"x\"}","{\"handled\":[1]}",null])await withServers(1,async own=>{
+  if(text===null)fs.rmSync(f.stateFile);else fs.writeFileSync(f.stateFile,text);
+  f.record(own.url);
+  const said=await f.run();
+  assert.equal(own.on("bb--skills"),false,String(text));assert.match(said,/turned off new BB plugins: bb--skills\./);
+  assert.doesNotMatch(said,/could not|not reviewed/,String(text));
+  assert.ok(f.saved().handled.includes("bb--skills"));
+ });
+}));
+test("a damaged list of reviewed plugins costs only its warning, and that is said",()=>temp(tmp=>withServers(1,async own=>{
+ const f=installed(tmp);f.record(own.url);fs.writeFileSync(path.join(f.keep,"reviewed.json"),"[\"bb--");
+ const said=await f.run();
+ assert.equal(own.on("bb--skills"),false);assert.match(said,/could not check/);assert.doesNotMatch(said,/not reviewed/);
+})));
+test("the state is replaced as a whole: a stop half way leaves the old one",()=>temp(tmp=>withServers(1,async own=>{
+ const f=installed(tmp),old=path.join(tmp,"old-state"),before=fs.readFileSync(f.stateFile,"utf8");f.record(own.url);
+ fs.linkSync(f.stateFile,old);fs.writeFileSync(f.stateFile+".tmp","{\"hand");
+ await f.run();
+ assert.equal(fs.readFileSync(old,"utf8"),before,"written in place");assert.ok(f.saved().handled.includes("bb--skills"));
+ assert.equal(fs.existsSync(f.stateFile+".tmp"),false);
+})));
+test("no new start of BB in time is said, not passed over in silence",()=>temp(tmp=>withServers(1,async own=>{
+ const f=installed(tmp);f.limits("start:180000","start:1200");
+ assert.match(await f.run(),/could not check or turn off new BB plugins/);
+ f.record(own.url,{startedAt:"2026-01-01T00:00:00Z"});
+ assert.match(await f.run(),/could not check or turn off new BB plugins/);assert.deepEqual(own.asked,[]);
+ // It did start, and was closed again: nothing to say.
+ f.record(own.url,{pid:spawnSync(process.execPath,["-e",""]).pid});await own.close();
+ assert.equal(await f.run(),"");
+})));
+test("the protection ends at its time limit also when BB never answers",()=>temp(async tmp=>{
+ const f=installed(tmp),own=await standIn(undefined,false);
+ try{
+  f.limits("total:360000","total:6000");f.record(own.url);
+  const start=Date.now(),said=await f.run();
+  assert.ok(Date.now()-start<30000,"ended late");assert.match(said,/could not check or turn off new BB plugins/);assert.ok(own.asked.length>0);
+ }finally{await own.close()}
+}));
+test("without a window the message is kept for the next start",()=>temp(tmp=>withServers(1,async own=>{
+ const f=installed(tmp);f.record(own.url);
+ assert.equal(await f.run({},["--later"]),"");
+ assert.match(fs.readFileSync(path.join(f.keep,"message.txt"),"utf8"),/turned off new BB plugins: bb--skills\.[^]*გამორთო/);
+ fs.rmSync(path.join(f.keep,"message.txt"));await f.run({},["--later"]);
+ assert.equal(fs.existsSync(path.join(f.keep,"message.txt")),false,"nothing to say, no file");
+})));
+const source=read("scripts/d165-user-provision.mjs"),launcher=(isWin,gui,data,keep,age="")=>{
+ const from=source.indexOf("function launcherText("),to=source.indexOf("function userSetTelemetry(");
  assert.ok(from>=0&&to>from);
+ return new Function("win","gui","data","protection",source.slice(from,to)+"return launcherText("+age+");")(isWin,gui,data,keep);
+};
+test("Windows PowerShell 5.1 reads the launcher as it was written, also with a Georgian user name",()=>{
+ // Without a byte order mark it takes a script for the ANSI code page, here 1252. In that page parts of
+ // Georgian letters are curly quotes, and PowerShell takes those for quotes: the script does not parse.
+ const asRead=bytes=>bytes.subarray(0,3).equals(Buffer.from([0xef,0xbb,0xbf]))?bytes.subarray(3).toString("utf8"):new TextDecoder("windows-1252").decode(bytes);
+ const base="C:\\Users\\დავითი\\SulikoIDE\\",text=launcher(true,base+"bb.exe",base+"UserData",base+"UserSetup\\cli\\suliko-protection");
+ const seen=asRead(Buffer.from(text,"utf8"));
+ assert.equal(seen,text.replace(/^\ufeff/,""));assert.doesNotMatch(seen,/[\u2018-\u201f]/);assert.ok(seen.startsWith("$ErrorActionPreference="));
+ assert.ok(seen.includes("$env:BB_DATA_DIR='"+base+"UserData'")&&seen.includes("დავითი\\SulikoIDE\\bb.exe'"));
+ // The recognized older texts had no mark, and the shell launcher must not get one.
+ for(const other of [launcher(true,"g","d","p",1),launcher(true,"g","d","p",2),launcher(false,"/g","/d","/p")])assert.notEqual(other.charCodeAt(0),0xfeff);
+});
+test("on Windows the protection has no part in the launcher's console window, and its message is shown at the next start",()=>{
+ const text=launcher(true,"C:\\u\\bb.exe","C:\\u\\d","C:\\u\\p");
+ assert.doesNotMatch(text,/NoNewWindow|Start-Process/);
+ assert.match(text,/UseShellExecute=\$false/);assert.match(text,/CreateNoWindow=\$true/);assert.match(text,/d112-keep-plugins-off\.mjs" --later'/);
+ const shown=text.indexOf("message.txt"),start=text.indexOf("[Diagnostics.Process]::Start("),bb=text.indexOf("\n& 'C:\\u\\bb.exe'");
+ assert.ok(shown>0&&shown<start&&start<bb);
+});
+test("Suliko's launcher starts the protection and BB; without Node it says so and still starts BB",()=>temp(tmp=>{
  const f=installed(tmp),gui=path.join(tmp,win?"bb.cmd":"bb"),launch=path.join(tmp,win?"launch.ps1":"launch.sh"),done=path.join(tmp,"done");
  fs.writeFileSync(gui,win?"@echo BB_STARTED\r\n":"#!/bin/sh\necho BB_STARTED\n",{mode:0o700});
  fs.writeFileSync(path.join(f.keep,FILES[0]),`import fs from "node:fs";fs.writeFileSync(${JSON.stringify(done)},process.env.BB_DATA_DIR)`);
- fs.writeFileSync(launch,new Function("win","gui","data","protection",src.slice(from,to)+"return launcherText();")(win,gui,f.data,f.keep));
- const run=()=>{const r=spawnSync(win?"pwsh":"bash",win?["-NoProfile","-File",launch]:[launch],{encoding:"utf8",timeout:60000});assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/BB_STARTED/);return r.stdout+r.stderr};
- assert.doesNotMatch(run(),/Node\.js/);
- for(let i=0;i<100&&!fs.existsSync(done);i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
- assert.equal(fs.readFileSync(done,"utf8"),f.data);
- fs.writeFileSync(path.join(f.keep,"node-path"),path.join(tmp,"gone"));
- assert.match(run(),/its Node\.js was not found/);
+ fs.writeFileSync(launch,launcher(win,gui,f.data,f.keep));
+ const run=shell=>{const r=spawnSync(shell,win?["-NoProfile","-ExecutionPolicy","Bypass","-File",launch]:[launch],{encoding:"utf8",timeout:60000});assert.equal(r.status,0,shell+r.stderr);assert.match(r.stdout,/BB_STARTED/,shell);return r.stdout+r.stderr};
+ // On Windows also the old PowerShell 5.1, which "Run with PowerShell" in the file browser uses.
+ for(const shell of win?["pwsh","powershell"]:["bash"]){
+  fs.rmSync(done,{force:true});fs.writeFileSync(path.join(f.keep,"node-path"),process.execPath);
+  if(win)fs.writeFileSync(path.join(f.keep,"message.txt"),"KEPT_MESSAGE\n");
+  const first=run(shell);assert.doesNotMatch(first,/Node\.js/,shell);
+  if(win){assert.match(first,/KEPT_MESSAGE/,shell);assert.equal(fs.existsSync(path.join(f.keep,"message.txt")),false,shell)}
+  for(let i=0;i<100&&!(fs.existsSync(done)&&fs.readFileSync(done,"utf8"));i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+  assert.equal(fs.readFileSync(done,"utf8"),f.data,shell);
+  fs.writeFileSync(path.join(f.keep,"node-path"),path.join(tmp,"gone"));
+  assert.match(run(shell),/its Node\.js was not found/,shell);
+ }
 }));

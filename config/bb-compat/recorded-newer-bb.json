@@ -1,6 +1,8 @@
 {
  "tested": ["0.49.0", "0.52.0"],
- "open": [],
+ "open": [
+  "bb--harness, bb--mcp-gateway, bb--skills and bulk-reply are new and on by default in BB; this source turns them off, but the owner has not decided yet (suliko-ide #112)"
+ ],
  "builtins": {
   "account-pool": "off",
   "agent-annotations": "off",

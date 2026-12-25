@@ -11,7 +11,7 @@ import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs"
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
-import {FILES as protectionFiles,knownBuiltins} from "./d112-keep-plugins-off.mjs";
+import {FILES as protectionFiles,LATER as protectionLater,knownBuiltins} from "./d112-keep-plugins-off.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
  "unsafe-user-parent","redirected-managed-root","redirected-user-data",
@@ -170,8 +170,16 @@ function launcherText(age=0,app=gui){
  const ka="Suliko-მ BB-ის ახალი პლაგინები ვერ შეამოწმა, რადგან მისი Node.js ვერ მოიძებნა. BB მაინც გაიხსნება.";
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(age>1?"":"$env:BB_TELEMETRY='false'\n")+
-   (age>0?"":"$keep="+quote(protection)+"\ntry{Start-Process -NoNewWindow -FilePath (Get-Content -Raw -Encoding utf8 -LiteralPath \"$keep\\node-path\") -ArgumentList ('\"'+$keep+'\\d112-keep-plugins-off.mjs\"')}\n"+
+  // Windows PowerShell 5.1 reads a script without a byte order mark as ANSI. Parts of Georgian letters
+  // are quotes there, so the script would not run, and a Georgian user name would be a wrong path.
+  // The protection gets no window: in the launcher's own one it would keep that open. What it has to
+  // say is shown at the next start.
+  return (age>0?"":"\ufeff")+"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(age>1?"":"$env:BB_TELEMETRY='false'\n")+
+   (age>0?"":"$keep="+quote(protection)+"\n$said=\"$keep\\message.txt\"\n"+
+    "try{if(Test-Path -LiteralPath $said){Get-Content -Encoding utf8 -LiteralPath $said|Write-Host;Remove-Item -LiteralPath $said}}catch{}\n"+
+    "try{$run=New-Object Diagnostics.ProcessStartInfo;$run.UseShellExecute=$false;$run.CreateNoWindow=$true\n"+
+    "$run.FileName=Get-Content -Raw -Encoding utf8 -LiteralPath \"$keep\\node-path\";$run.Arguments='\"'+$keep+'\\d112-keep-plugins-off.mjs\" --later'\n"+
+    "[void][Diagnostics.Process]::Start($run)}\n"+
     "catch{Write-Warning "+quote(en)+";Write-Warning "+quote(ka)+"}\n")+
    "& "+quote(app)+"\nexit $LASTEXITCODE\n";
  }
@@ -253,7 +261,9 @@ function assertOnlySetupContent(){
  let known,packages=new Set();
  if(fs.existsSync(inventoryFile))known=readInventory();
  else({known,packages}=legacyContent());
- const expected=name=>known.has(name)||bbBuild.test(name);
+ // D112: the plugin protection writes these beside its state while BB runs.
+ const later=known.has("cli/suliko-protection/state.json")?protectionLater.map(x=>"cli/suliko-protection/"+x):[];
+ const expected=name=>known.has(name)||bbBuild.test(name)||later.includes(name);
  const enter=name=>expected(name)&&!packages.has(name);
  const foreign=[[prefix,"cli"],[candidateRoot,"candidate"]].flatMap(([folder,rel])=>fs.existsSync(folder)?listTree(folder,rel,enter):[])
   .filter(name=>!expected(name));
@@ -481,7 +491,8 @@ if(args.mode==="dry-run"){
   fs.mkdirSync(protection,{mode:0o700});
   for(const f of protectionFiles)fs.copyFileSync(path.join(repoRoot,"scripts",f),path.join(protection,f),fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(path.join(protection,"node-path"),process.execPath,{flag:"wx",mode:0o600});
-  fs.writeFileSync(path.join(protection,"state.json"),JSON.stringify({known:knownBuiltins(repoRoot),handled}),{flag:"wx",mode:0o600});
+  fs.writeFileSync(path.join(protection,"reviewed.json"),JSON.stringify(knownBuiltins(repoRoot)),{flag:"wx",mode:0o600});
+  fs.writeFileSync(path.join(protection,"state.json"),JSON.stringify({handled,announced:[]}),{flag:"wx",mode:0o600});
   fs.writeFileSync(launch,launcherText(),{flag:"wx",mode:0o700});
   // D299: what this setup made, for uninstall to compare against.
   const inventory=[...listTree(prefix,"cli"),...listTree(candidateRoot,"candidate")];

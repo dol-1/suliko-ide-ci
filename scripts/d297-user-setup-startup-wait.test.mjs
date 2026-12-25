@@ -123,6 +123,11 @@ test("D297 user setup passes for a user who had turned every plugin off",{skip},
   // D112: "off" is stored as the user's choice also when it was off already. The other
   // forbidden plugins are unknown to this BB: no command and no error.
   assert.equal(s.log.length,2);assert.equal(s.log[0],"disable connect");assert.match(s.log[1],/^install /);
+  // D112: what the launcher's plugin protection needs is there, and uninstall knows it.
+  const keep=path.join(f.setup,"cli","suliko-protection"),json=x=>JSON.parse(fs.readFileSync(path.join(keep,x),"utf8"));
+  assert.deepEqual(fs.readdirSync(keep).sort(),["d112-keep-plugins-off.mjs","d163-strict-native-plugin-state.mjs","d291-stock-startup-settled.mjs","node-path","reviewed.json","state.json"]);
+  assert.deepEqual(json("state.json"),{handled:["connect"],announced:[]});assert.ok(json("reviewed.json").includes("bb--skills"));
+  const u=f.install("all-off",["--uninstall"]);assert.equal(u.status,0,u.stderr);assert.equal(fs.existsSync(f.setup),false);
  }finally{f.remove()}
 });
 test("D299 the setup records what it made, and its uninstall refuses anything added later",{skip},()=>{

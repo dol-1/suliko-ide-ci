@@ -111,6 +111,23 @@ scenario("D299 with an inventory: refuses a file inside an npm package",f=>{
  f.inventory([...new Set(all)]);f.put("cli/node_modules/bb-app/my-bb","user");
  refused(f,"cli/node_modules/bb-app/my-bb");
 });
+// The plugin protection (D112) writes these two beside its state while BB runs, so no inventory lists them.
+const guard=["d112-keep-plugins-off.mjs","state.json"].map(x=>"cli/suliko-protection/"+x),written=["state.json.tmp","message.txt"].map(x=>"cli/suliko-protection/"+x);
+scenario("D299 with an inventory: what the plugin protection wrote later uninstalls",f=>{
+ for(const x of [...guard,...written])f.put(x);
+ f.inventory([...new Set(all),"cli/suliko-protection",...guard]);
+ removed(f);
+});
+for(const mine of ["cli/suliko-protection/notes.txt","cli/message.txt","cli/suliko-protection/state.json.tmp.txt"])
+scenario("D299 with an inventory: refuses a user's file near the plugin protection: "+mine,f=>{
+ for(const x of [...guard,...written])f.put(x);
+ f.inventory([...new Set(all),"cli/suliko-protection",...guard]);f.put(mine,"user");
+ refused(f,mine);
+});
+scenario("D299 with an inventory of a setup without the plugin protection: its names are a user's files",f=>{
+ f.inventory([...new Set(all),"cli/suliko-protection"]);f.put(written[1],"user");
+ refused(f,written[1]);
+});
 for(const [name,text] of [["no JSON","{not json"],["an object",'{"cli":1}'],["a string",'"cli"'],["a number in it",'["cli",1]']])
 scenario("D299 a damaged inventory ("+name+") deletes nothing and says so",f=>{
  f.inventory(text);
