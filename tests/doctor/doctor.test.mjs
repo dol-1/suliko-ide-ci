@@ -130,13 +130,15 @@ test("--live reports the RUNNING server's version, not the owned CLI's", { timeo
     const data = join(sub, "UserData"), tools = join(home, "tools");
     for (const dir of [pkg, data, tools]) mkdirSync(dir, { recursive: true });
     writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "bb-app", version: "0.49.0", bin: { bb: "bb.js" } }));
-    writeFileSync(join(pkg, "bb.js"), "console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}]}))");
+    // Both record the BB_* variables that they were given.
+    const seen = "Object.fromEntries(Object.entries(process.env).filter(([k])=>/^BB_/i.test(k)).sort())";
+    writeFileSync(join(pkg, "bb.js"), "require('node:fs').writeFileSync(" + JSON.stringify(join(home, "cli-env.json")) + ",JSON.stringify(" + seen + "));console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}]}))");
     const table = {
       ss: [port, daemon].map(p => "LISTEN 0 511 127.0.0.1:" + p + " 0.0.0.0:*"),
       lsof: [port, daemon].map(p => "node 1 ci 1u IPv4 1 0t0 TCP 127.0.0.1:" + p + " (LISTEN)"),
     };
     for (const [name, lines] of Object.entries(table)) {
-      writeFileSync(join(tools, name), "#!/bin/sh\n" + lines.map(l => "echo '" + l + "'\n").join(""));
+      writeFileSync(join(tools, name), "#!/bin/sh\nenv | grep -i '^BB_' >> '" + join(home, "tool-env.txt") + "'\n" + lines.map(l => "echo '" + l + "'\n").join(""));
       chmodSync(join(tools, name), 0o755);
     }
     // The collector wants the pinned Node and a non-root user; only these two facts are faked.
@@ -145,17 +147,36 @@ test("--live reports the RUNNING server's version, not the owned CLI's", { timeo
     const res = spawnSync(process.execPath, ["--import", preload, fileURLToPath(executable), "--live"], {
       encoding: "utf8", timeout: 45000,
       env: { PATH: tools + ":" + process.env.PATH, HOME: home, BB_DATA_DIR: data, BB_SERVER_BIND_HOST: "127.0.0.1",
-        BB_TELEMETRY: "false", BB_SERVER_PORT: String(port), BB_HOST_DAEMON_PORT: String(daemon) },
+        BB_TELEMETRY: "false", BB_SERVER_PORT: String(port), BB_HOST_DAEMON_PORT: String(daemon),
+        // As a terminal inside the user's own BB would hand them down.
+        BB_SERVER_URL: "http://127.0.0.1:9", BB_CLI: "/foreign/bb", bb_token: "SYNTH" },
     });
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const report = JSON.parse(res.stdout);
     assert.equal(report.bbVersion, "0.49.0");
     assert.equal(report.bbCompat.runningVersion, "9999.0.0");
     assert.equal(report.bbCompat.status, "untested");
+    // The BB command talks to Suliko's own server only, whatever the terminal handed down.
+    assert.deepEqual(JSON.parse(readFileSync(join(home, "cli-env.json"), "utf8")), {
+      BB_DATA_DIR: data, BB_HOST_DAEMON_PORT: String(daemon), BB_SERVER_BIND_HOST: "127.0.0.1",
+      BB_SERVER_PORT: String(port), BB_SERVER_URL: "http://127.0.0.1:" + port, BB_TELEMETRY: "false",
+    });
+    assert.equal(readFileSync(join(home, "tool-env.txt"), "utf8"), "");
   } finally {
     server.kill();
     rmSync(home, { recursive: true, force: true });
   }
+});
+import { pwshProgram } from "../../scripts/d198-doctor-live.mjs";
+test("Windows starts pwsh by an absolute path, never by its bare name or from a relative folder", () => {
+  const exists = (...files) => f => { if (!files.includes(f)) throw Error("ENOENT"); return { isDirectory: () => false }; };
+  const installed = "C:\\Program Files\\PowerShell\\7\\pwsh.exe", store = "D:\\Store Apps\\pwsh.exe";
+  const env = { ProgramFiles: "C:\\Program Files", PATH: '.;;tools;\\planted;"D:\\Store Apps"' };
+  assert.equal(pwshProgram(env, exists(installed, store)), installed);
+  assert.equal(pwshProgram(env, exists(store)), store);
+  assert.throws(() => pwshProgram(env, exists("pwsh.exe", "tools\\pwsh.exe", "\\planted\\pwsh.exe")), /D198_SAFE_LIVE_PROBE_NOT_VERIFIED/);
+  const source = readFileSync(new URL("../../scripts/d198-doctor-live.mjs", import.meta.url), "utf8");
+  assert.ok(source.includes("run(pwshProgram(),[") && !/run\(\s*['"]pwsh/.test(source));
 });
 test("the installed-product run requires proof that the running version was read", () => {
   const runner = readFileSync(new URL("../../scripts/d165-native-one-command.mjs", import.meta.url), "utf8");

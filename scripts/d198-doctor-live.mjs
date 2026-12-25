@@ -16,12 +16,28 @@ const nonlink=(p,dir=false)=>{
  if(v.isSymbolicLink()||(dir?!v.isDirectory():!v.isFile()))fail();
  return v;
 };
-const run=(exe,args,cwd,max=400000,timeout=30000)=>{
- const out=spawnSync(exe,args,{cwd,env:process.env,encoding:'utf8',
+// A terminal inside the user's own BB hands down BB_SERVER_URL, BB_CLI and more, which would
+// send the doctor's BB command to that BB. No inherited BB_* variable reaches a child process.
+const run=(exe,args,cwd,max=400000,timeout=30000,bbEnv={})=>{
+ const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^BB_/i.test(k))),...bbEnv};
+ const out=spawnSync(exe,args,{cwd,env,encoding:'utf8',
    windowsHide:true,timeout,stdio:['ignore','pipe','pipe'],maxBuffer:max});
  if(out.error||out.status!==0||typeof out.stdout!=='string'||out.stdout.length>max)fail();
  return out.stdout; // never printed, parsed to an exact whitelist only
 };
+// Windows looks for a bare program name in the child's folder before PATH, so a planted
+// pwsh.exe there would run. As in setup, it is started by its absolute path only.
+export function pwshProgram(env=process.env,lstat=fs.lstatSync){
+ const folders=[env.ProgramFiles?path.win32.join(env.ProgramFiles,'PowerShell','7'):'',
+  ...(env.PATH||'').split(';').map(x=>x.replaceAll('"',''))];
+ for(const folder of folders){
+  if(!/^[A-Za-z]:[\\/]/.test(folder))continue;
+  const file=path.win32.join(folder,'pwsh.exe');
+  // The Microsoft Store entry is a link that only lstat can read.
+  try{if(!lstat(file).isDirectory())return file}catch{}
+ }
+ fail();
+}
 // The RUNNING server's version: BB may have updated itself while the owned CLI stays at 0.49.0.
 // One loopback GET; only a plain x.y.z leaves here, anything else is "unknown" and never fails.
 const versionProbe="fetch('http://127.0.0.1:'+process.argv[1]+'/api/v1/system/version',"+
@@ -76,7 +92,7 @@ export function collectOwnedLiveDoctor() {
    const code='$ports=@('+serverPort+','+daemonPort+');'+
       '$rows=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $ports -contains [int]$_.LocalPort } | Select-Object LocalAddress,LocalPort);'+
       'ConvertTo-Json -InputObject $rows -Compress';
-   return run('pwsh',['-NoProfile','-NonInteractive','-Command',code],home);
+   return run(pwshProgram(),['-NoProfile','-NonInteractive','-Command',code],home);
  };
  // A real freshly started host daemon may register its own loopback listener
  // after the CLI responds. Retry ONLY transient absent-listener observations;
@@ -94,7 +110,9 @@ export function collectOwnedLiveDoctor() {
  if(!observed)fail();
  safeStage='native-loopback';
  running=runningBbVersion(serverPort);
- const status=JSON.parse(run(process.execPath,[bin,'plugin','list','--json'],home));
+ const status=JSON.parse(run(process.execPath,[bin,'plugin','list','--json'],home,400000,30000,{
+   BB_DATA_DIR:data,BB_TELEMETRY:'false',BB_SERVER_BIND_HOST:'127.0.0.1',
+   BB_SERVER_URL:'http://127.0.0.1:'+serverPort,BB_SERVER_PORT:String(serverPort),BB_HOST_DAEMON_PORT:String(daemonPort)}));
  if(!Array.isArray(status.plugins)||status.plugins.length>200)fail();
  safeStage='plugin-list';
  const plugins={};
