@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { OWNED_PLUGIN_IDS, runningBbVersion } from "../../scripts/d198-doctor-live.mjs";
+import { readTested } from "../../scripts/d113-tested-bb.mjs";
 
 const executable = new URL("../../scripts/suliko-doctor.mjs", import.meta.url);
 const fixture = {
@@ -19,7 +21,7 @@ const fixture = {
     "bb--connect-next": "absent",
     memory: "disabled",
     "suliko-hello": "enabled",
-    "suliko-remote-panel": "disabled",
+    "suliko-remote-mock": "disabled",
   },
 };
 const needles = [
@@ -52,6 +54,52 @@ test("schema allowlist makes synthetic secrets unrepresentable in stdout and bun
   }
   assert.equal(JSON.parse(result.bundle).status, "synthetic-fixture-pass");
   if (process.platform !== "win32") assert.equal(result.mode, 0o600);
+});
+test("the doctor's own plugin ids are exactly the ids of the shipped manifests", () => {
+  const plugins = new URL("../../plugins/", import.meta.url);
+  // BB derives a plugin id from the package name without its bb-plugin- prefix.
+  const ids = readdirSync(plugins).map(dir => JSON.parse(readFileSync(new URL(dir + "/package.json", plugins), "utf8")).name.replace(/^bb-plugin-/, "")).sort();
+  assert.deepEqual([...OWNED_PLUGIN_IDS].sort(), ids);
+  const reported = Object.keys(JSON.parse(run(fixture).stdout).plugins);
+  assert.deepEqual(reported.filter(id => id.startsWith("suliko-")).sort(), ids);
+});
+test("every tested BB version is silent; an untested one is named with the tested ones but still passes", () => {
+  const tested = readTested();
+  for (const version of tested) {
+    const ok = run({ ...fixture, bbVersion: version });
+    assert.equal(ok.status, 0, ok.output);
+    assert.equal(ok.stderr, "");
+    assert.deepEqual(JSON.parse(ok.stdout).bbCompat, { status: "tested", runningVersion: version, testedVersions: tested });
+  }
+  const newer = run({ ...fixture, bbVersion: "9999.0.0" }, { bundle: true });
+  assert.equal(newer.status, 0, newer.output);
+  assert.equal(newer.bundle, newer.stdout);
+  const report = JSON.parse(newer.stdout);
+  assert.equal(report.status, "synthetic-fixture-pass");
+  assert.deepEqual(report.bbCompat, { status: "untested", runningVersion: "9999.0.0", testedVersions: tested });
+  const list = tested.join(", ");
+  assert.ok(newer.stderr.includes("WARNING: BB 9999.0.0 is running. Suliko tested only BB " + list + "."), newer.stderr);
+  assert.ok(newer.stderr.includes("გაშვებულია BB 9999.0.0") && newer.stderr.includes("ვერსიებზე: " + list + "."), newer.stderr);
+  const odd = JSON.parse(run({ ...fixture, bbVersion: "9.9.9-sk-SYNTH" }).stdout);
+  assert.equal(odd.bbCompat.status, "unknown");
+  assert.equal(odd.bbCompat.runningVersion, "unknown");
+});
+test("running version probe keeps only a plain x.y.z from the loopback server", async () => {
+  // A separate server process: the probe blocks this one.
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>{if(q.url!=='/api/v1/system/version')return r.writeHead(404).end();r.end(JSON.stringify({currentVersion:process.argv[1]}))});s.listen(0,'127.0.0.1',()=>console.log(s.address().port))", "0.53.0"], { stdio: ["ignore", "pipe", "ignore"] });
+  const odd = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.end(JSON.stringify({currentVersion:'0.53.0-sk-SYNTH'})));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = child => new Promise(resolve => child.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const [good, bad] = await Promise.all([port(server), port(odd)]);
+    assert.equal(runningBbVersion(good), "0.53.0");
+    assert.equal(runningBbVersion(bad), "unknown");
+    server.kill();
+    await new Promise(resolve => server.once("exit", resolve));
+    assert.equal(runningBbVersion(good), "unknown");
+  } finally {
+    server.kill();
+    odd.kill();
+  }
 });
 test("version-shaped secret suffix is never copied into output or support bundle", () => {
   const marker = "sk-SYNTH12";

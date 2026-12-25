@@ -47,6 +47,8 @@ function inspect(source, running) {
     schema: "suliko-doctor-offline-v1",
     evidence: "synthetic-fixture-only-not-live-bb",
     bbVersion: version,
+    // Live: the running server, not the owned CLI in bbVersion.
+    bbCompat: bbCompat(running === undefined ? version : numericVersion(running)),
     controls: {
       loopbackOnly: listener,
       hardenedProfile: hardened,
@@ -59,7 +61,9 @@ function inspect(source, running) {
 }
 function main(args) {
   if (args.includes("--help")) {
-    process.stdout.write("Usage: node scripts/suliko-doctor.mjs --fixture SYNTHETIC.json [--bundle NEWFILE.json] OR --live [--bundle NEWFILE.json]\nFixture preview is synthetic; live probes only an owned BB CLI, native listeners and provider ENV NAME presence (not actual BB store). No token values, logs or paths are emitted.\n");
+    process.stdout.write("Usage: node scripts/suliko-doctor.mjs --fixture SYNTHETIC.json [--bundle NEWFILE.json] OR --live [--bundle NEWFILE.json]\nFixture preview is synthetic; live probes only an owned BB CLI, native listeners and provider ENV NAME presence (not actual BB store). No token values, logs or paths are emitted.\n" +
+      "Exit codes: 0 = pass; 1 = review-required or live probe failed; 2 = bad arguments or files.\n" +
+      "Report field bbCompat.status: tested | untested | unknown (with runningVersion and testedVersions). It only warns on stderr and never changes status or exit code.\n");
     return 0;
   }
   // --live is deliberately narrower than a support-bundle/log exporter.
@@ -72,7 +76,9 @@ function main(args) {
     }
     let report;
     try {
-      report = inspect(collectOwnedLiveDoctor());
+      const live = collectOwnedLiveDoctor();
+      report = inspect(live, live.runningBbVersion);
+      warnBbCompat(report.bbCompat);
       report.schema = "suliko-doctor-live-v1";
       report.evidence = "user-owned-cli-plus-native-os-readonly-not-remote";
       report.controls.providerKeyPresenceSource = "environment-variable-name-only-not-bb-secret-store";
@@ -82,6 +88,8 @@ function main(args) {
       const stages=new Set(["platform","owned-root","profile","published-cli","port-contract","native-loopback","plugin-list"]);
       const stage=stages.has(err?.safeStage)?err.safeStage:"unclassified";
       process.stderr.write("D198_SAFE_STAGE="+stage+"; no private state was printed.\n");
+      // A newer BB can be what broke a later probe step, so still name it.
+      if (err?.safeRunningBbVersion !== undefined) warnBbCompat(bbCompat(numericVersion(err.safeRunningBbVersion)));
       return 1;
     }
     const serialized = JSON.stringify(report, null, 2) + "\n";
@@ -113,6 +121,7 @@ function main(args) {
     return 2;
   }
   const report = inspect(source);
+  if (report.bbCompat.status === "untested") warnBbCompat(report.bbCompat);
   const serialized = JSON.stringify(report, null, 2) + "\n";
   if (args.length === 4) {
     try {

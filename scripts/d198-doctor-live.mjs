@@ -5,8 +5,10 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {verifyNativeLoopback} from './d164-native-listener-guard.mjs';
 
+// Suliko's plugin ids, as BB derives them from the manifest names (bb-plugin-<id>).
+export const OWNED_PLUGIN_IDS=Object.freeze(['suliko-hello','suliko-remote-mock']);
 const allowlist=['account-pool','bb--mcp','connect','bb--connect-next','memory',
- 'suliko-hello','suliko-remote-panel'];
+ ...OWNED_PLUGIN_IDS];
 let safeStage='platform';
 const fail=()=>{throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage})};
 const nonlink=(p,dir=false)=>{
@@ -20,7 +22,19 @@ const run=(exe,args,cwd,max=400000)=>{
  if(out.error||out.status!==0||typeof out.stdout!=='string'||out.stdout.length>max)fail();
  return out.stdout; // never printed, parsed to an exact whitelist only
 };
+// The RUNNING server's version: BB may have updated itself while the owned CLI stays at 0.49.0.
+// One loopback GET; only a plain x.y.z leaves here, anything else is "unknown" and never fails.
+const versionProbe="fetch('http://127.0.0.1:'+process.argv[1]+'/api/v1/system/version',"+
+ "{redirect:'error',signal:AbortSignal.timeout(10000)}).then(r=>r.ok?r.json():null)"+
+ ".then(j=>{const v=j?.currentVersion;if(typeof v==='string'&&v.length<=64)process.stdout.write(v)},()=>{})";
+export function runningBbVersion(port){
+ try{
+  const out=run(process.execPath,['-e',versionProbe,String(port)],process.cwd(),64);
+  return /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(out)?out:'unknown';
+ }catch{return 'unknown'}
+}
 export function collectOwnedLiveDoctor() {
+ let running;
  try{
  const env=process.env;
  const win=process.platform==='win32',mac=process.platform==='darwin',linux=process.platform==='linux';
@@ -78,6 +92,7 @@ export function collectOwnedLiveDoctor() {
  }
  if(!observed)fail();
  safeStage='native-loopback';
+ running=runningBbVersion(serverPort);
  const status=JSON.parse(run(process.execPath,[bin,'plugin','list','--json'],home));
  if(!Array.isArray(status.plugins)||status.plugins.length>200)fail();
  safeStage='plugin-list';
@@ -94,9 +109,9 @@ export function collectOwnedLiveDoctor() {
    .some(n=>Object.hasOwn(env,n));
  return {
   bbVersion:manifest.version,listenerHost:'127.0.0.1',profileHardened:true,
-  plugins,providerKeyPresent
+  plugins,providerKeyPresent,runningBbVersion:running
  };
- }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage})}
+ }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage,safeRunningBbVersion:running})}
 }
 // D112: Suliko's own plugin counts only when it runs; a stock one also when it does not.
 export function pluginState(id,row){
