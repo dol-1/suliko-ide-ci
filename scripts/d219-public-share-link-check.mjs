@@ -20,7 +20,8 @@ function validateSource(yaml,owner,en,ka){
  }
  // Exact absolute public Pages URL with a required path boundary; never trust a substring of a hostile host.
  assert(/https:\/\/dol-1\.github\.io\/suliko-ide-ci\/(?:\s|\)|$)/m.test(owner),'D219_LIVE_SITE_REFERENCE_MISSING');
- assert(owner.includes('NOT SENT'),'D219_NOT_SENT_SCOPE_MISSING');
+ // The Status line itself must say NOT SENT; a mention further down the page does not count.
+ assert(/^\*\*Status:[^\n]*\bNOT SENT\b/m.test(owner),'D219_NOT_SENT_SCOPE_MISSING');
  assert(en.includes('GitHub issues are public')||en.includes('GitHub issue'),'D219_EN_PRIVACY_MISSING');
  assert(ka.includes('Issue საჯაროა')||ka.includes('GitHub-ის საჯარო'),'D219_KA_PRIVACY_MISSING');
  return true;
