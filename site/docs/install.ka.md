@@ -10,7 +10,7 @@
 
 BB 0.49.0 ანონიმურ გამოყენების მონაცემებს აგზავნის, თუ არ გამორთავთ. Suliko-ს ექსპერიმენტული დაყენებისას:
 
-- **ჯერ დახურეთ გაშვებული BB, შემდეგ გახსენით Suliko-ს გამშვებით.** დაყენების ბოლოს ეკრანზე გამოჩნდება მისი გაშვების ბრძანება. Linux-ზე და macOS-ზე: `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. Windows-ზე, PowerShell 7-ში: `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. Linux-ის მხოლოდ AppImage-ის რეჟიმში: `~/.local/bin/suliko-bb-desktop`.
+- **ჯერ დახურეთ გაშვებული BB, შემდეგ გახსენით Suliko-ს გამშვებით.** დაყენების ბოლოს ეკრანზე გამოჩნდება მისი გაშვების ბრძანება. Linux-ზე და macOS-ზე: `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. Windows-ზე, PowerShell 7-ში: `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. Linux-ის მხოლოდ AppImage-ის რეჟიმში: `~/.local/bin/suliko-bb-desktop`. სრული დაყენება (ჯერ გამოუქვეყნებელი) ქმნის ხატულასაც სახელით **Suliko IDE**, რომელიც ამ გამშვებს ხსნის: Windows-ზე Start მენიუსა და სამუშაო მაგიდაზე, macOS-ზე `~/Applications`-ში, Linux-ზე აპლიკაციების მენიუში. დეინსტალაცია ამ ხატულას შლის, ოღონდ მხოლოდ მაშინ, თუ ის ზუსტად ისეთია, როგორიც Suliko-მ შექმნა.
 - **BB-ის პირდაპირ გახსნისას** (აპის ნიშნაკი, Start მენიუ, AppImage ფაილი) მოქმედებს BB-ის საკუთარი პარამეტრი. გამოსართავად BB-ის Settings-ში გამორთეთ **Share anonymous usage data**. მანამდე BB-მ შესაძლოა მონაცემები უკვე გააგზავნოს, გამორთვისას კი ბოლო `telemetry_disabled` მოვლენას აგზავნის.
 - სრული დაყენება `BB_TELEMETRY=false`-ს Suliko-ს საკუთარ BB მონაცემებშიც ინახავს (`UserData/env.json`), თუ იქ მნიშვნელობა უკვე არ წერია. წაშლისას ეს ფაილი თქვენს მონაცემებთან ერთად რჩება.
 
@@ -57,6 +57,8 @@ bash scripts/suliko-setup.sh --dry-run
 ```powershell
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -DryRun
 ```
+
+ეს შემოწმება არაფერს ცვლის. ის ჩამოთვლის ყველა პრობლემას, რომელიც დაყენებას შეაჩერებდა, თითოეულს ერთი შემდეგი ნაბიჯით ორივე ენაზე: კომპიუტერი, თავისუფალი ადგილი, ბმულად ქცეული საქაღალდეები, უკვე არსებული BB, Suliko-ს წინა დაყენება, Node.js და npm, დაკავებული პორტები, თქვენი BB მონაცემები. სრული შემოწმებისთვის გამოიყენეთ დაყენების ბრძანება, ოღონდ `--install`-ის ნაცვლად `--dry-run` (`-Install`-ის ნაცვლად `-DryRun`); მაშინ პლაგინის ფაილიც მოწმდება. დასრულების კოდები: `0` პრობლემა არ არის, `4` ნაპოვნია პრობლემები, `2` არასწორი არგუმენტები. ინტერნეტთან კავშირი არ მოწმდება.
 
 CI დამატებით ამოწმებს PowerShell `--help`-ში `WSL2`, `GUI` და `NotSigned` ტექსტს. მწვანე შედეგი მხოლოდ **სინთეტიკური preview**-ს ამოწმებს, არა ხელმოწერას, RC ტეგს ან SEC-04-ის დამტკიცებას.
 

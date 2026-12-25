@@ -9,14 +9,17 @@ mode="dry-run"
 verify_path=""
 plugin_sha=""
 candidate_file=""
+preview=()
 usage() {
   printf '%s\n' 'Usage: suliko-setup.sh [--dry-run|--download-verified|--install|--verify-file PATH|--uninstall]'
   printf '%s\n' 'Complete E1 candidate setup: --install --plugin-sha <64hex> --candidate-file /absolute/path/to/suliko-hello-v0.1.0-rc.1.tar.gz (Node 22.19.0 required).'
   printf '%s\n' 'Without candidate flags, --install is legacy official-GUI-only PREVIEW; no beta/release claim.'
+  printf '%s\n' 'Check first, without changing anything: the same line with --dry-run in place of --install. It lists every problem. Exit 0: none; 4: problems found; 2: wrong arguments.'
 }
 if [[ $# -gt 0 ]]; then
   case "$1" in
-    --dry-run) mode="dry-run"; shift ;;
+    # The rest of the line may name a candidate, as for --install; suliko-preflight.sh reads it.
+    --dry-run) mode="dry-run"; shift; preview=("$@"); set -- ;;
     --download-verified) mode="download-verified"; shift ;;
     --install) mode="install"; shift ;;
     --uninstall) mode="uninstall"; shift ;;
@@ -46,10 +49,11 @@ fi
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) asset="bb-0.49.0-x86_64.AppImage"; sha="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770" ;;
   Darwin-arm64) asset="bb-0.49.0-arm64.dmg"; sha="5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17" ;;
-  *) printf '%s\n' 'Unsupported platform/CPU. See official BB README for npx fallback.' >&2; exit 2 ;;
+  *) if [[ "$mode" = dry-run ]]; then asset="" sha=""; else printf '%s\n' 'Unsupported platform/CPU. See official BB README for npx fallback.' >&2; exit 2; fi ;;
 esac
-# --dry-run and --verify-file read nothing under HOME, so an empty one stays accepted there.
-[[ -n "${HOME:-}" || ( -n "${HOME+set}" && ( "$mode" = dry-run || "$mode" = verify-file ) ) ]] ||
+# --verify-file reads nothing under HOME, so an empty one stays accepted there; --dry-run lists it.
+if [[ "$mode" = dry-run ]]; then HOME="${HOME:-}"; fi
+[[ -n "${HOME:-}" || "$mode" = dry-run || ( -n "${HOME+set}" && "$mode" = verify-file ) ]] ||
   { printf '%s\n' 'HOME is not set, so Suliko cannot tell where your files are. Nothing was changed. Set HOME to your home folder and run the same command again.' 'HOME ცვლადი მითითებული არ არის, ამიტომ Suliko ვერ ადგენს, სად არის თქვენი ფაილები. არაფერი შეცვლილა. HOME-ში თქვენი საშინაო საქაღალდე მიუთითეთ და იგივე ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
 cache="$HOME/.cache/suliko-ide"
 destination="$cache/$asset"
@@ -378,6 +382,8 @@ case "$mode" in
       mac_install_user
       if [[ -n "$plugin_sha" ]]; then
         node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
+        . "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-shortcut.sh"
+        shortcut_install
       else
         printf '%s\n' "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting." \
           'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
@@ -393,6 +399,8 @@ case "$mode" in
     if [[ -n "$plugin_sha" ]]; then
       node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --install --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
       printf '%s\n' 'D165 Linux GUI + strict published CLI SEC02/Hello same owned BB data installed from explicit digest. Reviewer-only candidate; NOT released beta.'
+      . "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-shortcut.sh"
+      shortcut_install
     else
       printf '%s\n' 'D141 Linux AppImage staged user-only; SEC02/Hello/RC are NOT installed by this command.'
       printf '%s\n' "Quit any running BB, then start it with the Suliko launcher: $HOME/.local/bin/suliko-bb-desktop" \
@@ -400,8 +408,9 @@ case "$mode" in
     fi
     ;;
   dry-run)
-    printf 'PREVIEW ONLY | official BB %s | asset: %s\n' "$version" "$asset"
-    printf '%s\n' 'A real install, plugin configuration, and service changes are NOT implemented.'
+    printf 'PREVIEW ONLY | official BB %s | asset: %s\n' "$version" "${asset:-none for this computer}"
+    . "$(cd -- "$(dirname -- "$0")" && pwd)/suliko-preflight.sh"
+    preflight ${preview[@]+"${preview[@]}"} || exit $?
     ;;
   verify-file) check_file "$verify_path" ;;
   download-verified)
@@ -488,6 +497,9 @@ case "$mode" in
       rm -f -- "$marker" || d273_stop
     fi
     trap - HUP INT QUIT TERM
+    # Last, and only when the launcher that the menu entry starts is gone.
+    . "$script_dir/suliko-shortcut.sh"
+    [[ -e "$d165_root" ]] || shortcut_remove
     if [[ -d "$cache" && ! -L "$cache" ]]; then rmdir "$cache" 2>/dev/null || true; fi
     printf '%s\n' 'Suliko tracked cache cleanup finished; untracked files and BB data untouched.'
     ;;

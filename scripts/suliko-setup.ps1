@@ -19,6 +19,9 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 $ErrorActionPreference = 'Stop'
 # D293: every stop of -Install/-Uninstall that has no refusal text of its own gets the general closing text.
 $supportOnStop = $false; $deleting = $false
+# -DryRun takes the arguments of -Install; suliko-preflight.ps1 checks them and lists what is wrong.
+$preview = @{ Sha = $PluginSha; File = $CandidateFile }
+if ($DryRun -and -not $Help) { $PluginSha = ''; $CandidateFile = ''; $AllowUnsignedVerified = $false }
 trap { if ($supportOnStop) { Write-GeneralStop }; break }
 if ($Help) {
   if ($DryRun -or $DownloadVerified -or $Install -or $Uninstall -or $AllowUnsignedVerified -or
@@ -27,6 +30,7 @@ if ($Help) {
   Write-Output 'Suliko E1 Windows setup (experimental CI-only, no released beta).'
   Write-Output 'Official BB CLI on Windows: ONLY inside Ubuntu WSL2 (Linux paths); native PowerShell BB project-create is not supported.'
   Write-Output 'Official BB Desktop GUI: native Windows x64; official 0.49.0 installer is NotSigned, SHA-256 is not publisher signature.'
+  Write-Output 'Check first, without changing anything: the -Install line with -DryRun in place of -Install. It lists every problem. Exit 0: none; 4: problems found; 2: wrong arguments.'
   Write-Output 'Modes: -DryRun, -DownloadVerified, -Install -AllowUnsignedVerified -PluginSha <SHA256> -CandidateFile <absolute path>, -Uninstall.'
   Write-Output 'CLI upstream: https://github.com/get-bb/bb/blob/desktop-v0.49.0/packages/bb-app/README.md'
   Write-Output 'No release, remote deployment, SEC04 signed review or beta approval is implied.'
@@ -45,7 +49,7 @@ if (-not [string]::IsNullOrEmpty($PluginSha) -or -not [string]::IsNullOrEmpty($C
 $modes = [int]$DryRun.IsPresent + [int]$DownloadVerified.IsPresent + [int]$Install.IsPresent + [int]$Uninstall.IsPresent + [int](-not [string]::IsNullOrEmpty($VerifyFile))
 if ($modes -gt 1) { throw 'Choose only one mode' }
 if ($AllowUnsignedVerified -and -not $Install) { throw 'Unsigned opt-in is valid only with -Install' }
-if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+if (-not $DryRun -and (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64')) {
   throw 'Only Windows x64 is supported in this preview'
 }
 $asset = 'bb-0.49.0-x64.exe'
@@ -70,9 +74,11 @@ function Assert-ManagedInstallPath {
       throw 'Refusing linked/non-directory Suliko installation path'
     }
   }
-  # NSIS /D is passed as one nonquoted argument, last, into a newly empty
-  # user-only target. Reject ambiguous CLI paths instead of risking another path.
-  if ($installTarget -match '[\s"]') { throw 'NSIS target path has unsupported whitespace/quote' }
+  # NSIS /D is passed as one nonquoted argument, last, into a newly empty user-only target. NSIS
+  # takes the whole rest of the line, so ordinary spaces are safe (native proof: D293 scenario
+  # J-space-in-path). Reject what is ambiguous instead of risking another path: other white space,
+  # control characters, quotes, and a name that begins or ends with a space or ends with a dot.
+  if ($installTarget -match '[^\S ]|[\x00-\x1f"]|\\ |[ .](\\|$)') { throw 'NSIS target path has an unsupported character' }
 }
 function Assert-OwnInstalledMarker {
   $item = Get-Item -LiteralPath $installedMarker -Force -ErrorAction Stop
@@ -730,6 +736,11 @@ if ($Uninstall) {
   if (Test-Path -LiteralPath $cache -PathType Container) {
     if (@(Get-ChildItem -LiteralPath $cache -Force).Count -eq 0) { Remove-Item -LiteralPath $cache }
   }
+  # Last, and only when the launcher that the shortcut starts is gone.
+  if (-not (Test-Path -LiteralPath $d165root)) {
+    . (Join-Path $PSScriptRoot 'suliko-shortcut.ps1')
+    Remove-SulikoShortcut
+  }
   Write-Output 'Suliko tracked cache cleanup finished; untracked files and BB user data untouched.'
 } elseif ($Install) {
   if (-not $AllowUnsignedVerified) {
@@ -798,6 +809,8 @@ if ($Uninstall) {
     Write-Output "D165_STAGE=provision-start"
     & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --install --plugin-sha $PluginSha --candidate-file $CandidateFile
     if ($LASTEXITCODE -ne 0) { throw 'D165 end-user published CLI + verified candidate provisioning failed' }
+    . (Join-Path $PSScriptRoot 'suliko-shortcut.ps1')
+    Add-SulikoShortcut
     Write-Output 'D165 verified official GUI + published CLI SEC02 and Hello from explicit candidate digest; no released RC/SEC04/beta claim.'
   } else {
     Write-Output 'D141 verified NotSigned official BB installed in current-user space; launcher only. No provider keys, marketplace RC, public beta or SEC02 claim.'
@@ -835,5 +848,7 @@ if ($Uninstall) {
   Assert-Hash $VerifyFile
 } else {
   Write-Output "PREVIEW ONLY | official BB 0.49.0 | asset: $asset"
-  Write-Output 'A real install, plugin configuration, and service changes are NOT implemented.'
+  . (Join-Path $PSScriptRoot 'suliko-preflight.ps1')
+  Invoke-Preflight $preview.Sha $preview.File
+  if ($preflight.All) { exit 4 }
 }

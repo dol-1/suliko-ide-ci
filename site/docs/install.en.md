@@ -10,7 +10,7 @@
 
 BB 0.49.0 sends anonymous usage data unless it is turned off. In the experimental Suliko setup:
 
-- **Quit a running BB first, then start it with the Suliko launcher.** Setup prints the command at the end. On Linux or macOS it is `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. On Windows, in PowerShell 7, it is `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. The Linux staging-only mode uses `~/.local/bin/suliko-bb-desktop`.
+- **Quit a running BB first, then start it with the Suliko launcher.** Setup prints the command at the end. On Linux or macOS it is `bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh`. On Windows, in PowerShell 7, it is `pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"`. The Linux staging-only mode uses `~/.local/bin/suliko-bb-desktop`. The full setup (unreleased) also makes an entry named **Suliko IDE** that starts this launcher: in the Start menu and on the desktop on Windows, in `~/Applications` on macOS, in the applications menu on Linux. Uninstall removes that entry, and only if it is still exactly the one that Suliko made.
 - **Opening BB directly** (app icon, Start menu, AppImage file) leaves BB's own setting in force. To turn it off, open BB's Settings and switch off **Share anonymous usage data**. BB may send data before you do, and switching it off sends one last `telemetry_disabled` event.
 - The full setup also saves `BB_TELEMETRY=false` in Suliko's own BB data (`UserData/env.json`), unless a value is already there. Uninstall keeps that file with your data.
 
@@ -57,6 +57,8 @@ bash scripts/suliko-setup.sh --dry-run
 ```powershell
 pwsh -NoProfile -NonInteractive -File scripts/suliko-setup.ps1 -DryRun
 ```
+
+The check changes nothing. It lists every problem that would stop an installation, each with one next step in both languages: the computer, disk space, linked folders, a BB that is already there, an earlier Suliko, Node.js and npm, busy ports, your BB data. For the complete check use the install command with `--dry-run` in place of `--install` (`-DryRun` in place of `-Install`); then the plugin file is checked too. Exit codes: `0` no problem, `4` problems found, `2` wrong arguments. The internet connection is not checked.
 
 The CI also reads PowerShell `--help` and refuses any output missing `WSL2`, `GUI` or `NotSigned`. Success is a **synthetic preview**, not a publisher signature, released RC tag or SEC-04 approval.
 

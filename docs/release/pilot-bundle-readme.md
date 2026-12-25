@@ -14,10 +14,10 @@ This folder holds Suliko's setup scripts, the doctor, the files they need and th
 
 ### Linux and macOS
 
-Look first; this changes nothing.
+Check first. This changes nothing and lists everything that would stop the installation, each with one next step. Go on when it says `problems=0`.
 
 ```bash
-bash scripts/suliko-setup.sh --dry-run
+bash scripts/suliko-setup.sh --dry-run --plugin-sha {{DIGEST}} --candidate-file "$PWD/{{CANDIDATE}}"
 ```
 
 Install.
@@ -25,6 +25,8 @@ Install.
 ```bash
 bash scripts/suliko-setup.sh --install --plugin-sha {{DIGEST}} --candidate-file "$PWD/{{CANDIDATE}}"
 ```
+
+Open BB with **Suliko IDE** from your applications (on Windows: Start menu or desktop). BB's own icon does not use Suliko's settings.
 
 Uninstall: run this only when you want to remove Suliko.
 
@@ -34,10 +36,10 @@ bash scripts/suliko-setup.sh --uninstall
 
 ### Windows (PowerShell 7)
 
-Look first; this changes nothing.
+Check first. This changes nothing and lists everything that would stop the installation, each with one next step. Go on when it says `problems=0`.
 
 ```powershell
-pwsh -NoProfile -File scripts\suliko-setup.ps1 -DryRun
+pwsh -NoProfile -File scripts\suliko-setup.ps1 -DryRun -PluginSha {{DIGEST}} -CandidateFile "$PWD\{{CANDIDATE_WINDOWS}}"
 ```
 
 Install.
@@ -45,6 +47,8 @@ Install.
 ```powershell
 pwsh -NoProfile -File scripts\suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha {{DIGEST}} -CandidateFile "$PWD\{{CANDIDATE_WINDOWS}}"
 ```
+
+Open BB with **Suliko IDE** from your applications (on Windows: Start menu or desktop). BB's own icon does not use Suliko's settings.
 
 Uninstall: run this only when you want to remove Suliko.
 
@@ -130,10 +134,10 @@ node scripts/suliko-doctor.mjs --live
 
 ### Linux და macOS
 
-ჯერ ნახეთ; ეს არაფერს ცვლის.
+ჯერ შეამოწმეთ. ეს არაფერს ცვლის და ჩამოთვლის ყველაფერს, რაც დაყენებას შეაჩერებდა, თითოეულს ერთი შემდეგი ნაბიჯით. გააგრძელეთ, როცა დაწერს `problems=0`.
 
 ```bash
-bash scripts/suliko-setup.sh --dry-run
+bash scripts/suliko-setup.sh --dry-run --plugin-sha {{DIGEST}} --candidate-file "$PWD/{{CANDIDATE}}"
 ```
 
 დააყენეთ.
@@ -141,6 +145,8 @@ bash scripts/suliko-setup.sh --dry-run
 ```bash
 bash scripts/suliko-setup.sh --install --plugin-sha {{DIGEST}} --candidate-file "$PWD/{{CANDIDATE}}"
 ```
+
+BB გახსენით ხატულით **Suliko IDE** თქვენი აპლიკაციებიდან (Windows-ზე: Start მენიუ ან სამუშაო მაგიდა). BB-ის საკუთარი ხატულა Suliko-ს პარამეტრებს არ იყენებს.
 
 წაშლა (დეინსტალაცია): გაუშვით მხოლოდ მაშინ, როცა Suliko-ს მოშორება გსურთ.
 
@@ -150,10 +156,10 @@ bash scripts/suliko-setup.sh --uninstall
 
 ### Windows (PowerShell 7)
 
-ჯერ ნახეთ; ეს არაფერს ცვლის.
+ჯერ შეამოწმეთ. ეს არაფერს ცვლის და ჩამოთვლის ყველაფერს, რაც დაყენებას შეაჩერებდა, თითოეულს ერთი შემდეგი ნაბიჯით. გააგრძელეთ, როცა დაწერს `problems=0`.
 
 ```powershell
-pwsh -NoProfile -File scripts\suliko-setup.ps1 -DryRun
+pwsh -NoProfile -File scripts\suliko-setup.ps1 -DryRun -PluginSha {{DIGEST}} -CandidateFile "$PWD\{{CANDIDATE_WINDOWS}}"
 ```
 
 დააყენეთ.
@@ -161,6 +167,8 @@ pwsh -NoProfile -File scripts\suliko-setup.ps1 -DryRun
 ```powershell
 pwsh -NoProfile -File scripts\suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha {{DIGEST}} -CandidateFile "$PWD\{{CANDIDATE_WINDOWS}}"
 ```
+
+BB გახსენით ხატულით **Suliko IDE** თქვენი აპლიკაციებიდან (Windows-ზე: Start მენიუ ან სამუშაო მაგიდა). BB-ის საკუთარი ხატულა Suliko-ს პარამეტრებს არ იყენებს.
 
 წაშლა (დეინსტალაცია): გაუშვით მხოლოდ მაშინ, როცა Suliko-ს მოშორება გსურთ.
 
