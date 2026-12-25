@@ -30,6 +30,13 @@ function category(raw) {
   if (/expected|received|assertion/i.test(text)) return "assertion";
   return "other";
 }
+// Where it stopped: a line number in our own spec, or a fixed phrase. Never error text.
+function place(result) {
+  const at = result?.error?.location;
+  if (/(^|[\\/])parity\.spec\.ts$/.test(at?.file) && Number.isInteger(at.line) && at.line > 0 && at.line < 1e5)
+    return " at parity.spec.ts:" + at.line;
+  return /while setting up "appPage"/.test(result?.error?.message) ? " before the journey began" : "";
+}
 
 function walk(suites) {
   if (!Array.isArray(suites)) throw Error("Invalid suite shape");
@@ -69,7 +76,7 @@ function walk(suites) {
         const nonpassing = results.find(r => r?.status !== "passed");
         if (nonpassing || results.length !== 1) {
           diagnostics.set(key, results.length > 1 ? "retry-detected" :
-            category(nonpassing?.error?.message ?? nonpassing?.error?.value ?? nonpassing?.status));
+            category(nonpassing?.error?.message ?? nonpassing?.error?.value ?? nonpassing?.status) + place(nonpassing));
         }
       }
     }

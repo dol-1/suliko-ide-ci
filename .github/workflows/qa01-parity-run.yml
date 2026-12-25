@@ -251,3 +251,90 @@ jobs:
           if [ -s "$RUNNER_TEMP/qa01-desktop-dir" ]; then
             node stock-bb/packages/bb-app/dist/bb-app.js stop --data-dir "$(cat "$RUNNER_TEMP/qa01-desktop-dir")" >/dev/null 2>&1 || true
           fi
+  # The walk above runs on BB 0.49.0, which setup installs. BB then updates itself, so users end up on
+  # the newest BB in config/bb-compat/recorded-newer-bb.json. Same walk, same Hello source, on that
+  # published BB: bb-app from npm for Web, the official AppImage for Desktop.
+  parity-newest-tested-bb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+      BB_SERVER_BIND_HOST: '127.0.0.1'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      # Change these three together (docs/ops/BB-TESTED-VERSIONS.md).
+      QA01_BB: '0.52.0'
+      QA01_BB_NPM_INTEGRITY: 'sha512-2EwkbNZceNoGGfTqrbJRYrxbsL/iTsPLrALzS29Gxf0AsdGxHLE6FVdqiJuWuMoLbzRwDtO54XdU39361g5R9g=='
+      QA01_BB_APPIMAGE_SHA256: '0af5d80067a4ff667a585893dde7cf04a02b620edd732e186ec497d79a06cc87'
+    steps:
+      - name: Reserve the fixed BB ports against automatic client use
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38887-38890
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38887-38890"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Pinned published BB (npm and official AppImage) and the test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          newest="$(node -p 'JSON.parse(fs.readFileSync("config/bb-compat/recorded-newer-bb.json","utf8")).tested.at(-1)')"
+          if [ "$newest" != "$QA01_BB" ]; then
+            echo "::error::QA-01 is pinned to BB $QA01_BB, but the newest tested BB is $newest. Update the three QA01_BB values."
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/bb-cli" "$RUNNER_TEMP/bb-asset"
+          npm --prefix "$RUNNER_TEMP/bb-cli" install --ignore-scripts --no-audit --no-fund --save-exact "bb-app@$QA01_BB"
+          test "$(node -p 'JSON.parse(fs.readFileSync(process.argv[1],"utf8")).packages["node_modules/bb-app"].integrity' "$RUNNER_TEMP/bb-cli/package-lock.json")" = "$QA01_BB_NPM_INTEGRITY"
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --retry 3 --output "$RUNNER_TEMP/bb-asset/bb.AppImage" \
+            "https://github.com/get-bb/bb/releases/download/desktop-v$QA01_BB/bb-$QA01_BB-x86_64.AppImage"
+          echo "$QA01_BB_APPIMAGE_SHA256  $RUNNER_TEMP/bb-asset/bb.AppImage" | sha256sum --check --strict
+          chmod 700 "$RUNNER_TEMP/bb-asset/bb.AppImage"
+          cd tests/parity
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npx playwright install chromium
+      - name: Two disposable servers with Suliko Hello from this commit, then the full 7×2 matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/bb-cli/node_modules/bb-app/dist"
+          prepare() {
+            local client="$1" project="$2" root="$RUNNER_TEMP/$2-project" ready=0
+            export BB_SERVER_PORT="$3" BB_HOST_DAEMON_PORT="$4" BB_DATA_DIR="$RUNNER_TEMP/bb-parity-$1"
+            mkdir -p "$BB_DATA_DIR" "$root" "$RUNNER_TEMP/home-$client"
+            # An empty HOME: first-run setup must not offer the runner's own repositories.
+            HOME="$RUNNER_TEMP/home-$client" node "$dist/bb-app.js" start --data-dir "$BB_DATA_DIR" --server-bind-host 127.0.0.1 --server-port "$3" --host-daemon-port "$4" --no-in-app-updates >"$RUNNER_TEMP/qa01-$client.log" 2>&1 &
+            for _ in $(seq 1 60); do
+              if node "$dist/bb.js" plugin list --json >/dev/null 2>&1; then ready=1; break; fi
+              sleep 2
+            done
+            if [ "$ready" != 1 ]; then echo "::error::The $client BB $QA01_BB server did not start"; exit 1; fi
+            node "$dist/bb.js" plugin install ./plugins/suliko-hello --yes
+            git -C "$root" init -b main >/dev/null
+            printf 'QA-01 disposable test repository only.\n' > "$root/README.md"
+            git -C "$root" add README.md
+            node "$dist/bb.js" project create --name "$project" --root "$root" >/dev/null
+          }
+          prepare web qa01-synthetic 38887 38889
+          prepare desktop qa01-desktop-synthetic 38888 38890
+          export BB_PARITY_WEB_URL="http://127.0.0.1:38887"
+          export BB_PARITY_ELECTRON_BINARY="$RUNNER_TEMP/bb-asset/bb.AppImage"
+          export BB_PARITY_DATA_DIR="$RUNNER_TEMP/bb-parity-desktop"
+          code=0
+          xvfb-run -a bash -c 'cd tests/parity && ./node_modules/.bin/playwright test --config playwright.config.ts --reporter=json' >"$RUNNER_TEMP/qa01.json" 2>"$RUNNER_TEMP/qa01-playwright.stderr" || code=$?
+          echo "BB $QA01_BB (published)" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/qa01-parity-summary.mjs "$RUNNER_TEMP/qa01.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Stop both disposable servers
+        if: always()
+        shell: bash
+        run: |
+          for client in web desktop; do
+            node "$RUNNER_TEMP/bb-cli/node_modules/bb-app/dist/bb-app.js" stop --data-dir "$RUNNER_TEMP/bb-parity-$client" >/dev/null 2>&1 || true
+          done

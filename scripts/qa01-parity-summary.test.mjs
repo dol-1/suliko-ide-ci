@@ -59,6 +59,19 @@ test("timeout diagnostic is categorically represented, no untrusted detail", () 
   const r=run(f); assert.equal(r.status,1); noLeak(r.output);
   assert.match(r.output,/J04:desktop: timeout/);
 });
+test("a failure names its line in our spec or the setup phase, and nothing from the error", () => {
+  const f=base(), failed=(status,message,location)=>[{status,error:{message:message+" "+syntheticKey,location}}];
+  const [web,desktop]=f.suites[0].specs[0].tests, other=f.suites[0].specs[1].tests;
+  web.results=failed("timedOut",'Test timeout of 60000ms exceeded while setting up "appPage".');
+  desktop.results=failed("failed","locator.click: Timeout",{file:syntheticPath+"/tests/parity/parity.spec.ts",line:34,column:22});
+  other[0].results=failed("failed","Timeout",{file:syntheticPath+"/node_modules/x.js",line:7});
+  other[1].results=failed("failed","Timeout",{file:"parity.spec.ts",line:syntheticKey});
+  const r=run(f); assert.equal(r.status,1); noLeak(r.output);
+  assert.match(r.output,/^- J01:web: timeout before the journey began$/m);
+  assert.match(r.output,/^- J01:desktop: timeout at parity\.spec\.ts:34$/m);
+  assert.match(r.output,/^- J02:web: timeout$/m);
+  assert.match(r.output,/^- J02:desktop: timeout$/m);
+});
 test("retry that later passes cannot hide earlier failure", () => {
   const f=base();
   f.suites[0].specs[0].tests[0].results=[{status:"failed"}, {status:"passed"}];

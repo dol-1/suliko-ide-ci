@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [fix/qa01-categorical-summary-guard, feat/qa01-45s-categorical-controls]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths: ['scripts/qa01-parity-summary.mjs', 'scripts/qa01-parity-summary.test.mjs', '.github/workflows/qa01-summary-guard.yml']
   workflow_dispatch:
 permissions: read-all

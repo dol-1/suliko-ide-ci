@@ -330,6 +330,9 @@ test("J07: Suliko Hello plugin panel appears on both clients", async ({ appPage 
   console.log("QA01_STAGE_J07_NAV_WAIT");
   await expect(panel).toBeVisible({ timeout: 20000 });
   console.log("QA01_STAGE_J07_NAV_VISIBLE");
+  // BB draws the entry it remembers before the plugin's frontend is loaded. Until then the entry is
+  // aria-busy and BB drops a click on it.
+  await expect(panel).not.toHaveAttribute("aria-busy", "true", { timeout: 20000 });
   await panel.click();
   console.log("QA01_STAGE_J07_CLICKED");
   await expect(appPage.getByLabel("Suliko Hello panel")).toBeVisible({ timeout: 20000 });
