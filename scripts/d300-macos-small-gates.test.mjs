@@ -23,6 +23,9 @@ test('D300 the shared job runs for every source path and branch of the seven ori
   for(const p of origin.paths.filter(p=>p!==DIR+f))
    assert.ok(trigger.paths.includes(p)||matchPath(p.replaceAll('**','x'),trigger.paths),f+' '+p);
  }
+ // D-295 has no origin workflow; the uninstall that it runs also uses the provisioning script.
+ for(const p of ['scripts/d295-manual-uninstall.test.mjs','site/docs/install.en.md','site/docs/install.ka.md',
+  'scripts/suliko-setup.sh','scripts/d165-user-provision.mjs'])assert.ok(trigger.paths.includes(p),p);
  const files=Object.fromEntries([...ORIGINS,SHARED].map(f=>[DIR+f,read(DIR+f)]));
  for(const changed of ['scripts/suliko-setup.sh','scripts/d089-os-lock-subset.mjs','scripts/d112-bb-data-guard.mjs',
   'plugins/suliko-hello/pnpm-lock.yaml',DIR+SHARED])
@@ -48,6 +51,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
   ['D-112 Real setup scripts',["D112_REQUIRE: '1'",'run: node --test scripts/d112-newer-bb-refusal.test.mjs']],
   ['D-058 Download official Mac',['d058-test-home','--download-verified','node scripts/d058-stage-portable.test.mjs']],
   ['D-084 Isolated macOS',['d084-fresh-mac-home','--stage\n','--remove-stage','--uninstall','test "$elapsed" -lt 900']],
+  ['D-295 Run the documented',['run: node --test scripts/d295-manual-uninstall.test.mjs']],
   ['D-089 Synthetic no-drift',['node --test scripts/d089-os-lock-subset.test.mjs']],
   ['D-089 Install frozen',['--frozen-lockfile --ignore-scripts','node scripts/d089-os-lock-subset.mjs']]];
  for(const [name,needles] of gates)for(const n of needles)assert.ok(steps[named(name)].includes(n),name+': '+n);

@@ -83,6 +83,8 @@ const approvedFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA");
 const candidateFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA.candidate");
 function readRegular(f,maxBytes=10000000){
  // Security: fd-based fstat and read eliminate lstat/open pathname races.
+ // D294/G-13: Windows has no O_NOFOLLOW, so a link there is refused by name.
+ if(!fs.constants.O_NOFOLLOW&&fs.lstatSync(f).isSymbolicLink())fail("unsafe-regular-file");
  const flags=fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0);
  const fd=fs.openSync(f,flags);
  try{
