@@ -16,6 +16,7 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 concurrency:
   group: d161-linux-native-published-${{ github.ref }}

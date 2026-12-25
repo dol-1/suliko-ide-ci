@@ -21,6 +21,7 @@ on:
       - '.github/workflows/d129-windows-installed-desktop-hello.yml'
       - 'tests/parity/d129-windows-installed-desktop.mjs'
       - 'scripts/suliko-setup.ps1'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 jobs:

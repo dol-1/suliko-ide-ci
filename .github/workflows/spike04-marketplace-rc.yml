@@ -10,6 +10,7 @@ on:
       - '.github/workflows/spike04-marketplace-rc.yml'
       - 'marketplace/rc/**'
       - 'tests/parity/spike04-rc-panels.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 jobs:

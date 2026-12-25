@@ -9,6 +9,7 @@ on:
       - '.github/workflows/d066-web-visual.yml'
       - 'tests/parity/d066-visual.mjs'
       - 'tests/parity/d066-visual-baselines.json'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read

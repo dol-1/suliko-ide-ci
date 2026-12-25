@@ -12,6 +12,7 @@ on:
       - 'scripts/d291-stock-startup-settled.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 concurrency:
   group: d151-linux-ci-config-${{ github.ref }}

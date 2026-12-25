@@ -44,6 +44,7 @@ on:
       - 'marketplace/rc/**'
       - 'docs/owner-pack/ENABLE-PAGES.md'
       - 'scripts/docs-license-check.py'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read

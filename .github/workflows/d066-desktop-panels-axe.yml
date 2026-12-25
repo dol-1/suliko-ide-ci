@@ -12,6 +12,7 @@ on:
       - 'tests/parity/d249-keyboard-own-panels*.mjs'
       - 'plugins/suliko-hello/**'
       - 'plugins/suliko-remote-panel/**'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read

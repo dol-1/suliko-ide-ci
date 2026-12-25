@@ -18,6 +18,7 @@ on:
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 jobs:

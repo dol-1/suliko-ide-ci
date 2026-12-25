@@ -11,6 +11,7 @@ on:
       - 'tests/parity/d066-desktop-a11y.mjs'
       - 'tests/parity/remote-mock-a11y.mjs'
       - 'plugins/suliko-remote-panel/**'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read
