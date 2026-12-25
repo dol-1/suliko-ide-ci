@@ -1,0 +1,196 @@
+name: Suliko Hello rc.2, two independent builds of its recorded main commit, unsigned (NO release)
+# Builds nothing until scripts/rc-candidates.mjs records the commit (status "building"). It prints the
+# SHA-256 for an independent review; it cannot record it, sign, tag or publish. No job is ever skipped:
+# a job that needs this workflow would then be skipped too, and nobody would notice.
+on:
+  push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/rc2-candidate.yml'
+      - 'scripts/rc2-candidate.mjs'
+      - 'scripts/rc2-candidate.test.mjs'
+      - 'scripts/rc-candidates.mjs'
+      - 'scripts/d166-package-candidate.mjs'
+      - 'scripts/d113-tested-bb.mjs'
+      - 'scripts/d215-rc-pin.mjs'
+      - 'scripts/pilot-bundle.mjs'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      pilot_only:
+        description: Build only if scripts/pilot-bundle.mjs is switched to rc.2
+        type: boolean
+        default: false
+    outputs:
+      state:
+        description: reserved, building or reviewed, as this commit records it
+        value: ${{ jobs.verify.outputs.state }}
+      sha256:
+        description: The digest on which both builds agreed; empty if nothing was built
+        value: ${{ jobs.verify.outputs.sha256 }}
+concurrency:
+  group: rc2-candidate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  record:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      state: ${{ steps.plan.outputs.state }}
+      commit: ${{ steps.plan.outputs.commit }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      # The whole history: every change of the record on main is checked.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: The record moved one allowed step at a time, and its commit is on main
+        id: plan
+        shell: bash
+        env:
+          PILOT_ONLY: ${{ inputs.pilot_only }}
+        run: |
+          set -euo pipefail
+          node --test scripts/rc2-candidate.test.mjs
+          node scripts/rc2-candidate.mjs --transitions
+          node scripts/rc2-candidate.mjs --plan | tee -a "$GITHUB_OUTPUT"
+  builds:
+    needs: record
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VARIANT: ${{ matrix.build }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      # The recorded commit, never this head's plugin files.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        if: needs.record.outputs.build == 'true'
+        with:
+          persist-credentials: false
+          ref: ${{ needs.record.outputs.commit }}
+          path: rc2-source
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Clean checkout of the recorded commit, frozen build with source tests, package
+        if: needs.record.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/rc2-candidate.mjs --source "$GITHUB_WORKSPACE/rc2-source"
+          if [[ "$VARIANT" == b ]]; then
+            export TZ=Pacific/Kiritimati
+            export LC_ALL=C.UTF-8
+            umask 027
+          fi
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd rc2-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run typecheck
+            pnpm test
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/rc2-stage"
+          out="$RUNNER_TEMP/rc2-output"
+          mkdir -m 700 "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc2-source" "$stage" --candidate=0.1.0-rc.2
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello
+          )
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.2.tar.gz"
+          node scripts/rc2-candidate.mjs --archive "$out/suliko-hello-v0.1.0-rc.2.tar.gz"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: needs.record.outputs.build == 'true'
+        with:
+          name: rc2-build-${{ matrix.build }}
+          path: ${{ runner.temp }}/rc2-output/suliko-hello-v0.1.0-rc.2.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  verify:
+    needs: [record, builds]
+    if: always() && github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      state: ${{ needs.record.outputs.state }}
+      sha256: ${{ steps.compare.outputs.sha256 }}
+    steps:
+      - name: Require the record check and both builders, and a clear decision
+        shell: bash
+        env:
+          RECORD: ${{ needs.record.result }}
+          BUILDS: ${{ needs.builds.result }}
+          STATE: ${{ needs.record.outputs.state }}
+          BUILD: ${{ needs.record.outputs.build }}
+        run: |
+          set -euo pipefail
+          test "$RECORD" = success
+          test "$BUILDS" = success
+          case "$STATE $BUILD" in
+            'building true'|'reviewed true') ;;
+            'reserved false'|'building false'|'reviewed false')
+              echo "::notice title=rc.2 NOT built::Its record is $STATE. This run built nothing and has no digest."
+              echo "rc.2 is $STATE. This run built nothing and has no digest." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo 'RC2_FAIL_CLOSED: no clear build decision' >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: needs.record.outputs.build == 'true'
+        with:
+          pattern: rc2-build-[ab]
+          path: ${{ runner.temp }}/rc2-builds
+          merge-multiple: false
+      - name: Both builds are the same bytes; a reviewed rc.2 must be the reviewed bytes
+        id: compare
+        if: needs.record.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=suliko-hello-v0.1.0-rc.2.tar.gz
+          a="$RUNNER_TEMP/rc2-builds/rc2-build-a/$file"
+          b="$RUNNER_TEMP/rc2-builds/rc2-build-b/$file"
+          test "$(find "$RUNNER_TEMP/rc2-builds" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 2
+          for f in "$a" "$b"; do
+            test -f "$f"
+            test ! -L "$f"
+            test -s "$f"
+          done
+          cmp -- "$a" "$b"
+          node scripts/rc2-candidate.mjs --archive "$a" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'sha256=%s\n' "$(sha256sum "$a" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Hand the compared bytes to the gates of this run
+        if: needs.record.outputs.build == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: rc2-verified-candidate
+          path: ${{ runner.temp }}/rc2-builds/rc2-build-a/suliko-hello-v0.1.0-rc.2.tar.gz
+          if-no-files-found: error
+          retention-days: 1

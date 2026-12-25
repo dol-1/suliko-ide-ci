@@ -2,22 +2,30 @@
 // Setup and the packer read it. rc.1 is published and immutable; its commit and digest are also
 // pinned in marketplace/rc, and both sides must agree (d166-rc1-source.mjs).
 //
-// status   sourceCommit  digest  what the code allows
-// reserved null          null    nothing: the version is only named here
-// building set           null    the packer, from exactly that commit; setup still refuses it
-// reviewed set           set     setup accepts exactly that archive
+// status   sourceCommit  digest  review  what the code allows
+// reserved null          null    null    nothing: the version is only named here
+// building set           null    null    the packer, from exactly that commit; setup still refuses it
+// reviewed set           set     set     setup accepts exactly that archive
+// review: the GitLab note in which someone other than the builder confirmed the digest. rc.1 is older
+// than this field and has none here. tag: null while no public tag exists; only publishing sets it.
 // Changing a status needs a reviewed MR. It is not a tag, a release or a permission to publish.
+// Statuses change one step at a time and never back; rc2-candidate.mjs compares them with main.
 import {commitPattern,digestPattern} from "./d215-rc-pin.mjs";
 const fail=reason=>{throw new Error("RC_CANDIDATES_FAIL_CLOSED: "+reason)};
 export const RC1_VERSION="0.1.0-rc.1";
+const reviewPattern=/^https:\/\/gitlab\.com\/dol-1-group\/suliko-ide(-ci)?\/-\/(issues|work_items|merge_requests)\/[1-9]\d*#note_[1-9]\d*$/;
 export function validateCandidates(list){
  for(const c of list){
-  if(!/^0\.1\.0-rc\.[1-9]\d*$/.test(c.version)||c.tag!=="refs/tags/suliko-hello/v"+c.version||
+  if(!/^0\.1\.0-rc\.[1-9]\d*$/.test(c.version)||c.tag!==null&&c.tag!=="refs/tags/suliko-hello/v"+c.version||
    typeof c.bbRange!=="string"||!c.bbRange)fail("malformed-candidate");
   const commit=commitPattern.test(c.sourceCommit??"")&&!/^0+$/.test(c.sourceCommit);
   const digest=digestPattern.test(c.digest??"")&&!/^0+$/.test(c.digest);
   if(!(c.status==="reserved"&&c.sourceCommit===null&&c.digest===null||
    c.status==="building"&&commit&&c.digest===null||c.status==="reviewed"&&commit&&digest))fail("status-does-not-match-pins");
+  const review=c.version===RC1_VERSION?c.review===undefined:
+   c.status==="reviewed"?reviewPattern.test(c.review??""):c.review===null;
+  if(!review)fail("status-does-not-match-review");
+  if(c.tag!==null&&c.status!=="reviewed")fail("tag-before-review");
  }
  for(const key of ["version","digest"]){
   const values=list.map(c=>c[key]).filter(v=>v!==null);
@@ -30,9 +38,9 @@ const record=[
   sourceCommit:"1c7470934ab694ce69ac92e70de300d6f6c50743",
   digest:"8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a",
   bbRange:">=0.49.0 <0.49.1"},
- // Not built, not reviewed, not tagged. Publishing it is the owner's decision (RC2-DECISION.md).
- {version:"0.1.0-rc.2",tag:"refs/tags/suliko-hello/v0.1.0-rc.2",status:"reserved",
-  sourceCommit:null,digest:null,bbRange:"0.49.0 || 0.52.0"},
+ // No public tag. Publishing it is the owner's decision, also after the review (RC2-DECISION.md).
+ {version:"0.1.0-rc.2",tag:null,status:"reserved",
+  sourceCommit:null,digest:null,review:null,bbRange:"0.49.0 || 0.52.0"},
 ];
 // Checked on use, not on import: a damaged record stops an install, but never an uninstall.
 let checked;

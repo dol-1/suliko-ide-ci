@@ -2,6 +2,8 @@
 
 Source commit / კოდის ვერსია: `{{COMMIT}}`
 
+Suliko Hello `{{VERSION}}`: {{ORIGIN}}
+
 ## English
 
 This folder holds Suliko's setup scripts, the doctor, the files they need and the Suliko Hello plugin. It does not hold BB: setup downloads BB 0.49.0 from BB's official release page and checks its SHA-256. This is a test version, not a public beta. Use it only if you were invited to the pilot.
@@ -10,7 +12,7 @@ This folder holds Suliko's setup scripts, the doctor, the files they need and th
 
 **You need** Linux x86_64, macOS on Apple Silicon or Windows x64; Node.js exactly 22.19.0; on Windows also PowerShell 7 (`pwsh`). Do not use an administrator or root account. Run the commands inside this folder and keep the folder: uninstall needs it.
 
-**Good to know.** The Windows installer of BB has no publisher signature; `-AllowUnsignedVerified` means that you accept this. Do not turn off Windows security warnings. BB can update itself to a newer version. This version of Suliko Hello then stops working, BB itself goes on.
+**Good to know.** The Windows installer of BB has no publisher signature; `-AllowUnsignedVerified` means that you accept this. Do not turn off Windows security warnings. BB can update itself to a newer version. This version of Suliko Hello works only on BB {{BB}}; on any other version it stops working, BB itself goes on.
 
 ### Linux and macOS
 
@@ -126,7 +128,7 @@ node scripts/suliko-doctor.mjs --live
 
 **დაგჭირდებათ** Linux x86_64, macOS Apple Silicon-ზე ან Windows x64; Node.js ზუსტად 22.19.0; Windows-ზე ასევე PowerShell 7 (`pwsh`). არ გამოიყენოთ ადმინისტრატორის ან root ანგარიში. ბრძანებები ამ საქაღალდიდან გაუშვით და საქაღალდე შეინახეთ: ის დეინსტალაციისთვისაც საჭიროა.
 
-**გაითვალისწინეთ.** BB-ის Windows-ის ინსტალატორს გამომცემლის ხელმოწერა არ აქვს; `-AllowUnsignedVerified` ნიშნავს, რომ ამას ეთანხმებით. Windows-ის უსაფრთხოების გაფრთხილებები არ გამორთოთ. BB შეიძლება თავად განახლდეს უფრო ახალ ვერსიამდე. ამის შემდეგ Suliko Hello-ს ეს ვერსია აღარ იმუშავებს, თავად BB კი მუშაობას გააგრძელებს.
+**გაითვალისწინეთ.** BB-ის Windows-ის ინსტალატორს გამომცემლის ხელმოწერა არ აქვს; `-AllowUnsignedVerified` ნიშნავს, რომ ამას ეთანხმებით. Windows-ის უსაფრთხოების გაფრთხილებები არ გამორთოთ. BB შეიძლება თავად განახლდეს უფრო ახალ ვერსიამდე. Suliko Hello-ს ეს ვერსია მხოლოდ BB {{BB}}-ზე მუშაობს; სხვა ვერსიაზე ის აღარ იმუშავებს, თავად BB კი მუშაობას გააგრძელებს.
 
 ### Linux და macOS
 

@@ -8,7 +8,9 @@
 
 The same commit and candidate always give the same bytes. The workflow `.github/workflows/pilot-bundle.yml` builds the bundle twice, compares the two, and runs the first checks of setup from the unpacked bundle on Linux and Windows. Only a run on `main` signs it. The workflow cannot create a release or a tag.
 
-The bundle accepts the same candidates as setup: today only rc.1. rc.2 is refused until its digest is reviewed ([RC2-DECISION.md](RC2-DECISION.md)).
+The bundle holds the one candidate that the line `CANDIDATE` in `scripts/pilot-bundle.mjs` names, today rc.1. It must also be one that setup accepts: rc.2 is refused until its digest and its independent review are recorded ([RC2-DECISION.md](RC2-DECISION.md)).
+
+**A bundle without a public tag.** If the candidate has no public tag, `MANIFEST.json` has `"tag": null`, and the manifest and the README name its source commit instead. Such a bundle is only for the owner's own trial: do not follow the publishing steps below for it.
 
 **Limits.** The signature proves which commit and workflow made the file. It is not an approval, a security review or a publisher signature. The full installation is tested by D-165 from the repository, not from the bundle. The bundle's checks do not run on macOS. rc.1 allows only BB 0.49.0: when BB updates itself, the Suliko Hello panel stops working. CI runs the doctor of the bundle only against a stand-in for BB, on Linux and Windows; D-165 runs it against BB's published server, not against the desktop app that the launcher starts.
 

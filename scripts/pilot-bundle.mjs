@@ -3,6 +3,7 @@
 //
 // node scripts/pilot-bundle.mjs --build CANDIDATE.tar.gz OUT.tar   every byte comes from the commit HEAD
 // node scripts/pilot-bundle.mjs --check BUNDLE.tar                 same bytes as a new build of HEAD
+// node scripts/pilot-bundle.mjs --candidate                        the version that this commit bundles
 //
 // The file list is computed from the scripts, never written down here. A reference that this file
 // cannot follow stops the build. The tar is written here, uncompressed, because the output of tar and
@@ -15,6 +16,8 @@ import {fileURLToPath} from "node:url";
 import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
 export const NAME="suliko-pilot-bundle";
+// The bundle holds this one candidate. This line alone switches it; one that is not reviewed stops the build.
+export const CANDIDATE="0.1.0-rc.1";
 export const ENTRIES=["scripts/suliko-setup.sh","scripts/suliko-setup.ps1","scripts/suliko-doctor.mjs"];
 const README="docs/release/pilot-bundle-readme.md",MANIFEST="MANIFEST.json";
 const fail=reason=>{throw new Error("PILOT_BUNDLE_FAIL_CLOSED: "+reason)};
@@ -141,8 +144,17 @@ export function reviewedCandidate(digest,read){
  const pins=[...read("marketplace/rc/EXPECTED_SHA.candidate").matchAll(/^sha256=(.*)$/gm)].map(m=>m[1].trim());
  if(pins.length!==1)fail("ambiguous-candidate-pin");
  validateRcPins(read("marketplace/rc/EXPECTED_SHA").trim(),pins[0],rc1.digest);
- return digest===rc1.digest?rc1:later??fail("candidate-not-reviewed");
+ const c=digest===rc1.digest?rc1:later??fail("candidate-not-reviewed");
+ return c.version===CANDIDATE?c:fail("candidate-not-selected");
 }
+// The tested BB versions of a candidate for people: rc.1 has a range that admits only 0.49.0.
+function bbVersions({bbRange}){
+ const text=bbRange===">=0.49.0 <0.49.1"?"0.49.0":bbRange;
+ return /^\d+\.\d+\.\d+( \|\| \d+\.\d+\.\d+)*$/.test(text)?text.replaceAll(" || "," / "):fail("unreadable-bb-range");
+}
+// A tag is named only if it exists in public. Otherwise the source commit is the whole origin.
+const origin=c=>c.tag?"public tag / საჯარო ტეგი `"+c.tag.slice("refs/tags/".length)+"`, commit `"+c.sourceCommit+"`":
+ "no public tag, for the owner's own trial only; built from commit / საჯარო ტეგი არ აქვს, მხოლოდ მფლობელის საკუთარი გამოცდისთვის; აწყობილია commit-იდან `"+c.sourceCommit+"`";
 export function buildBundle(root,archive){
  const git=(...args)=>execFileSync("git",args,{cwd:root,timeout:60000,maxBuffer:64e6,stdio:["ignore","pipe","pipe"]});
  if(git("status","--porcelain","--untracked-files=no").length)fail("checkout-is-modified");
@@ -160,12 +172,14 @@ export function buildBundle(root,archive){
  const file="candidate/suliko-hello-v"+c.version+".tar.gz",members=new Map([[file,archive]]);
  for(const f of closure(ENTRIES,[...modes.keys()],read))members.set(f,blob(f));
  members.set("README.md",Buffer.from(read(README).replaceAll("{{CANDIDATE}}",file).replaceAll("{{CANDIDATE_WINDOWS}}",file.replaceAll("/","\\"))
-  .replaceAll("{{DIGEST}}",digest).replaceAll("{{COMMIT}}",commit)));
+  .replaceAll("{{DIGEST}}",digest).replaceAll("{{COMMIT}}",commit)
+  .replaceAll("{{VERSION}}",c.version).replaceAll("{{ORIGIN}}",origin(c)).replaceAll("{{BB}}",bbVersions(c))));
  if(members.get("README.md").includes("{{"))fail("unfilled-readme");
  members.set(MANIFEST,Buffer.from(JSON.stringify({schema:"suliko-pilot-bundle-v1",
   note:"Not an approval. The SHA-256 of the whole archive and its GitHub attestation prove its origin; this list alone does not.",
   source:{repository:"https://github.com/dol-1/suliko-ide-ci",commit},
-  candidate:{path:file,version:c.version,sha256:digest,sourceCommit:c.sourceCommit,tag:c.tag,bb:c.bbRange},
+  candidate:{path:file,version:c.version,sha256:digest,sourceCommit:c.sourceCommit,tag:c.tag,
+   ...(c.tag?{}:{origin:"No public tag or release. Built from sourceCommit; for the owner's own trial only."}),bb:c.bbRange},
   files:[...members].sort(([a],[b])=>a<b?-1:1).map(describe)},null,1)+"\n"));
  return writeTar(members);
 }
@@ -184,8 +198,9 @@ function regular(file){
 }
 if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
  const [mode,input,out]=process.argv.slice(2),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+ if(mode==="--candidate"&&process.argv.length===3){console.log(CANDIDATE);process.exit()}
  if(!(mode==="--build"&&process.argv.length===5||mode==="--check"&&process.argv.length===4))
-  fail("usage: --build CANDIDATE.tar.gz OUT.tar | --check BUNDLE.tar");
+  fail("usage: --build CANDIDATE.tar.gz OUT.tar | --check BUNDLE.tar | --candidate");
  let tar=regular(input);
  if(mode==="--build"){tar=buildBundle(root,tar);fs.writeFileSync(out,tar,{flag:"wx",mode:0o644})}
  const manifest=checkBundle(root,tar);

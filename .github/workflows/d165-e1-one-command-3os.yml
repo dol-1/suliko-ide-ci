@@ -27,6 +27,8 @@ on:
       - 'scripts/d215-rc-pin.mjs'
       - 'scripts/rc-candidates.mjs'
       - 'scripts/rc-candidates.test.mjs'
+      - 'scripts/rc2-candidate.mjs'
+      - '.github/workflows/rc2-candidate.yml'
       - 'scripts/d215-rc-pin.test.mjs'
       - '.gitattributes'
       - 'scripts/d197-bb-cli-lock/**'
@@ -386,15 +388,21 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/suliko-hello/v0.1.0-rc.1" --jq '.object.sha')" = '1c7470934ab694ce69ac92e70de300d6f6c50743'
           test "$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)" = '8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a'
           node scripts/d230-first15-metrics.mjs --self-test
+  # Two builds of rc.2 once scripts/rc-candidates.mjs records its commit; before that it builds nothing.
+  rc2:
+    uses: ./.github/workflows/rc2-candidate.yml
+    permissions:
+      contents: read
   native:
-    needs: [verify,tag-proof]
-    if: github.repository == 'dol-1/suliko-ide-ci' && needs.verify.result == 'success' && needs.tag-proof.result == 'success'
+    needs: [verify,tag-proof,rc2]
+    if: github.repository == 'dol-1/suliko-ide-ci' && needs.verify.result == 'success' && needs.tag-proof.result == 'success' && needs.rc2.result == 'success'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Up to two full installs one after the other: rc.1, then a reviewed rc.2.
+    timeout-minutes: 70
     env:
       CI: 'true'
       BB_TELEMETRY: 'false'
@@ -472,6 +480,36 @@ jobs:
           path: ${{ runner.temp }}/d230-first15-*.json
           retention-days: 1
           if-no-files-found: error
+      # The same machine goes on with rc.2, so it needs no second macOS job. Until rc.2 is reviewed
+      # setup refuses it, and the run says that it was not installed.
+      - name: What the record of this commit says about rc.2
+        id: rc2
+        shell: bash
+        env:
+          CALLED: ${{ needs.rc2.outputs.state }}
+        run: |
+          set -euo pipefail
+          state="$(node scripts/rc2-candidate.mjs --state)"
+          test "$state" = "$CALLED"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          if [[ "$state" != reviewed ]]; then
+            echo "::notice title=rc.2 NOT installed::Its record is $state, not reviewed."
+            echo "rc.2 is $state, not reviewed: it was NOT installed in this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: steps.rc2.outputs.state == 'reviewed'
+        with:
+          name: rc2-verified-candidate
+          path: ${{ runner.temp }}/rc2-verified-candidate
+      - name: The exact reviewed rc.2 bytes through the same one command, real GUI Hello and uninstall
+        if: steps.rc2.outputs.state == 'reviewed'
+        shell: bash
+        env:
+          D165_CANDIDATE: '0.1.0-rc.2'
+          D230_REHEARSAL: '0'
+        run: |
+          set -euo pipefail
+          node scripts/d165-native-one-command.mjs
   strict_three_os_fan_in:
     if: always() && github.repository == 'dol-1/suliko-ide-ci'
     needs: [independent_builds,verify,head_verify,tag-proof,native,attest]
