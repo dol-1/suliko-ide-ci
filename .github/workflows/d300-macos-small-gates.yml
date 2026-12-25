@@ -25,6 +25,9 @@ on:
       - 'scripts/d246-stock-state-readiness.ps1'
       - 'scripts/d246-stock-state-readiness.test.ps1'
       - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d295-manual-uninstall.test.mjs'
+      - 'site/docs/install.en.md'
+      - 'site/docs/install.ka.md'
       - 'scripts/plugin-license-audit.mjs'
       - 'scripts/suliko-linux-preview.sh'
       - 'scripts/suliko-macos-preview.sh'
@@ -131,6 +134,10 @@ jobs:
           echo "MACOS_STAGE_ELAPSED_SECONDS=$elapsed" >> "$GITHUB_STEP_SUMMARY"
           echo "D084 macOS arm64 official DMG verified/staged/removed; installer NOT run, SEC02/marketplace/Hello not claimed." >> "$GITHUB_STEP_SUMMARY"
           test "$elapsed" -lt 900
+      - name: D-295 Run the documented manual uninstall steps in a synthetic HOME
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: node --test scripts/d295-manual-uninstall.test.mjs
       # Last: this one installs packages into the checkout.
       - name: D-089 Synthetic no-drift negative OS lock-subset tests
         if: ${{ !cancelled() }}

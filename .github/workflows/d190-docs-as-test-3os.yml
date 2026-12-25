@@ -11,6 +11,9 @@ on:
       - 'scripts/d190-doc-command-guard.mjs'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d295-manual-uninstall.test.mjs'
   workflow_dispatch:
 concurrency:
   group: d190-docs-as-test-${{ github.ref }}
@@ -37,6 +40,10 @@ jobs:
         run: node scripts/d190-doc-command-guard.mjs --self-test
       - name: Actually execute exact documented preview on this native OS
         run: node scripts/d190-doc-command-guard.mjs
+      # macOS runs this in the shared D-300 job.
+      - name: D-295 Run the documented manual uninstall steps in a synthetic HOME
+        if: runner.os != 'macOS'
+        run: node --test scripts/d295-manual-uninstall.test.mjs
       - name: Preserve truthful boundary; only synthetic CI no setup/RC/SEC04
         shell: bash
         run: |
