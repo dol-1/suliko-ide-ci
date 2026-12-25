@@ -49,9 +49,10 @@ The doctor is experimental and is not needed for normal use. It runs from a copy
 `node scripts/suliko-doctor.mjs --live [--bundle NEWFILE.json]` reads the state of a **full Suliko setup** that is running. It needs:
 
 - Node.js 22.19.0, and not the root account;
-- the variables `BB_DATA_DIR` (Suliko's `UserData` folder), `BB_SERVER_BIND_HOST=127.0.0.1`, `BB_TELEMETRY=false`, `BB_SERVER_PORT` and `BB_HOST_DAEMON_PORT`, matching the running BB server.
+- a finished Suliko setup;
+- BB started with the Suliko launcher (quit every BB window first).
 
-An ordinary terminal usually does not have these variables, and the doctor then stops with a line like `D198_SAFE_STAGE=owned-root`. That alone does not mean BB is broken.
+You do not need to set any variables: the doctor finds Suliko's folders and ports itself. It prints a short summary in Georgian and English with one next step for each problem. A line such as `D198_SAFE_STAGE=not-running` or `foreign-bb` says where the check stopped; it alone does not mean BB is broken.
 
 Results: `live-owned-bb-pass` (the checks passed) or `review-required` (something could not be confirmed). The `bbVersion` it shows is that of the command-line copy inside Suliko's setup, **not** of a desktop app that has updated itself. It does not contact Suliko Remote or read your projects or key values; for keys it only looks at whether certain variable names exist.
 

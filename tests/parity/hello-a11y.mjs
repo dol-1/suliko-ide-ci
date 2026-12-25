@@ -1,4 +1,4 @@
-import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing} from './d249-keyboard-own-panels.mjs';
+import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing,verifyLanguageSwitch} from './d249-keyboard-own-panels.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 // D066 Web-only accessibility audit against installed own Hello panel on stock BB.
@@ -72,6 +72,7 @@ try {
         if(pixels.length<1000||pixels.length>1000000)throw Error("D227 Web panel screenshot size invalid");
         console.log("D227 Web synthetic localized panel hello",lang,width,"bytes",pixels.length);
       }
+      await verifyLanguageSwitch(page,lang,{en:locales[0].label,ka:locales[1].label});
     } finally {await context.close();}
   }
 } finally {await browser.close();}

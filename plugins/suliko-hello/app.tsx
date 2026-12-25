@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { definePluginApp, useRpc } from "@get-bb/plugin-sdk/app";
 import type { helloContract } from "./server.js";
-import { localeFromLanguage, panelMessages } from "./i18n.js";
+import {
+  panelMessages, preferredLocale, readLanguageChoice, saveLanguageChoice, viewerLanguages, type Locale,
+} from "./i18n.js";
 import { ALLOWED_BB_VERSION_RANGE, publicBbVersion } from "./version-compat.js";
 
 /** Display only canonical UTC timestamps, never arbitrary RPC text. */
@@ -26,11 +28,27 @@ type HelloStatus =
   | { kind: "success"; ts: string; secretConfigured: boolean }
   | { kind: "error" };
 
+// After the panel's section, so the panel itself stays as it was. Both names stay in their
+// own language; aria-pressed and the mark say which one is shown.
+function LanguageSwitch({ locale, onChoose }: { locale: Locale; onChoose: (next: Locale) => void }) {
+  return (
+    <div role="group" aria-label="Language / ენა" style={{ padding: 16 }}>
+      {([["ka", "ქართული"], ["en", "English"]] as const).map(([value, name]) => (
+        <Fragment key={value}>
+          <button type="button" lang={value} aria-pressed={locale === value} onClick={() => onChoose(value)}>
+            <span aria-hidden="true">{locale === value ? "✓ " : ""}</span>{name}
+          </button>{" "}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 export function HelloPanel() {
-  const lang = typeof document !== "undefined" && document.documentElement.lang
-    ? document.documentElement.lang
-    : typeof navigator !== "undefined" ? navigator.language : "en";
-  const t = panelMessages(lang);
+  const [choice, setChoice] = useState<string | null>(readLanguageChoice);
+  const locale = preferredLocale(choice, viewerLanguages());
+  const t = panelMessages(locale);
+  const choose = (next: Locale) => { saveLanguageChoice(next); setChoice(next); };
   const rpc = useRpc<typeof helloContract>();
   const [status, setStatus] = useState<HelloStatus>({ kind: "idle" });
   const [compatibility, setCompatibility] = useState<BbCompatibility>({ kind: "checking" });
@@ -69,7 +87,8 @@ export function HelloPanel() {
   }
 
   return (
-    <section aria-label={t.panelLabel} lang={localeFromLanguage(lang)} style={{ padding: 16 }}>
+    <>
+    <section aria-label={t.panelLabel} lang={locale} style={{ padding: 16 }}>
       <h2>{t.heading}</h2>
       <p>{t.description}</p>
       {compatibility.kind === "unsupported" ? (
@@ -98,6 +117,8 @@ export function HelloPanel() {
       </div>
       {status.kind === "error" ? <p role="alert">{t.rpcFailed}</p> : null}
     </section>
+    <LanguageSwitch locale={locale} onChoose={choose} />
+    </>
   );
 }
 

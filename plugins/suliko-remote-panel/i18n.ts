@@ -64,3 +64,24 @@ export function remoteStatusLabel(copy: Record<RemoteTextKey,string>, status: st
     default: return copy.unknown; // Never render untrusted raw status strings.
   }
 }
+// The viewer's own choice wins. Without one, the first Georgian or English entry of the
+// browser or OS languages decides, and English is the fallback.
+export const LANGUAGE_STORAGE_KEY = "suliko.language";
+export function preferredLocale(choice: string | null, languages: readonly string[]): RemoteLocale {
+  if (choice === "ka" || choice === "en") return choice;
+  const first = languages.find((language) => /^(?:ka|en)(?:[-_]|$)/iu.test(language));
+  return first !== undefined && /^ka/iu.test(first) ? "ka" : "en";
+}
+// BB always ships <html lang="en">, so only a Georgian page says anything about the viewer.
+export function viewerLanguages(): string[] {
+  const page = typeof document !== "undefined" ? document.documentElement.lang : "";
+  const browser = typeof navigator !== "undefined" ? navigator.languages ?? [navigator.language] : [];
+  return [/^ka(?:[-_]|$)/iu.test(page) ? page : "", ...browser].filter(Boolean);
+}
+// Storage can be blocked or full; the panel then follows the browser and still switches.
+export function readLanguageChoice(): string | null {
+  try { return window.localStorage.getItem(LANGUAGE_STORAGE_KEY); } catch { return null; }
+}
+export function saveLanguageChoice(locale: RemoteLocale): void {
+  try { window.localStorage.setItem(LANGUAGE_STORAGE_KEY, locale); } catch { /* not persisted */ }
+}

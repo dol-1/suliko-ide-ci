@@ -1,9 +1,10 @@
 // D198 only: owned published BB CLI and native OS read-only probes.
 // Never echo BB stdout, credentials, user paths or socket metadata.
 import fs from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {verifyNativeLoopback} from './d164-native-listener-guard.mjs';
+import {verifyNativeLoopback,sulikoLayout,SETUP_MARKER_PATTERN} from './d164-native-listener-guard.mjs';
 
 // Suliko's plugin ids, as BB derives them from the manifest names (bb-plugin-<id>).
 export const OWNED_PLUGIN_IDS=Object.freeze(['suliko-hello','suliko-remote-mock']);
@@ -16,6 +17,17 @@ const nonlink=(p,dir=false)=>{
  if(v.isSymbolicLink()||(dir?!v.isDirectory():!v.isFile()))fail();
  return v;
 };
+// Checked and read by one open descriptor, so the file cannot be swapped in between.
+// Windows has no O_NOFOLLOW, so a link there is refused by name, as in setup.
+export function readOwned(file,max){
+ if(!fs.constants.O_NOFOLLOW&&fs.lstatSync(file).isSymbolicLink())fail();
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0)|(fs.constants.O_NONBLOCK||0));
+ try{
+  const st=fs.fstatSync(fd);
+  if(!st.isFile()||st.size>max)fail();
+  return fs.readFileSync(fd,'utf8');
+ }finally{fs.closeSync(fd)}
+}
 // A terminal inside the user's own BB hands down BB_SERVER_URL, BB_CLI and more, which would
 // send the doctor's BB command to that BB. No inherited BB_* variable reaches a child process.
 const run=(exe,args,cwd,max=400000,timeout=30000,bbEnv={})=>{
@@ -50,6 +62,51 @@ export function runningBbVersion(port){
   return /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(out)?out:'unknown';
  }catch{return 'unknown'}
 }
+// The marker that a finished Suliko setup writes. Without it nothing is derived.
+export function hasSetupMarker(file){
+ try{return SETUP_MARKER_PATTERN.test(readOwned(file,500).trim())}
+ catch{return false}
+}
+// The port in the runtime record that BB writes into the data folder that it uses. The
+// Suliko launcher sets no port, so a BB started with it is on BB's own default, not on
+// the port that setup used.
+export function recordedPort(data){
+ try{
+  const url=new URL(JSON.parse(readOwned(path.join(data,'bb-app-runtime.json'),10000)).serverUrl);
+  if(url.protocol!=='http:'||!['127.0.0.1','localhost'].includes(url.hostname))return null;
+  return Number(url.port)||null;
+ }catch{return null}
+}
+// One loopback GET. BB says which data folder it serves: that decides whose BB it is.
+const configProbe="fetch('http://127.0.0.1:'+process.argv[1]+'/api/v1/system/config',"+
+ "{redirect:'error',signal:AbortSignal.timeout(10000)}).then(r=>r.ok?r.json():null)"+
+ ".then(j=>{if(j)process.stdout.write(JSON.stringify({dataDir:j.dataDir,hostDaemonPort:j.hostDaemonPort}))},()=>{})";
+function serverConfig(port){
+ try{return JSON.parse(run(process.execPath,['-e',configProbe,String(port)],process.cwd(),4000,12000))}
+ catch{return null}
+}
+export function sameFolder(a,b,platform=process.platform){
+ if(typeof a!=='string'||!path.isAbsolute(a))return false;
+ const norm=x=>platform==='win32'?path.resolve(x).toLowerCase():path.resolve(x);
+ return norm(a)===norm(b);
+}
+// config.json and env.json in BB's data folder win over the environment of a BB command (BB
+// 0.49.0), so the user's BB commands would go where they say. As setup's assertNoServerRedirect:
+// a redirect, or a file that cannot be read, is refused. Returns what env.json saves.
+function savedSettings(data,serverUrl){
+ const read=name=>{
+  try{return JSON.parse(readOwned(path.join(data,name),10000000))??{}}
+  catch(e){if(e?.code==='ENOENT')return {};throw e}
+ };
+ try{
+  const config=read('config.json'),own=read('env.json').env??{};
+  if((config.serverUrl===undefined||config.serverUrl===serverUrl)&&
+     (own.BB_SERVER_URL===undefined||own.BB_SERVER_URL===serverUrl)&&!own.BB_CLI&&
+     (own.BB_DATA_DIR===undefined||sameFolder(own.BB_DATA_DIR,data)))return own;
+ }catch{}
+ throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeReason:'saved-setting'});
+}
+const validPort=p=>Number.isSafeInteger(p)&&p>=1024&&p<=65535;
 export function collectOwnedLiveDoctor() {
  let running;
  try{
@@ -59,32 +116,52 @@ export function collectOwnedLiveDoctor() {
  if(!win&&typeof process.getuid==='function'&&process.getuid()===0)fail();
  const home=win?env.LOCALAPPDATA:env.HOME;
  if(!home||!path.isAbsolute(home)||path.parse(home).root===home)fail();
+ safeStage='owned-root';
  nonlink(home,true);
- const sub=win?path.join(home,'SulikoIDE'):path.join(home,'.local','share','suliko-ide');
+ const {sub,root,data,marker}=sulikoLayout(process.platform,home);
  // Every parent traversed by the owned BB path must be a real directory.
  if(!win){nonlink(path.join(home,'.local'),true);nonlink(path.join(home,'.local','share'),true);}
  nonlink(sub,true);
- safeStage='owned-root';
- const root=path.join(sub,'UserSetup'),data=path.join(sub,'UserData');
  nonlink(root,true);nonlink(data,true);
- if(env.BB_DATA_DIR!==data||env.BB_SERVER_BIND_HOST!=='127.0.0.1'||
-    env.BB_TELEMETRY!=='false')fail();
+ // With Suliko's setup marker the BB_* variables may be left out. One that is set must
+ // still be Suliko's own; without the marker all of them are required, as before.
+ const owned=hasSetupMarker(marker);
+ const differs=(name,value)=>owned?env[name]!==undefined&&env[name]!==value:env[name]!==value;
+ if(owned)safeStage='environment';
+ if(differs('BB_DATA_DIR',data)||differs('BB_SERVER_BIND_HOST','127.0.0.1')||
+    differs('BB_TELEMETRY','false'))fail();
  safeStage='profile';
  const pkgdir=path.join(root,'cli','node_modules','bb-app');
  for(const p of [path.join(root,'cli'),path.join(root,'cli','node_modules'),pkgdir])nonlink(p,true);
  const manifestFile=path.join(pkgdir,'package.json');
- nonlink(manifestFile);
- const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'));
+ const manifest=JSON.parse(readOwned(manifestFile,1000000));
  if(manifest.name!=='bb-app'||manifest.version!=='0.49.0'||typeof manifest.bin?.bb!=='string')fail();
  const bin=path.resolve(pkgdir,manifest.bin.bb);
  if(!bin.startsWith(pkgdir+path.sep))fail();
  nonlink(bin);
  safeStage='published-cli';
- const serverPort=Number(env.BB_SERVER_PORT),daemonPort=Number(env.BB_HOST_DAEMON_PORT);
- if(!Number.isSafeInteger(serverPort)||!Number.isSafeInteger(daemonPort)||
-    serverPort===daemonPort||serverPort<1024||daemonPort<1024||
-    serverPort>65535||daemonPort>65535)fail();
+ const given=name=>env[name]===undefined?undefined:Number(env[name]);
+ let serverPort=given('BB_SERVER_PORT'),daemonPort=given('BB_HOST_DAEMON_PORT'),profileHardened=true;
+ if(owned){
+   safeStage='environment';
+   if([serverPort,daemonPort].some(p=>p!==undefined&&!validPort(p)))fail();
+   safeStage='not-running';
+   serverPort??=recordedPort(data)??undefined;
+   if(!validPort(serverPort))fail();
+   const config=serverConfig(serverPort);
+   if(!config)fail();
+   safeStage='foreign-bb';
+   if(!sameFolder(config.dataDir,data))fail();
+   safeStage='environment';
+   if(daemonPort!==undefined&&daemonPort!==config.hostDaemonPort)fail();
+   daemonPort=config.hostDaemonPort;
+ }
+ safeStage='foreign-bb';
+ const saved=savedSettings(data,'http://127.0.0.1:'+serverPort);
+ if(owned)profileHardened=saved.BB_TELEMETRY==='false'||
+   (saved.BB_TELEMETRY===undefined&&env.BB_TELEMETRY==='false');
  safeStage='port-contract';
+ if(!validPort(serverPort)||!validPort(daemonPort)||serverPort===daemonPort)fail();
  const os=win?'Windows':mac?'macOS':'Linux';
  const snapshot=()=>{
    if(linux)return run('ss',['-ltnH'],home);
@@ -110,9 +187,15 @@ export function collectOwnedLiveDoctor() {
  if(!observed)fail();
  safeStage='native-loopback';
  running=runningBbVersion(serverPort);
- const status=JSON.parse(run(process.execPath,[bin,'plugin','list','--json'],home,400000,30000,{
-   BB_DATA_DIR:data,BB_TELEMETRY:'false',BB_SERVER_BIND_HOST:'127.0.0.1',
-   BB_SERVER_URL:'http://127.0.0.1:'+serverPort,BB_SERVER_PORT:String(serverPort),BB_HOST_DAEMON_PORT:String(daemonPort)}));
+ // The CLI gets an empty data folder of its own, so no saved setting can send it elsewhere.
+ const empty=fs.mkdtempSync(path.join(tmpdir(),'suliko-doctor-cli-'));
+ let listed;
+ try{
+   listed=run(process.execPath,[bin,'plugin','list','--json'],home,400000,30000,{
+     BB_DATA_DIR:empty,BB_TELEMETRY:'false',BB_SERVER_BIND_HOST:'127.0.0.1',
+     BB_SERVER_URL:'http://127.0.0.1:'+serverPort,BB_SERVER_PORT:String(serverPort),BB_HOST_DAEMON_PORT:String(daemonPort)});
+ }finally{fs.rmSync(empty,{recursive:true,force:true})}
+ const status=JSON.parse(listed);
  if(!Array.isArray(status.plugins)||status.plugins.length>200)fail();
  safeStage='plugin-list';
  const plugins={};
@@ -127,10 +210,10 @@ export function collectOwnedLiveDoctor() {
  const providerKeyPresent=['ANTHROPIC_API_KEY','OPENAI_API_KEY','GOOGLE_API_KEY']
    .some(n=>Object.hasOwn(env,n));
  return {
-  bbVersion:manifest.version,listenerHost:'127.0.0.1',profileHardened:true,
+  bbVersion:manifest.version,listenerHost:'127.0.0.1',profileHardened,
   plugins,providerKeyPresent,runningBbVersion:running
  };
- }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage,safeRunningBbVersion:running})}
+ }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage,safeReason:e?.safeReason,safeRunningBbVersion:running})}
 }
 // D112: Suliko's own plugin counts only when it runs; a stock one also when it does not.
 export function pluginState(id,row){

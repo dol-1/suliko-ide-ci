@@ -12,7 +12,7 @@ import {installable} from "./rc2-candidate.mjs";
 import {waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {createTiming} from "./d230-first15-metrics.mjs";
-import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
+import {proveLauncherTelemetryOff,proveDoctorThroughLauncher} from "./d298-launcher-telemetry-proof.mjs";
 const e=process.env,root=e.RUNNER_TEMP,workspace=e.GITHUB_WORKSPACE,win=process.platform==="win32",
  mac=process.platform==="darwin",linux=process.platform==="linux";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -76,7 +76,7 @@ const shell=(file,args,category,timeout=180000,cwd=workspace)=>{
   }
   if(category==="d198-live-owned-bb-doctor"){
     const text=String(o.stderr||"")+String(o.stdout||"");
-    const safe=/D198_SAFE_STAGE=(platform|owned-root|profile|published-cli|port-contract|native-loopback|plugin-list|unclassified)/.exec(text)?.[1]||"report-refused";
+    const safe=/D198_SAFE_STAGE=(platform|owned-root|environment|not-running|foreign-bb|profile|published-cli|port-contract|native-loopback|plugin-list|unclassified)/.exec(text)?.[1]||"report-refused";
     console.error("D198_SAFE_STAGE="+safe);
   }
   if(category==="d165-actual-electron-hello"&&win){
@@ -361,6 +361,8 @@ try{
  const d298Begin=process.hrtime.bigint();
  await proveLauncherTelemetryOff({launcher:path.join(setupRoot,win?"launch-suliko.ps1":"launch-suliko.sh"),
   official,data,ports:[port,daemonPort],env,scratch:root});
+ // Linux first: the launcher sets no port, so here BB is on its own default ports.
+ if(linux)await proveDoctorThroughLauncher({launcher:path.join(setupRoot,"launch-suliko.sh"),official,data,doctor,env});
  d230Clock+=process.hrtime.bigint()-d298Begin;
  traceUninstaller("before-uninstall");
  const uninstallArgs=win?["-NoProfile","-NonInteractive","-File",setupScript,"-Uninstall"]:
