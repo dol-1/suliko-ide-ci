@@ -68,8 +68,11 @@ describe("Georgian follows the browser or OS, and the viewer can switch", () => 
     window.localStorage.clear();
     try { await run(); } finally { spy.mockRestore(); window.localStorage.clear(); document.documentElement.lang = ""; }
   };
-  it("decides: own choice first, then any Georgian language, else English", () => {
-    expect(preferredLocale(null, ["en", "en-US", "ka-GE"])).toBe("ka");
+  it("decides: own choice first, then the first supported language in the list, else English", () => {
+    expect(preferredLocale(null, ["en", "en-US", "ka-GE"])).toBe("en");
+    expect(preferredLocale(null, ["ka-GE", "en-US"])).toBe("ka");
+    expect(preferredLocale(null, ["fr", "ka-GE", "en"])).toBe("ka");
+    expect(preferredLocale(null, ["fr", "en", "ka"])).toBe("en");
     expect(preferredLocale(null, ["en", "en-US", "kaa"])).toBe("en");
     expect(preferredLocale(null, [])).toBe("en");
     expect(preferredLocale("en", ["ka"])).toBe("en");
@@ -81,6 +84,19 @@ describe("Georgian follows the browser or OS, and the viewer can switch", () => 
     try {
       expect(slot.getByRole("region", { name: "სულიკო ჰელოს პანელი" }).getAttribute("lang")).toBe("ka");
       expect(slot.getByRole("button", { name: "ქართული" }).getAttribute("aria-pressed")).toBe("true");
+    } finally { slot.lifecycle.unmount(); }
+  }));
+  it("shows English when the browser lists English before Georgian", () => inBrowser(["en-US", "ka-GE"], async () => {
+    const slot = await open();
+    try {
+      expect(slot.getByRole("button", { name: "English" }).getAttribute("aria-pressed")).toBe("true");
+    } finally { slot.lifecycle.unmount(); }
+  }));
+  it("keeps a space between the two language names, outside the buttons", () => inBrowser(["en-US"], async () => {
+    const slot = await open();
+    try {
+      expect(slot.getByRole("group", { name: "Language / ენა" }).textContent?.trim()).toBe("ქართული ✓ English");
+      expect(slot.getByRole("button", { name: "ქართული" }).textContent).toBe("ქართული");
     } finally { slot.lifecycle.unmount(); }
   }));
   it("switches with named buttons and keeps the choice for the next visit", () => inBrowser(["en-US"], async () => {

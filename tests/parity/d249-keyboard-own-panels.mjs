@@ -60,6 +60,17 @@ export async function verifyHelloKeyboardPing(panel,key="Enter"){
     .waitFor({state:"visible",timeout:15000});
 }
 
+// The KA/EN switch by keyboard: the other language appears, then the first one comes back.
+export async function verifyLanguageSwitch(page,lang,labels){
+  const now=lang==="en"?"en":"ka",other=now==="en"?"ka":"en";
+  const names={ka:"ქართული",en:"English"};
+  for(const next of [other,now]){
+    await page.getByRole("group",{name:"Language / ენა"}).getByRole("button",{name:names[next]}).press("Enter");
+    await page.getByRole("region",{name:labels[next==="en"?"en":"ka"],exact:true}).waitFor({state:"visible",timeout:15000});
+  }
+  console.log("D249 own panel language switch by keyboard",lang,"PASS");
+}
+
 // D270: the installed Remote MOCK panel shows its default offline/unknown state and no write control.
 export async function verifyRemoteMockState(panel,lang){
   const texts=lang==="en"?[

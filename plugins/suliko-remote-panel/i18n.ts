@@ -64,17 +64,19 @@ export function remoteStatusLabel(copy: Record<RemoteTextKey,string>, status: st
     default: return copy.unknown; // Never render untrusted raw status strings.
   }
 }
-// The viewer's own choice wins. Without one, Georgian is shown when the page or any of the
-// browser or OS languages is Georgian: BB always ships <html lang="en">, so that alone says nothing.
+// The viewer's own choice wins. Without one, the first Georgian or English entry of the
+// browser or OS languages decides, and English is the fallback.
 export const LANGUAGE_STORAGE_KEY = "suliko.language";
 export function preferredLocale(choice: string | null, languages: readonly string[]): RemoteLocale {
   if (choice === "ka" || choice === "en") return choice;
-  return languages.some((language) => /^ka(?:[-_]|$)/iu.test(language)) ? "ka" : "en";
+  const first = languages.find((language) => /^(?:ka|en)(?:[-_]|$)/iu.test(language));
+  return first !== undefined && /^ka/iu.test(first) ? "ka" : "en";
 }
+// BB always ships <html lang="en">, so only a Georgian page says anything about the viewer.
 export function viewerLanguages(): string[] {
   const page = typeof document !== "undefined" ? document.documentElement.lang : "";
   const browser = typeof navigator !== "undefined" ? navigator.languages ?? [navigator.language] : [];
-  return [page, ...browser].filter(Boolean);
+  return [/^ka(?:[-_]|$)/iu.test(page) ? page : "", ...browser].filter(Boolean);
 }
 // Storage can be blocked or full; the panel then follows the browser and still switches.
 export function readLanguageChoice(): string | null {

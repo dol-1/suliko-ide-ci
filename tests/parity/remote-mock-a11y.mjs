@@ -1,4 +1,4 @@
-import {verifyOwnPanelKeyboard,verifyRemoteMockState} from './d249-keyboard-own-panels.mjs';
+import {verifyOwnPanelKeyboard,verifyRemoteMockState,verifyLanguageSwitch} from './d249-keyboard-own-panels.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 // E9 D066 installed own Remote MOCK panel, no Remote service/network/token.
@@ -74,6 +74,7 @@ try {
         if(pixels.length<1000||pixels.length>1000000)throw Error("D227 Web panel screenshot size invalid");
         console.log("D227 Web synthetic localized panel remote",lang,width,"bytes",pixels.length);
       }
+      await verifyLanguageSwitch(page,lang,{en:locales[0].panelLabel,ka:locales[1].panelLabel});
     } finally {await context.close();}
   }
 } finally {await browser.close();}

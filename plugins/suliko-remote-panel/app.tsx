@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import {
   preferredLocale, readLanguageChoice, remoteMessages, remoteStatusLabel, saveLanguageChoice,
@@ -26,10 +26,11 @@ function LanguageSwitch({ locale, onChoose }: { locale: RemoteLocale; onChoose: 
   return (
     <div role="group" aria-label="Language / ენა" style={{ padding: 16 }}>
       {([["ka", "ქართული"], ["en", "English"]] as const).map(([value, name]) => (
-        <button key={value} type="button" lang={value} aria-pressed={locale === value}
-          onClick={() => onChoose(value)}>
-          <span aria-hidden="true">{locale === value ? "✓ " : ""}</span>{name}{" "}
-        </button>
+        <Fragment key={value}>
+          <button type="button" lang={value} aria-pressed={locale === value} onClick={() => onChoose(value)}>
+            <span aria-hidden="true">{locale === value ? "✓ " : ""}</span>{name}
+          </button>{" "}
+        </Fragment>
       ))}
     </div>
   );
