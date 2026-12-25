@@ -47,7 +47,8 @@ describe("D-061 Hello KA/EN localization", () => {
     try {
       expect((await slot.findByRole("alert")).textContent).toBe(
         "გაფრთხილება: სულიკო ჰელო გამორთულია. გაშვებული BB: 0.52.0-rc.1 (შეუმოწმებელი). " +
-        "შემოწმებული ვერსიები: 0.49.0, 0.52.0. თავად BB-ს სულიკო არ ბლოკავს.");
+        "შემოწმებული ვერსიები: 0.49.0, 0.52.0. თავად BB-ს სულიკო არ ბლოკავს. " +
+        "შემდეგი ნაბიჯი: ნახეთ გვერდი „პრობლემების მოგვარება“ Suliko-ს დოკუმენტაციაში.");
     } finally {
       slot.lifecycle.unmount();
       document.documentElement.lang = old;

@@ -39,7 +39,9 @@ describe("Suliko Hello sidebar panel", () => {
       rpc: { compatibility: () => { throw new Error("unavailable"); } },
     });
     try {
-      expect((await slot.findByRole("alert")).textContent).toContain("Tested versions: 0.49.0, 0.52.0.");
+      const text = (await slot.findByRole("alert")).textContent;
+      expect(text).toContain("Running BB: version unavailable. Tested versions: 0.49.0, 0.52.0.");
+      expect(text).not.toContain("not tested");
     } finally { slot.lifecycle.unmount(); }
   });
   it("does not echo untrusted BB version text in incompatibility warnings", async () => {
@@ -55,7 +57,8 @@ describe("Suliko Hello sidebar panel", () => {
     });
     try {
       const alert = await slot.findByRole("alert");
-      expect(alert.textContent).toContain("version unavailable");
+      expect(alert.textContent).toContain("version unavailable.");
+      expect(alert.textContent).not.toContain("not tested");
       expect(alert.textContent).not.toContain(marker);
       expect(slot.queryByRole("button", { name: "Ping server" })).toBeNull();
     } finally { slot.lifecycle.unmount(); }
@@ -111,7 +114,8 @@ describe("Suliko Hello sidebar panel", () => {
     try {
       expect((await slot.findByRole("alert")).textContent).toBe(
         "Warning: Suliko Hello is off. Running BB: 0.52.0-rc.1 (not tested). " +
-        "Tested versions: 0.49.0, 0.52.0. Suliko does not block BB itself.");
+        "Tested versions: 0.49.0, 0.52.0. Suliko does not block BB itself. " +
+        "Next step: see the Troubleshooting page in the Suliko docs.");
     } finally { slot.lifecycle.unmount(); }
   });
 });
