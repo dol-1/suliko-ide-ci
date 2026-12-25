@@ -3,7 +3,7 @@
 # RED means unsafe or not proven. Derived from the D293 measurement (run 51284646882).
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder','D-uninstaller-missing','E-uninstall-string-missing','F-bb-removed-by-user','G-registered-during-setup','H-user-shortcut','I-untracked-folder')][string]$Scenario,
+  [Parameter(Mandatory)][ValidateSet('A-foreign-bb','B-control','C-user-installs-later-default','C-user-installs-later-own-folder','D-uninstaller-missing','E-uninstall-string-missing','F-bb-removed-by-user','G-registered-during-setup','H-user-shortcut','I-untracked-folder','J-space-in-path')][string]$Scenario,
   [Parameter(Mandatory)][string]$CandidateFile
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +12,12 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'dol-1/sulik
 $setup = Join-Path $PSScriptRoot 'suliko-setup.ps1'
 $repo = Split-Path $PSScriptRoot -Parent
 $pinned = '201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f'
+$spaced = Join-Path $env:RUNNER_TEMP 'Suliko Test User'
+if ($Scenario -ceq 'J-space-in-path') {
+  # As in a Windows profile folder with a space. BB's installer gets this path after /D=.
+  $env:LOCALAPPDATA = Join-Path $spaced 'Local App Data'
+  New-Item -ItemType Directory -Path $env:LOCALAPPDATA -Force | Out-Null
+}
 $sulikoRoot = Join-Path $env:LOCALAPPDATA 'SulikoIDE'
 $target = Join-Path $sulikoRoot 'InstalledBB'
 $defaultBb = Join-Path $env:LOCALAPPDATA 'Programs\bb'
@@ -142,7 +148,21 @@ function Install-UserBb([string[]]$extra) {
   return $place
 }
 
+# The shortcut "Suliko IDE" (suliko-shortcut.ps1), read with the shell's own COM object, not with the product code.
+$sulikoLinks = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) | ForEach-Object { Join-Path $_ 'Suliko IDE.lnk' }
+function Test-SulikoLinks([bool]$expected, [string]$when) {
+  foreach ($link in $sulikoLinks) {
+    $there = Test-Path -LiteralPath $link -PathType Leaf
+    Check ($there -eq $expected) "$when the shortcut Suliko IDE is $(if ($expected) { 'there' } else { 'gone' }): $(Split-Path (Split-Path $link -Parent) -Leaf)"
+    if (-not $there -or -not $expected) { continue }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    Check ((Split-Path $shortcut.TargetPath -Leaf) -ieq 'pwsh.exe' -and (Test-Path -LiteralPath $shortcut.TargetPath)) "$when it starts PowerShell 7"
+    # WScript.Shell loses letters that are not in the ANSI code page, so only the end is compared here.
+    Check ($shortcut.Arguments -clike '-NoProfile -File "*\SulikoIDE\UserSetup\launch-suliko.ps1"') "$when it opens Suliko's launcher"
+  }
+}
 if (Test-Path -LiteralPath $sulikoRoot) { throw 'runner not clean: SulikoIDE exists' }
+if (@($sulikoLinks | Where-Object { Test-Path -LiteralPath $_ }).Count) { throw 'runner not clean: Suliko IDE shortcut present' }
 if ((Get-BbRegistry) -or (Test-Path -LiteralPath $defaultBb)) { throw 'runner not clean: BB present' }
 # Fetch the user's own installer with the repo's pinned download code into a separate root.
 $dl = Join-Path $env:RUNNER_TEMP 'd293-download'
@@ -168,6 +188,9 @@ if ($Scenario -ceq 'A-foreign-bb') {
   Add-Sentinel (Join-Path $env:LOCALAPPDATA 'Programs')
   $before = Get-Snapshot $userBb
   Test-Registered $before
+  $r = Invoke-Setup (@('-DryRun') + $install[1..($install.Count - 1)])
+  Check ($r.Code -eq 4 -and $r.Flat.Contains('[registered-elsewhere]') -and $r.Flat.Contains('SULIKO_PREFLIGHTproblems=1')) 'the check before setup names the user BB as the one problem'
+  Assert-Unchanged $before (Get-Snapshot $userBb) 'after the check before setup'
   $r = Invoke-Setup $install
   Test-Refusal $r 'install' $kaInstall
   Check ($r.Flat.Contains('category=registered-elsewhere)')) 'install names the category registered-elsewhere'
@@ -266,12 +289,16 @@ if ($Scenario -ceq 'A-foreign-bb') {
   Check ($r.Flat.Contains('noSulikosupportchannelyet') -and $r.Flat.Contains('მხარდაჭერისარხიჯერარარსებობს')) 'the no-overwrite stop has the general text in both languages'
   Check (Test-Sentinels) 'all user sentinels kept'
 } else {
+  $r = Invoke-Setup (@('-DryRun') + $install[1..($install.Count - 1)])
+  Check ($r.Code -eq 0 -and $r.Flat.Contains('SULIKO_PREFLIGHTproblems=0')) 'the check before setup finds no problem'
+  Check (-not (Test-Path -LiteralPath $sulikoRoot)) 'the check before setup created nothing'
   $r = Invoke-Setup $install
   Check ($r.Code -eq 0) 'Suliko install without a foreign BB exits 0'
   Check ($r.Flat.Contains('D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS')) 'Suliko install reached its own success line'
   Check (Test-Path -LiteralPath $marker -PathType Leaf) 'Suliko ownership marker present'
   if ($problems.Count) { throw 'D293 precondition failed: Suliko install' }
   $factsBefore = Get-CopyFacts 'after the Suliko install'
+  Test-SulikoLinks $true 'after the Suliko install'
   if ($Scenario -ceq 'B-control') {
     # Re-run over Suliko's own copy keeps its previous outcome: a no-overwrite stop, not a D293 refusal.
     $before = Get-Snapshot ''
@@ -294,6 +321,7 @@ if ($Scenario -ceq 'A-foreign-bb') {
       Check ($r.Code -eq 0) "uninstall $round exits 0"
       Check (-not (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $marker)) "uninstall $round removed Suliko's copy and marker"
       Check (-not (Get-BbRegistry) -and -not (Get-Shortcuts)) "uninstall $round left no BB registration or shortcut"
+      Test-SulikoLinks $false "after uninstall $round"
       Check (Test-Sentinels) "uninstall $round kept all user sentinels"
       if ($round -eq 1) {
         # Leftovers of a clean uninstall must not be mistaken for a foreign BB.
@@ -301,6 +329,28 @@ if ($Scenario -ceq 'A-foreign-bb') {
         Check ($r.Code -eq 0) 'install after a clean uninstall exits 0'
       }
     }
+  } elseif ($Scenario -ceq 'J-space-in-path') {
+    Check ($target.Contains(' ')) 'precondition: the path has a space'
+    Check ((Get-BbRegistry).Contains("InstallLocation=$target")) "BB's installer registered the complete path"
+    # A path that was cut at a space would have put BB here.
+    $cut = @(for ($i = $target.IndexOf(' '); $i -ge 0; $i = $target.IndexOf(' ', $i + 1)) { $target.Substring(0, $i) })
+    Check (-not @($cut | Where-Object { Test-Path -LiteralPath $_ }).Count) 'nothing was written to a path that is cut at a space'
+    $r = Invoke-Setup (@('-DryRun') + $install[1..($install.Count - 1)])
+    Check ($r.Code -eq 4 -and $r.Flat.Contains('[suliko-installed]')) 'the check names the existing Suliko'
+    # What a double click does. Only programs of this installation are looked at and ended.
+    $own = { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$target\", [StringComparison]::OrdinalIgnoreCase) }) }
+    Start-Process -FilePath $sulikoLinks[0]
+    for ($i = 0; $i -lt 90 -and -not (& $own).Count; $i++) { Start-Sleep -Seconds 1 }
+    Check ((& $own).Count -gt 0) "the shortcut Suliko IDE starts Suliko's BB"
+    for ($i = 0; $i -lt 30 -and (& $own).Count; $i++) { & $own | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+    Check (-not (& $own).Count) 'BB is closed again'
+    Add-Sentinel (Join-Path $sulikoRoot 'UserData')
+    $r = Invoke-Setup @('-Uninstall')
+    Check ($r.Code -eq 0) 'uninstall exits 0'
+    Check (-not (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $marker) -and -not (Test-Path -LiteralPath (Join-Path $sulikoRoot 'UserSetup'))) 'uninstall removed all of Suliko'
+    Check (-not (Get-BbRegistry) -and -not (Get-Shortcuts)) 'uninstall left no BB registration or shortcut'
+    Test-SulikoLinks $false 'after the uninstall'
+    Check (Test-Sentinels) 'uninstall kept all user sentinels and UserData'
   } elseif ($Scenario -ceq 'F-bb-removed-by-user') {
     Add-Sentinel (Join-Path $sulikoRoot 'UserData')
     # What Windows Settings does: run the registered uninstall command.

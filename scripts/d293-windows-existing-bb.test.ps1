@@ -370,6 +370,88 @@ Test-Case 'uninstall-repointed' 'Uninstall' 'owned' $user 'registered-elsewhere'
 Test-Case 'uninstall-foreign-uninstall-string' 'Uninstall' 'owned' $splitUninstall 'registered-elsewhere'
 Test-Case 'uninstall-foreign-location' 'Uninstall' 'owned' $splitLocation 'registered-elsewhere'
 Test-Case 'uninstall-own-plus-all-users' 'Uninstall' 'owned' $ownPlusMachine 'registered-elsewhere'
+# Easy install: a profile folder with a space, the check before setup (-DryRun) and the shortcut "Suliko IDE".
+function Add-Result([string]$name, [string[]]$problems) {
+  if ($problems.Count) { $failed.Add($name); Write-Output "D293_UNIT $name FAIL $($problems -join ',')" } else { Write-Output "D293_UNIT $name PASS" }
+}
+function Test-Folder([string]$name, [string]$folder, [string]$expect) {
+  $local = Join-Path $env:RUNNER_TEMP "d293-path\$folder"
+  # .NET, because PowerShell's own path handling could already change such a name.
+  $cache = "\\?\$local\SulikoIDE\Cache"
+  [IO.Directory]::CreateDirectory($cache) | Out-Null
+  [IO.File]::WriteAllText("$cache\.suliko-managed-bb-0.49.0-x64.exe.sha256", 'not a Suliko record')
+  try {
+    $env:LOCALAPPDATA = $local
+    $text = & pwsh -NoProfile -NonInteractive -File $setupReal -Install -AllowUnsignedVerified 2>&1 | Out-String
+    $code = $LASTEXITCODE
+  } finally { $env:LOCALAPPDATA = $originalLocal }
+  $problems = @()
+  if ($code -eq 0) { $problems += 'exit-0' }
+  if (-not ($text -replace '[\s|]', '').Contains(($expect -replace '\s', ''))) { $problems += 'expected-text-missing' }
+  Add-Result $name $problems
+}
+Test-Folder 'path-with-spaces' 'David K\Local App  Data' 'Unowned cache asset refused'
+Test-Folder 'path-georgian-with-space' 'დავით კ' 'Unowned cache asset refused'
+Test-Folder 'path-no-break-space' "David$([char]0xa0)K" 'NSIS target path has an unsupported character'
+function Test-DryRun([string]$name, [scriptblock]$prepare, [int]$expectCode, [string[]]$expectIds) {
+  $script:index++
+  $local = Join-Path $env:RUNNER_TEMP "d293 dry run $($script:index)"
+  $target = Join-Path $local 'SulikoIDE\InstalledBB'; $userBb = Join-Path $local 'Programs\bb'
+  New-Item -ItemType Directory -Path $userBb -Force | Out-Null
+  [IO.File]::WriteAllText((Join-Path $userBb 'bb.exe'), 'synthetic user bb')
+  $problems = @()
+  try {
+    & $prepare $target $userBb
+    $before = Get-State $local
+    $env:LOCALAPPDATA = $local
+    $text = & pwsh -NoProfile -NonInteractive -File $setupReal -DryRun 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $env:LOCALAPPDATA = $originalLocal
+    # The runner's own Node.js can be any version: that one is listed, but does not count here.
+    $ids = @([regex]::Matches($text, '(?m)^\d+\. \[([a-z-]+)\]') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notlike 'node-*' })
+    if ($code -ne $expectCode) { $problems += "exit-$code" }
+    if (($ids -join ',') -cne ($expectIds -join ',')) { $problems += "ids-$($ids -join '+')" }
+    if (-not $text.Contains('PREVIEW ONLY') -or -not $text.Contains("SULIKO_PREFLIGHT problems=$($expectIds.Count) ")) { $problems += 'summary-missing' }
+    if ((Get-State $local) -cne $before) { $problems += 'state-changed' }
+  } finally { $env:LOCALAPPDATA = $originalLocal; Clear-Fake }
+  Add-Result $name $problems
+}
+Test-DryRun 'dry-run-clean' $noReg 0 @()
+Test-DryRun 'dry-run-user-bb' $user 4 @('registered-elsewhere')
+Test-DryRun 'dry-run-user-shortcut' $userDesktopLink 4 @('shortcut-not-suliko')
+Test-DryRun 'dry-run-all-at-once' { param($t, $u) & $user $t $u; New-Item -ItemType Directory -Path $t, (Join-Path (Split-Path $t -Parent) 'Cache') -Force | Out-Null
+  [IO.File]::WriteAllText((Join-Path (Split-Path $t -Parent) 'Cache\bb-0.49.0-x64.exe'), 'not BB') } 4 @('registered-elsewhere', 'suliko-installed', 'cache-unusable')
+& {
+  # The product's own functions, with the two variables that suliko-setup.ps1 gives them.
+  $installRoot = Join-Path $env:RUNNER_TEMP 'd293 დავით\SulikoIDE'; $installTarget = Join-Path $installRoot 'InstalledBB'
+  $said = [Collections.Generic.List[string]]::new()
+  function Write-RefusalText([string[]]$Lines) { $said.AddRange($Lines) }
+  . (Join-Path $PSScriptRoot 'suliko-shortcut.ps1')
+  $links = @(Get-SulikoShortcutLinks); $problems = @()
+  if ($links.Count -ne 2 -or @($links | Where-Object { Test-Path -LiteralPath $_ }).Count) { throw 'D293 runner not clean: Suliko IDE shortcut' }
+  try {
+    Set-Link $desktopLink "$env:SystemRoot\notepad.exe"; $bb = (Get-FileHash -LiteralPath $desktopLink).Hash
+    foreach ($round in 1, 2) { Add-SulikoShortcut | Out-Null; foreach ($link in $links) { if ((Get-SulikoShortcutState $link) -cne 'own') { $problems += "not-own-$round" } } }
+    if ($said.Count) { $problems += 'unexpected-text' }
+    Remove-SulikoShortcut
+    if (@($links | Where-Object { Test-Path -LiteralPath $_ }).Count) { $problems += 'not-removed' }
+    # The user's own shortcut with this name, an unreadable one and one to another launcher stay as they are.
+    foreach ($make in { Set-Link $links[0] "$env:SystemRoot\notepad.exe" }, { [IO.File]::WriteAllText($links[0], 'not a shortcut') },
+      { Initialize-SulikoShortcut
+        [SulikoShortcut.Link]::Save($links[0], (Get-SulikoShell), '-NoProfile -File "C:\another\launch-suliko.ps1"', 'C:\', 'C:\x.exe', 'x') }) {
+      & $make
+      $hash = (Get-FileHash -LiteralPath $links[0]).Hash; $said.Clear()
+      if ((Get-SulikoShortcutState $links[0]) -cne 'foreign') { $problems += 'foreign-not-seen' }
+      Add-SulikoShortcut | Out-Null; Remove-SulikoShortcut
+      if (-not (Test-Path -LiteralPath $links[0]) -or (Get-FileHash -LiteralPath $links[0]).Hash -cne $hash) { $problems += 'foreign-changed' }
+      if ($said.Count -ne 4) { $problems += 'foreign-not-named' }
+      if (Test-Path -LiteralPath $links[1]) { $problems += 'second-left' }
+      [IO.File]::Delete($links[0])
+    }
+    if ((Get-FileHash -LiteralPath $desktopLink).Hash -cne $bb) { $problems += 'bb-shortcut-changed' }
+  } finally { foreach ($link in @($links) + $desktopLink) { [IO.File]::Delete($link) } }
+  Add-Result 'suliko-shortcut' $problems
+}
 if ($failed.Count) { throw "D293 unit fixtures failed: $($failed.Count)" }
 Write-Output 'D293_UNIT_REFUSAL_FIXTURES=PASS'
 # Expected refusals leave a nonzero child exit code; only the assertions decide.
