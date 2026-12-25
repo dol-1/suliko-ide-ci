@@ -16,6 +16,7 @@ on:
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 jobs:
@@ -69,7 +70,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm --prefix tests/parity ci --ignore-scripts --no-audit --no-fund
       - name: Verify/install official AppImage, launch, live SEC02 and Hello, clean owned stage
         shell: bash
         run: |

@@ -16,6 +16,7 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 concurrency:
   group: d161-linux-native-published-${{ github.ref }}
@@ -56,7 +57,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm --prefix tests/parity ci --ignore-scripts --no-audit --no-fund
       - name: Check Linux native source parses before security negatives
         shell: bash
         run: |

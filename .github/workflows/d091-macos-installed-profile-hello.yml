@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm --prefix tests/parity ci --ignore-scripts --no-audit --no-fund
       - name: Official fixed-SHA DMG mount, user-app install, code-sign check, GUI liveness and cleanup
         shell: bash
         run: |
