@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
+import {installable} from "./rc2-candidate.mjs";
 import {waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {createTiming} from "./d230-first15-metrics.mjs";
@@ -27,8 +28,13 @@ const userData=path.join(sub,"UserData"),setupRoot=path.join(sub,"UserSetup");
 const data=userData,official=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
  mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):
  path.join(home,".local","share","suliko-ide","bb-x86_64.AppImage");
-const archive=path.join(root,"d166-verified-candidate","suliko-hello-v0.1.0-rc.1.tar.gz");
 const pinFile=path.join(workspace,"marketplace","rc","EXPECTED_SHA.candidate");
+// The published rc.1, or the reviewed later candidate that D165_CANDIDATE names. The digest always
+// comes from the record of this commit, never from the archive or from the workflow.
+const chosen=installable(e.D165_CANDIDATE??"0.1.0-rc.1",fs.readFileSync(pinFile,"utf8")),isRc1=chosen.version==="0.1.0-rc.1";
+const archive=path.join(root,isRc1?"d166-verified-candidate":"rc2-verified-candidate",chosen.file);
+// D230 describes the tagged rc.1 only.
+if(!isRc1&&e.D230_REHEARSAL==="1")fail("d230-rehearsal-is-for-rc1-only");
 let d230Clock=process.hrtime.bigint();
 const started=Date.now(),d230Points={},
  markD230=stage=>{if(e.D230_REHEARSAL==='1')d230Points[stage]=Number((process.hrtime.bigint()-d230Clock)/1000000n)};
@@ -125,8 +131,7 @@ function nonlink(p){const s=fs.lstatSync(p);if(s.isSymbolicLink())fail("linked-p
   }catch{}
   console.log("D256_D202_UNINSTALLER stage="+stage+" status="+status);
  }
-const pluginData=fs.readFileSync(pinFile,"utf8");
-const digest=/^sha256=([a-f0-9]{64})$/m.exec(pluginData)?.[1];
+const digest=chosen.digest;
 if(!digest||!fs.existsSync(archive)||!nonlink(archive).isFile()||sha(archive)!==digest)
  fail("same-run-d166-pinned-candidate-mismatch");
 let server=null,app=null,bbPath=null,installed=false,sourceHash="";
@@ -182,6 +187,11 @@ try{
   fail("d165-setup-did-not-report-success");
  if(!nonlink(official).isFile())fail("d165-gui-not-installed");
  if(!nonlink(path.join(setupRoot,".suliko-owned-v1")).isFile())fail("d165-ownership-marker-missing");
+ // The installed plugin is the chosen candidate, not another one that setup would accept.
+ if(!setupOut.includes("D165_CANDIDATE_SHA256="+digest)||
+  JSON.parse(fs.readFileSync(path.join(setupRoot,"candidate","suliko-hello","package.json"),"utf8")).version!==chosen.version)
+  fail("d165-another-candidate-installed");
+ console.log("D165_INSTALLED_CANDIDATE="+chosen.version);
  // D298: the real pinned "bb-app env set" must have saved the opt-out.
  if(JSON.parse(fs.readFileSync(path.join(data,"env.json"),"utf8")).env?.BB_TELEMETRY!=="false")
   fail("d298-persisted-telemetry-opt-out-missing");
@@ -301,7 +311,7 @@ try{
  // D198: inspect the SAME actually installed own CLI and live OS TCP socket
  // state, never a fixture, user shell or Remote. Bundle contains allowlist only.
  const doctor=path.join(workspace,'scripts','suliko-doctor.mjs');
- const bundle=path.join(root,'d198-owned-doctor-redacted.json');
+ const bundle=path.join(root,isRc1?'d198-owned-doctor-redacted.json':'d198-owned-doctor-redacted-'+chosen.version+'.json');
  const d230Canary='D230_NOT_A_CREDENTIAL_SYNTHETIC_CANARY';
   if(e.D230_REHEARSAL==='1')env.D230_SYNTHETIC_CANARY=d230Canary;
   const safeReport=JSON.parse(shell(process.execPath,[doctor,'--live','--bundle',bundle],
@@ -379,7 +389,7 @@ try{
     console.log('D230_SYNTHETIC_TAG_HELLO_DOCTOR_BUNDLE_OWNED_UNINSTALL=PASS os='+os);
   }
  if(e.GITHUB_STEP_SUMMARY)fs.appendFileSync(e.GITHUB_STEP_SUMMARY,
-  "D165 candidate SHA256 "+sourceHash+" from SAME D166 public runner run; real one-command owned GUI + published CLI strict SEC02/Hello + installed native GUI + user-owned uninstall, elapsed "+setupSeconds+"s; synthetic CI only. D170 existing foreign and user BB data hash-preserved; no RC tag, signed SEC04 or beta.\n");
+  "D165 candidate "+chosen.version+" SHA256 "+sourceHash+" from SAME public runner run; real one-command owned GUI + published CLI strict SEC02/Hello + installed native GUI + user-owned uninstall, elapsed "+setupSeconds+"s; synthetic CI only. D170 existing foreign and user BB data hash-preserved; no RC tag, signed SEC04 or beta.\n");
 }catch(err){
  console.error("D165_FAIL_CLOSED category="+(err?.category||"native-user-setup"));
  process.exitCode=1;

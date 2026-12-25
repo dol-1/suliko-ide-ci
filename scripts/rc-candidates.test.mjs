@@ -13,14 +13,19 @@ const RC2="0.1.0-rc.2",C="a".repeat(40),D="b".repeat(64);
 const rc1={version:"0.1.0-rc.1",tag:"refs/tags/suliko-hello/v0.1.0-rc.1",status:"reviewed",
  sourceCommit:"1c7470934ab694ce69ac92e70de300d6f6c50743",
  digest:"8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a",bbRange:">=0.49.0 <0.49.1"};
-const withRc2=over=>validateCandidates([rc1,{...candidate(RC2),...over}]);
+// Every test names the whole state that it means, so the committed status can move on without a test change.
+const REVIEW="https://gitlab.com/dol-1-group/suliko-ide/-/issues/1#note_1";
+const RESERVED={status:"reserved",tag:null,sourceCommit:null,digest:null,review:null};
+const building=(sourceCommit=C)=>({...RESERVED,status:"building",sourceCommit});
+const reviewed=(digest=D,over)=>({...building(),status:"reviewed",digest,review:REVIEW,...over});
+const withRc2=over=>validateCandidates([rc1,{...candidate(RC2),...RESERVED,...over}]);
 test("rc.1 record is byte for byte the published candidate and comes first",()=>{
  assert.deepEqual(rcCandidates()[0],rc1);
 });
 test("rc.2 without a digest is refused; only its exact reviewed digest is accepted",()=>{
- for(const list of [withRc2({status:"reserved",sourceCommit:null,digest:null}),withRc2({status:"building",sourceCommit:C,digest:null})])
+ for(const list of [withRc2(RESERVED),withRc2(building())])
   for(const d of [D,null,undefined,"",rc1.digest])assert.equal(laterReviewedCandidate(d,list),undefined);
- const list=withRc2({status:"reviewed",sourceCommit:C,digest:D});
+ const list=withRc2(reviewed());
  assert.equal(laterReviewedCandidate(D,list).version,RC2);
  for(const d of ["c".repeat(64),D.toUpperCase(),D.slice(1),rc1.digest,null])assert.equal(laterReviewedCandidate(d,list),undefined);
 });
@@ -28,19 +33,38 @@ test("a status without its pins, or pins without their status, is refused",()=>{
  for(const [status,sourceCommit,digest] of [["reviewed",C,null],["reviewed",null,D],["reviewed",C,"0".repeat(64)],["reviewed",C,D.toUpperCase()],
   ["reviewed","0".repeat(40),D],["building",null,null],["building",C,D],["reserved",C,null],["reserved",null,D],["reserved",null,undefined],
   ["approved",C,D],["toString",C,D]])
-  assert.throws(()=>withRc2({status,sourceCommit,digest}),/status-does-not-match-pins/,status+" "+sourceCommit+" "+digest);
- assert.throws(()=>withRc2({status:"reviewed",sourceCommit:C,digest:rc1.digest}),/duplicate-digest/);
+  for(const review of [null,REVIEW])
+   assert.throws(()=>withRc2({status,sourceCommit,digest,review}),/status-does-not-match-pins/,status+" "+sourceCommit+" "+digest);
+ assert.throws(()=>withRc2(reviewed(rc1.digest)),/duplicate-digest/);
  assert.throws(()=>validateCandidates([rc1,rc1]),/duplicate-version/);
  assert.throws(()=>withRc2({tag:rc1.tag}),/malformed-candidate/);
  for(const v of ["0.1.0-rc.3","0.1.0","","__proto__"])assert.throws(()=>candidate(v),/unknown-candidate/,v);
  assert.throws(()=>buildableCandidate(rc1.version),/not-approved-for-building/);
+});
+test("reviewed needs a reference to the independent review, and only then can a public tag exist",()=>{
+ const note="https://gitlab.com/dol-1-group/suliko-ide/-/";
+ for(const good of [REVIEW,note+"work_items/36#note_12",note.replace("suliko-ide/","suliko-ide-ci/")+"merge_requests/374#note_9"])
+  assert.equal(laterReviewedCandidate(D,withRc2(reviewed(D,{review:good}))).review,good);
+ for(const bad of [null,undefined,"","yes","TODO",note+"issues/1",note+"issues/1#note_",note+"issues/0#note_1",REVIEW+"\n",REVIEW+" ",
+  REVIEW.replace("https","http"),REVIEW.replace("gitlab.com","gitlab.com.example.org"),REVIEW.replace("dol-1-group","other")])
+  assert.throws(()=>withRc2(reviewed(D,{review:bad})),/status-does-not-match-review/,String(bad));
+ for(const early of [RESERVED,building()])for(const review of [REVIEW,undefined,""])
+  assert.throws(()=>withRc2({...early,review}),/status-does-not-match-review/,early.status+" "+review);
+ assert.throws(()=>validateCandidates([{...rc1,review:REVIEW}]),/status-does-not-match-review/,"rc.1 stays as published");
+ const tag="refs/tags/suliko-hello/v"+RC2;
+ for(const early of [RESERVED,building()])assert.throws(()=>withRc2({...early,tag}),/tag-before-review/,early.status);
+ assert.equal(withRc2(reviewed(D,{tag})).at(-1).tag,tag);
+ for(const bad of [undefined,"",tag+"0"])assert.throws(()=>withRc2(reviewed(D,{tag:bad})),/malformed-candidate/,String(bad));
 });
 test("marketplace catalogs name rc.1, never a candidate that is not reviewed",()=>{
  const read=f=>fs.readFileSync(path.join(repo,"marketplace",f),"utf8");
  for(const f of ["rc/marketplace.json","marketplace.beta-preview.json"])
   assert.equal(JSON.parse(read(f)).plugins[0].source.git.range,rc1.version,f);
  for(const f of fs.readdirSync(path.join(repo,"marketplace"),{recursive:true}).filter(f=>f.endsWith(".json")))
-  for(const [version] of read(f).matchAll(/0\.1\.0-rc[\w.]*/g))assert.equal(candidate(version).status,"reviewed",f+" "+version);
+  for(const [version] of read(f).matchAll(/0\.1\.0-rc[\w.]*/g)){
+   assert.equal(candidate(version).status,"reviewed",f+" "+version);
+   assert.ok(candidate(version).tag,"a catalog publishes, so the tag must be public: "+f+" "+version);
+  }
 });
 // A copy of the scripts in which only the rc.2 record can be replaced; the rest is the real code.
 function copy(t){
@@ -50,7 +74,7 @@ function copy(t){
  const pristine=fs.readFileSync(path.join(dir,"rc-candidates.mjs"),"utf8"),line=/ \{version:"0\.1\.0-rc\.2"[\s\S]*?\},\n/;
  assert.match(pristine,line);
  return {tmp,scripts,record:over=>fs.writeFileSync(path.join(scripts,"rc-candidates.mjs"),
-  pristine.replace(line," "+JSON.stringify({...candidate(RC2),...over})+",\n"))};
+  pristine.replace(line," "+JSON.stringify({...candidate(RC2),...RESERVED,...over})+",\n"))};
 }
 const manifest=(version,bb)=>JSON.stringify({name:"bb-plugin-suliko-hello",version,
  engines:{bb,bbPluginSdk:">=0.6.132 <0.6.133"},devDependencies:{"@get-bb/plugin-sdk":"0.6.132"}});
@@ -77,12 +101,15 @@ test("packer: rc.1 by default; rc.2 only from its recorded, unmodified commit",{
  assert.equal(pack(),"0.1.0-rc.1");
  const head=commit(candidate(RC2).bbRange);
  assert.match(pack(),/unreviewed source or BB SDK pin/);
- assert.match(pack(rc2),/not-approved-for-building/,"reserved, as committed");
+ // As committed: no build of a source that the record does not name, whatever its status is by now.
+ assert.match(pack(rc2),candidate(RC2).status==="reserved"?/not-approved-for-building/:/not the recorded candidate source/);
+ f.record(RESERVED);
+ assert.match(pack(rc2),/not-approved-for-building/,"reserved");
  assert.match(pack("--candidate=0.1.0-rc.3"),/unknown-candidate/);
  for(const mode of ["--candidate","--candidate=","--rc2"])assert.match(pack(mode),/unknown mode/,mode);
- f.record({status:"building",sourceCommit:C});
+ f.record(building());
  assert.match(pack(rc2),/not the recorded candidate source/);
- f.record({status:"building",sourceCommit:head});
+ f.record(building(head));
  assert.equal(pack(rc2),RC2);
  fs.writeFileSync(path.join(hello,"f0"),"changed");
  assert.match(pack(rc2),/not the recorded candidate source/);
@@ -132,20 +159,24 @@ test("setup: rc.2 refused without its reviewed digest, a wrong digest refused, r
  const {f,one,two,mixed,oneAs2,pin,install}=setup(t);
  pin(one.sha);
  assert.equal(install(one),"accepted");
- assert.equal(install(two),unpinned,"reserved, as committed");
- f.record({status:"building",sourceCommit:C});
+ assert.equal(install(two),unpinned,"as committed: this archive is not a reviewed one");
+ f.record(RESERVED);
+ assert.equal(install(two),unpinned,"reserved");
+ f.record(building());
  assert.equal(install(two),unpinned,"building");
- f.record({status:"reviewed",sourceCommit:C,digest:D});
+ f.record(reviewed());
  assert.equal(install(two),unpinned,"another digest is the reviewed one");
  assert.equal(install(two,D),"refused: candidate-digest-mismatch","claimed digest is not the archive's");
- f.record({status:"reviewed",sourceCommit:C,digest:two.sha});
+ f.record(reviewed(two.sha,{review:null}));
+ assert.equal(install(two),"refused: candidate-source-not-reviewed","its digest, but no independent review");
+ f.record(reviewed(two.sha));
  assert.equal(install(two),"accepted");
  assert.equal(install(one),"accepted","rc.1 stays accepted beside rc.2");
- f.record({status:"reviewed",sourceCommit:C,digest:mixed.sha});
+ f.record(reviewed(mixed.sha));
  assert.equal(install(mixed),"unreviewed-candidate-manifest","rc.2 digest with an rc.1 manifest");
  pin(oneAs2.sha);
  assert.equal(install(oneAs2),"unreviewed-candidate-manifest","rc.1 pin with an rc.2 manifest");
- f.record({status:"reviewed",sourceCommit:C,digest:two.sha});
+ f.record(reviewed(two.sha));
  pin("UNSET");assert.equal(install(two),unpinned,"damaged rc.1 pin");
  pin(one.sha,"broken");assert.equal(install(two),unpinned,"damaged rc.1 commit pin");
 });
@@ -160,7 +191,7 @@ fs.openSync=(p,...a)=>{if(p===${JSON.stringify(one.file)}&&++n===2)fs.copyFileSy
 test("setup: a damaged record refuses every install with the normal message, and uninstall still works",{skip},t=>{
  const {f,one,two,pin,run,install}=setup(t);
  pin(one.sha);
- for(const over of [{status:"reviewed",sourceCommit:C,digest:null},{status:"reviewed",sourceCommit:C,digest:two.sha,tag:null},{status:"approved"},{version:null}]){
+ for(const over of [reviewed(null),reviewed(two.sha,{tag:"refs/tags/other"}),reviewed(two.sha,{review:"none"}),{status:"approved"},{version:null}]){
   f.record(over);
   for(const a of [one,two])assert.equal(install(a),"refused: candidate-source-not-reviewed",JSON.stringify(over));
   for(const mode of ["--check-uninstall","--uninstall"]){

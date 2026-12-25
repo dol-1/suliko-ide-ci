@@ -119,6 +119,9 @@ try{
   .or(page.getByRole("button",{name:/suliko hello/i})).first();
  await expect(nav).toBeVisible({timeout:60000});
  console.log("D174_GUI_SAFE_STAGE=hello-nav-visible");
+ // BB draws the entry it remembers before the plugin's frontend is loaded. Until then the entry is
+ // aria-busy and BB drops a click on it.
+ await expect(nav).not.toHaveAttribute("aria-busy","true",{timeout:60000});
  await nav.click();
  const panel=page.getByLabel("Suliko Hello panel");
  await expect(panel).toBeVisible({timeout:30000});

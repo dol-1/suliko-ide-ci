@@ -8,31 +8,39 @@ import crypto from "node:crypto";
 import {execFileSync,spawn,spawnSync} from "node:child_process";
 import http from "node:http";
 import {fileURLToPath} from "node:url";
-import {closure,ENTRIES,NAME,readBundle,readTar,writeTar} from "./pilot-bundle.mjs";
-import {RC1_DIGEST} from "./d166-rc1-source.mjs";
+import {CANDIDATE,closure,ENTRIES,NAME,readBundle,readTar,writeTar} from "./pilot-bundle.mjs";
+import {RC1_DIGEST,RC1_TAG} from "./d166-rc1-source.mjs";
+import {candidate as recorded} from "./rc-candidates.mjs";
 import {matchBranch,matchPath,readPushTrigger} from "./d217-affected-workflows.mjs";
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),win=process.platform==="win32";
 const sha=b=>crypto.createHash("sha256").update(b).digest("hex");
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"pilot bundle ")));
 test.after(()=>fs.rmSync(base,{recursive:true,force:true}));
 const env=over=>({...process.env,...over});
+const RC1="0.1.0-rc.1",RC2="0.1.0-rc.2",REVIEW="https://gitlab.com/dol-1-group/suliko-ide/-/issues/1#note_1";
 function tarball(name,version){
  const at=path.join(base,name),src=path.join(at,"suliko-hello");fs.mkdirSync(src,{recursive:true});
  fs.writeFileSync(path.join(src,"package.json"),JSON.stringify({name:"bb-plugin-suliko-hello",version,
-  engines:{bb:">=0.49.0 <0.49.1",bbPluginSdk:">=0.6.132 <0.6.133"},devDependencies:{"@get-bb/plugin-sdk":"0.6.132"}}));
+  engines:{bb:recorded(version).bbRange,bbPluginSdk:">=0.6.132 <0.6.133"},devDependencies:{"@get-bb/plugin-sdk":"0.6.132"}}));
  for(let i=0;i<10;i++)fs.writeFileSync(path.join(src,"f"+i),name);
  execFileSync("tar",["-czf","c.tar.gz","suliko-hello"],{cwd:at});
  return path.join(at,"c.tar.gz");
 }
-// A repository with the real scripts in which only the rc.1 digest is replaced by that of a stand-in archive.
-function repository(name){
+// A repository with the real scripts in which only the digest of the bundled candidate is replaced by that of
+// a stand-in archive, and for rc.2 the rest of its record. selected: the one line that chooses the candidate.
+function repository(name,selected=CANDIDATE){
  const root=path.join(base,name),git=(...a)=>execFileSync("git",["-c","user.name=t","-c","user.email=t@example.invalid","-c","commit.gpgsign=false",...a],{cwd:root,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
  for(const d of ["scripts","marketplace","config"])fs.cpSync(path.join(repo,d),path.join(root,d),{recursive:true});
  const readme="docs/release/pilot-bundle-readme.md";
  fs.mkdirSync(path.join(root,"docs/release"),{recursive:true});fs.copyFileSync(path.join(repo,readme),path.join(root,readme));
- const file=tarball(name+"-candidate","0.1.0-rc.1"),digest=sha(fs.readFileSync(file));
+ const file=tarball(name+"-candidate",selected),digest=sha(fs.readFileSync(file));
  const edit=(f,change)=>{const p=path.join(root,f),old=fs.readFileSync(p,"utf8"),now=change(old);assert.notEqual(now,old,f);fs.writeFileSync(p,now)};
- for(const f of ["scripts/rc-candidates.mjs","marketplace/rc/EXPECTED_SHA.candidate"])edit(f,s=>s.replaceAll(RC1_DIGEST,digest));
+ const rc2=over=>edit("scripts/rc-candidates.mjs",s=>s.replace(/ \{"?version"?:"0\.1\.0-rc\.2"[\s\S]*?\},\n/,()=>" "+JSON.stringify({...recorded(RC2),
+  status:"reserved",tag:null,sourceCommit:null,digest:null,review:null,...over})+",\n"));
+ const line=v=>'export const CANDIDATE="'+v+'";\n',select=v=>{if(v!==CANDIDATE)edit("scripts/pilot-bundle.mjs",s=>s.replace(line(CANDIDATE),line(v)))};
+ select(selected);
+ if(selected===RC1)for(const f of ["scripts/rc-candidates.mjs","marketplace/rc/EXPECTED_SHA.candidate"])edit(f,s=>s.replaceAll(RC1_DIGEST,digest));
+ else rc2({status:"reviewed",sourceCommit:"a".repeat(40),digest,review:REVIEW});
  const commit=()=>{git("add","-A");git("commit","-qm","x");return git("rev-parse","HEAD")};
  git("init","-q");git("config","core.autocrlf","false");commit();
  let n=0;
@@ -46,7 +54,7 @@ function repository(name){
   const out=path.join(base,name+"-"+n+++".tar"),r=cli(["--build",candidate,out],over,umask);
   return {...r,out,bytes:fs.existsSync(out)?fs.readFileSync(out):null};
  };
- return {root,git,edit,commit,file,digest,build,check:f=>cli(["--check",f])};
+ return {root,git,edit,rc2,commit,file,digest,build,check:f=>cli(["--check",f])};
 }
 const main=repository("main"),first=main.build();
 assert.equal(first.status,0,first.stderr);
@@ -92,19 +100,42 @@ test("a changed bundle is refused: one byte, a file, the manifest, an added or r
   m.set(setup,evil);m.set("MANIFEST.json",Buffer.from(JSON.stringify(doc,null,1)+"\n"));
  }),/not-the-bundle-of-this-commit/);
 });
-test("no bundle from a modified checkout, with an unreviewed candidate, or with rc.2 before its review",()=>{
- const f=repository("refuse"),two=tarball("two","0.1.0-rc.2"),digest=sha(fs.readFileSync(two));
+test("no bundle from a modified checkout, with an unreviewed or unselected candidate, or with rc.2 before its review",()=>{
+ const f=repository("refuse",RC1),two=tarball("two",RC2),digest=sha(fs.readFileSync(two)),commit="a".repeat(40);
  const refused=(why,candidate)=>{const r=f.build(candidate);assert.equal(r.status,1);assert.match(r.stderr,why);assert.equal(r.bytes,null)};
  refused(/candidate-not-reviewed/,two);
- const old=/(version:"0\.1\.0-rc\.2".*status:)"\w+"(,\s*sourceCommit:)[^,]+(,digest:)[^,]+/;
- const status=(s,c,d)=>{f.edit("scripts/rc-candidates.mjs",t=>t.replace(old,`$1"${s}"$2${c}$3${d}`));f.commit()};
- status("building",JSON.stringify("a".repeat(40)),"null");refused(/candidate-not-reviewed/,two);
- status("reviewed",JSON.stringify("a".repeat(40)),JSON.stringify("b".repeat(64)));refused(/candidate-not-reviewed/,two);
- status("reviewed",JSON.stringify("a".repeat(40)),JSON.stringify(digest));
+ const status=over=>{f.rc2(over);f.commit()};
+ f.edit("scripts/pilot-bundle.mjs",s=>s.replace('CANDIDATE="'+RC1+'"','CANDIDATE="'+RC2+'"'));f.commit();
+ refused(/candidate-not-reviewed/,two);refused(/candidate-not-selected/);
+ status({status:"building",sourceCommit:commit});refused(/candidate-not-reviewed/,two);
+ status({status:"reviewed",sourceCommit:commit,digest:"b".repeat(64),review:REVIEW});refused(/candidate-not-reviewed/,two);
+ status({status:"reviewed",sourceCommit:commit,digest});refused(/status-does-not-match-review/,two);
+ status({status:"reviewed",sourceCommit:commit,digest,review:REVIEW});
  const ok=f.build(two);assert.equal(ok.status,0,ok.stderr);
  assert.equal(readBundle(ok.bytes).manifest.candidate.path,"candidate/suliko-hello-v0.1.0-rc.2.tar.gz");
+ f.edit("scripts/pilot-bundle.mjs",s=>s.replace('CANDIDATE="'+RC2+'"','CANDIDATE="'+RC1+'"'));f.commit();
+ refused(/candidate-not-selected/,two);
  f.edit("marketplace/rc/EXPECTED_SHA.candidate",t=>t.replace(f.digest,"c".repeat(64)));
  refused(/checkout-is-modified/);f.commit();refused(/candidate-source-not-reviewed/);
+});
+test("the bundle names a public tag only if there is one, and the BB versions of its own candidate",()=>{
+ const look=(name,version,tag)=>{
+  const f=repository(name,version);
+  if(tag){f.rc2({status:"reviewed",sourceCommit:"a".repeat(40),digest:f.digest,review:REVIEW,tag});f.commit()}
+  const r=f.build();assert.equal(r.status,0,r.stderr);
+  const {members,manifest}=readBundle(r.bytes);
+  return {c:manifest.candidate,readme:members.get("README.md").toString("utf8")};
+ };
+ const one=look("tagged",RC1);
+ assert.equal(one.c.tag,RC1_TAG);assert.equal(one.c.origin,undefined);
+ assert.ok(one.readme.includes("Suliko Hello `0.1.0-rc.1`: public tag / საჯარო ტეგი `suliko-hello/v0.1.0-rc.1`, commit `"+one.c.sourceCommit+"`"));
+ assert.equal(one.readme.split("BB 0.49.0;").length+one.readme.split("BB 0.49.0-ზე მუშაობს").length,4);
+ const two=look("untagged",RC2);
+ assert.equal(two.c.tag,null);assert.match(two.c.origin,/^No public tag or release\. Built from sourceCommit;/);assert.equal(two.c.sourceCommit,"a".repeat(40));
+ assert.ok(two.readme.includes("Suliko Hello `0.1.0-rc.2`: no public tag, for the owner's own trial only; built from commit"));
+ assert.ok(two.readme.includes("commit-იდან `"+two.c.sourceCommit+"`")&&!two.readme.includes("suliko-hello/v")&&!two.readme.includes("rc.1"));
+ assert.ok(two.readme.includes("works only on BB 0.49.0 / 0.52.0;")&&two.readme.includes("მხოლოდ BB 0.49.0 / 0.52.0-ზე მუშაობს;"));
+ assert.equal(look("published",RC2,"refs/tags/suliko-hello/v0.1.0-rc.2").c.tag,"refs/tags/suliko-hello/v0.1.0-rc.2");
 });
 
 // The computed file list.
@@ -274,11 +305,25 @@ test("the workflow builds rc.1 exactly as the reviewed D293 job does, and compar
  assert.ok(theirs.length>1000);assert.equal(plain(job(flow,"candidate")),plain(theirs));
  const compare=job(flow,"compare");
  assert.ok(compare.includes('cmp -- "$a" "$b"')&&compare.includes('--check "$a"')&&job(flow,"bundle").includes("build: [a, b]"));
- for(const m of flow.matchAll(/uses: (\S+)/g))assert.match(m[1],/@[a-f0-9]{40}$/);
+ // One workflow of this same commit is called, and every other action is pinned.
+ const uses=[...flow.matchAll(/uses: (\S+)/g)].map(m=>m[1]),local=uses.filter(u=>u.startsWith("./"));
+ assert.deepEqual(local,["./.github/workflows/rc2-candidate.yml"]);
+ for(const u of uses.filter(u=>!local.includes(u)))assert.match(u,/@[a-f0-9]{40}$/);
  assert.equal(flow.split("actions/checkout@").length,flow.split("persist-credentials: false").length);
  for(const m of flow.matchAll(/runs-on: (.*)/g))assert.match(m[1],/^(ubuntu-24\.04|\$\{\{ matrix\.os \}\})$/);
  assert.ok(flow.includes("        os: [ubuntu-24.04, windows-2025]\n"));
  assert.doesNotMatch(flow,/continue-on-error|\|\| true|secrets\./);
+});
+test("the one line in pilot-bundle.mjs decides which built candidate is bundled",()=>{
+ assert.ok(job(flow,"rc2").includes("    uses: ./.github/workflows/rc2-candidate.yml\n    with:\n      pilot_only: true\n"));
+ const bundle=job(flow,"bundle");
+ assert.match(bundle,/^    needs: \[candidate, rc2\]$/m);
+ assert.ok(bundle.includes('version="$(node scripts/pilot-bundle.mjs --candidate)"\n')&&bundle.includes("VERSION: ${{ steps.which.outputs.version }}\n"));
+ for(const [version,name] of [[RC1,"pilot-candidate"],[RC2,"rc2-verified-candidate"]])
+  assert.ok(bundle.includes("        if: steps.which.outputs.version == '"+version+"'\n        with:\n          name: "+name+"\n"),version);
+ assert.ok(bundle.includes('--build "$RUNNER_TEMP/candidate/suliko-hello-v$VERSION.tar.gz" '));
+ const r=spawnSync(process.execPath,[path.join(repo,"scripts","pilot-bundle.mjs"),"--candidate"],{encoding:"utf8"});
+ assert.equal(r.stdout,CANDIDATE+"\n");assert.ok([RC1,RC2].includes(CANDIDATE));
 });
 test("signing needs every check, signs the compared bytes, and verifies as the published command does",()=>{
  const sign=job(flow,"attest");
@@ -297,7 +342,7 @@ test("nothing in the workflows can create a release or tag, and every bundled fi
  assert.doesNotMatch(flow,/gh release|gh api|git (?:tag|push)|contents: write|packages: write|action-gh-release|create-release|^  (?:release|schedule):/m);
  const on=readPushTrigger(flow);
  for(const branch of ["main","fix/x","feat/x","cc/x"])assert.ok(matchBranch(branch,on),branch);
- const own=["scripts/pilot-bundle.mjs","scripts/pilot-bundle.test.mjs","docs/release/pilot-bundle-readme.md","docs/release/PILOT-BUNDLE.md",FLOW];
+ const own=["scripts/pilot-bundle.mjs","scripts/pilot-bundle.test.mjs","docs/release/pilot-bundle-readme.md","docs/release/PILOT-BUNDLE.md",".github/workflows/rc2-candidate.yml",FLOW];
  const loaded=readBundle(first.bytes).manifest.files.map(f=>f.path).filter(p=>p!=="README.md"&&!p.startsWith("candidate/"));
  for(const f of [...own,...loaded])assert.ok(matchPath(f,on.paths),f);
 });

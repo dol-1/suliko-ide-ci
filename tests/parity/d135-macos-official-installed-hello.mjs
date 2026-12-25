@@ -47,6 +47,9 @@ app=await _electron.launch({executablePath:resolve(bin),args:["--proxy-server=ht
  const hello=page.getByRole("link",{name:/suliko hello/i})
    .or(page.getByRole("button",{name:/suliko hello/i})).first();
  await expect(hello).toBeVisible({timeout:45000});
+ // BB draws the entry it remembers before the plugin's frontend is loaded. Until then the entry is
+ // aria-busy and BB drops a click on it.
+ await expect(hello).not.toHaveAttribute("aria-busy","true",{timeout:45000});
  await hello.click();
  await expect(page.getByLabel("Suliko Hello panel")).toBeVisible({timeout:20000});
  console.log("D135_OFFICIAL_INSTALLED_MACOS_HELLO_PANEL=PASS");

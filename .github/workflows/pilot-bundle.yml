@@ -12,6 +12,7 @@ on:
       - 'docs/release/pilot-bundle-readme.md'
       - 'docs/release/PILOT-BUNDLE.md'
       - '.github/workflows/d293-windows-existing-bb-gate.yml'
+      - '.github/workflows/rc2-candidate.yml'
       - '.github/workflows/pilot-bundle.yml'
   workflow_dispatch:
 concurrency:
@@ -75,8 +76,13 @@ jobs:
           path: ${{ runner.temp }}/d166-output/suliko-hello-v0.1.0-rc.1.tar.gz
           if-no-files-found: error
           retention-days: 1
+  # Builds nothing until scripts/pilot-bundle.mjs is switched to rc.2 in its one line.
+  rc2:
+    uses: ./.github/workflows/rc2-candidate.yml
+    with:
+      pilot_only: true
   bundle:
-    needs: candidate
+    needs: [candidate, rc2]
     if: github.repository == 'dol-1/suliko-ide-ci'
     strategy:
       fail-fast: false
@@ -92,21 +98,36 @@ jobs:
         with:
           node-version: '22.19.0'
           package-manager-cache: false
+      - name: Which candidate this commit bundles
+        id: which
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node scripts/pilot-bundle.mjs --candidate)"
+          [[ "$version" =~ ^0\.1\.0-rc\.[12]$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: steps.which.outputs.version == '0.1.0-rc.1'
         with:
           name: pilot-candidate
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: steps.which.outputs.version == '0.1.0-rc.2'
+        with:
+          name: rc2-verified-candidate
           path: ${{ runner.temp }}/candidate
       - name: Build the bundle on its own runner; b has another time zone, locale and umask
         shell: bash
         env:
           VARIANT: ${{ matrix.build }}
+          VERSION: ${{ steps.which.outputs.version }}
         run: |
           set -euo pipefail
           if [[ "$VARIANT" == b ]]; then
             export TZ=Pacific/Kiritimati LC_ALL=C.UTF-8
             umask 077
           fi
-          node scripts/pilot-bundle.mjs --build "$RUNNER_TEMP/candidate/suliko-hello-v0.1.0-rc.1.tar.gz" "$RUNNER_TEMP/suliko-pilot-bundle.tar"
+          node scripts/pilot-bundle.mjs --build "$RUNNER_TEMP/candidate/suliko-hello-v$VERSION.tar.gz" "$RUNNER_TEMP/suliko-pilot-bundle.tar"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: pilot-bundle-${{ matrix.build }}
@@ -183,7 +204,7 @@ jobs:
           PILOT_REQUIRE: '1'
         run: node --test scripts/pilot-bundle.test.mjs
   # The bundle is made from the commit of this run, so GitHub's standard provenance is true for it.
-  # The manifest inside names the other commit: the rc.1 source of the candidate.
+  # The manifest inside names the other commit: the source of the candidate.
   attest:
     needs: [compare, native]
     if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/main'
