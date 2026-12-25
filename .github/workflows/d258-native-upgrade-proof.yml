@@ -1,0 +1,135 @@
+name: D258 real BB plugin upgrade and rollback through suliko-setup --upgrade, 3OS (NO release)
+on:
+  push:
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d258-native-upgrade-proof.yml'
+      - 'scripts/d258-native-upgrade-proof.mjs'
+      - 'scripts/d258-native-upgrade-proof.test.mjs'
+      - 'scripts/d258-plugin-upgrade.mjs'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d165-setup-args.mjs'
+      - 'scripts/rc-candidates.mjs'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-stage-linux.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d258-native-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      # rc.1, the old version, is immutable: build its tagged source.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Unit tests of the proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d258-native-upgrade-proof.test.mjs
+      - name: Build the pinned rc.1 and the test-only rc.2 and throwing rc.3 candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          for source in "$GITHUB_WORKSPACE/rc1-source" "$GITHUB_WORKSPACE"; do
+            (
+              cd "$source/plugins/suliko-hello"
+              pnpm install --frozen-lockfile --ignore-scripts
+              pnpm run typecheck
+              pnpm test
+              pnpm run build
+            )
+          done
+          old="$RUNNER_TEMP/d258-old"
+          head="$RUNNER_TEMP/d258-head"
+          mkdir -m 700 "$old" "$head"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$old"
+          (
+            cd "$old"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$old/rc1.tar" suliko-hello
+          )
+          gzip -n "$old/rc1.tar"
+          pinned="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$old/rc1.tar.gz" | cut -d' ' -f1)" = "$pinned"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$head" --head
+          node scripts/d258-native-upgrade-proof.mjs prepare "$old/rc1.tar.gz" "$head" "$RUNNER_TEMP/d258-candidates"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d258-test-candidates
+          path: ${{ runner.temp }}/d258-candidates/
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: build
+    if: github.repository == 'dol-1/suliko-ide-ci' && needs.build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      BB_TELEMETRY: 'false'
+    steps:
+      # Fixed BB ports lie in the automatic client port range; reserve them before anything connects.
+      - name: Reserve the fixed BB ports against automatic client use
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38906-38907
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38906-38907"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d258-test-candidates
+          path: ${{ runner.temp }}/d258-candidates
+      - name: Real installed BB, product upgrade, forced failure, rollback and uninstall
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d258-native-upgrade-proof.test.mjs
+          node scripts/d258-native-upgrade-proof.mjs native "$RUNNER_TEMP/d258-candidates"
+  fan_in:
+    needs: [build, native]
+    if: always() && github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BUILD: ${{ needs.build.result }}
+      NATIVE: ${{ needs.native.result }}
+    steps:
+      - name: Require the build and all three native jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BUILD" = success
+          test "$NATIVE" = success
+          echo 'D258 real BB upgrade and rollback through the product passed on 3 systems with test-only candidates; no release or approval of rc.2.' >> "$GITHUB_STEP_SUMMARY"
