@@ -2,20 +2,37 @@
 // Suliko Doctor D-059: OFFLINE SYNTHETIC fixture verifier.
 // This preview never touches user credentials, BB runtime, local devices or home directories.
 import { readFileSync, writeFileSync } from "node:fs";
-import { collectOwnedLiveDoctor } from "./d198-doctor-live.mjs";
+import { collectOwnedLiveDoctor, OWNED_PLUGIN_IDS } from "./d198-doctor-live.mjs";
+import { readTested } from "./d113-tested-bb.mjs";
 
 const guarded = ["account-pool", "bb--mcp", "connect", "bb--connect-next", "memory"];
-const owned = ["suliko-hello", "suliko-remote-panel"];
+const owned = OWNED_PLUGIN_IDS;
 const allowedState = new Set(["enabled", "disabled", "absent"]);
-function inspect(source) {
+// Only canonical numeric version components. Arbitrary pre-release strings are
+// untrusted text and could carry short secret markers.
+const numericVersion = value => typeof value === "string" && value.length <= 18
+  && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(value) ? value : "unknown";
+// D113 record of tested BB versions. A warning only: it never changes status or exit code.
+function bbCompat(runningVersion) {
+  let testedVersions = [];
+  try { testedVersions = readTested(); } catch { /* record not readable: "unknown", no error text */ }
+  const status = runningVersion === "unknown" || !testedVersions.length ? "unknown"
+    : testedVersions.includes(runningVersion) ? "tested" : "untested";
+  return { status, runningVersion, testedVersions };
+}
+function warnBbCompat({ status, runningVersion, testedVersions }) {
+  const list = testedVersions.join(", ");
+  if (status === "untested") process.stderr.write(
+    "WARNING: BB " + runningVersion + " is running. Suliko tested only BB " + list + ". BB does not load Suliko Hello on an untested version. This warning blocks nothing.\n" +
+    "გაფრთხილება: გაშვებულია BB " + runningVersion + ". Suliko შემოწმებულია მხოლოდ BB-ის ამ ვერსიებზე: " + list + ". შეუმოწმებელ ვერსიაზე BB არ უშვებს Suliko Hello-ს. ეს გაფრთხილება არაფერს ბლოკავს.\n");
+  if (status === "unknown") process.stderr.write(
+    "WARNING: Suliko could not compare the running BB version with the tested ones" + (list ? " (" + list + ")" : "") + ".\n" +
+    "გაფრთხილება: Suliko-მ ვერ შეადარა BB-ის გაშვებული ვერსია შემოწმებულ ვერსიებს" + (list ? " (" + list + ")" : "") + ".\n");
+}
+function inspect(source, running) {
   // Construct ALL output from a constant-key allowlist. Never serialize source or errors.
   const valid = source !== null && typeof source === "object" && !Array.isArray(source) ? source : {};
-  // Only expose canonical numeric version components. Arbitrary pre-release
-  // strings are untrusted fixture text and could carry short secret markers.
-  const version = typeof valid.bbVersion === "string"
-    && valid.bbVersion.length <= 18
-    && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(valid.bbVersion)
-    ? valid.bbVersion : "unknown";
+  const version = numericVersion(valid.bbVersion);
   const listener = valid.listenerHost === "127.0.0.1" || valid.listenerHost === "::1" || valid.listenerHost === "localhost";
   const hardened = valid.profileHardened === true;
   const plugins = {};
