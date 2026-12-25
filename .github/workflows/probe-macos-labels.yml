@@ -1,0 +1,26 @@
+name: probe macOS labels
+on:
+  push:
+    branches: [probe/macos-labels]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-latest, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Report OS, architecture and native tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          command -v hdiutil codesign spctl
+          spctl --status || true
+          codesign --verify --strict /System/Applications/Calculator.app && echo CODESIGN_OK
+          spctl --assess --type execute -v /System/Applications/Calculator.app || true
+          launchctl managername
