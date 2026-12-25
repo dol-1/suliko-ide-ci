@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {check,readTested,testedRange,testedVersions,write} from "./d113-tested-bb.mjs";
+import {candidate,RC1_VERSION} from "./rc-candidates.mjs";
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const record="config/bb-compat/recorded-newer-bb.json",manifest="plugins/suliko-hello/package.json",compat="plugins/suliko-hello/version-compat.ts";
 function copy(t){
@@ -49,9 +50,9 @@ test("D113 only exact, ascending releases that start with the one setup installs
 test("D113 gates that build this Hello use the check; what setup installs stays rc.1",()=>{
  for(const f of ["qa01-parity-run","d065-dual-clean-repro","d085-release-dry-run","d065-bundle-preflight","d065-attested-preview","d112-bb-upgrade-measure"])
   assert.match(fs.readFileSync(path.join(repo,".github/workflows",f+".yml"),"utf8"),/^ +node scripts\/d113-tested-bb\.mjs --check$/m,f);
- for(const f of ["d165-user-provision.mjs","d166-package-candidate.mjs"])
-  assert.ok(fs.readFileSync(path.join(repo,"scripts",f),"utf8").includes('">=0.49.0 <0.49.1"'),f);
+ assert.equal(candidate(RC1_VERSION).bbRange,">=0.49.0 <0.49.1");
+ assert.ok(fs.readFileSync(path.join(repo,"scripts/d165-user-provision.mjs"),"utf8").includes("mp.engines?.bb!==reviewed.bbRange)"));
  // The packer runs only on the CI runner, so its condition is held here: rc.1 keeps its own range.
  assert.ok(fs.readFileSync(path.join(repo,"scripts/d166-package-candidate.mjs"),"utf8")
-  .includes('\n manifest.engines?.bb!==(mode==="--head"?testedRange(root):">=0.49.0 <0.49.1")||\n'));
+  .includes('\n manifest.engines?.bb!==(mode==="--head"?testedRange(root):packed.bbRange)||\n'));
 });

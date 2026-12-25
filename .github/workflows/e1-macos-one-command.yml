@@ -7,17 +7,10 @@ on:
   workflow_call:
   push:
     branches: ['feat/**', 'fix/**', 'cc/**']
+    # D-157 calls this file through e1-setup-3os on the same head; a direct run only repeats it.
+    # The former path list lives there; scripts/d152-workflow-expression-check.test.mjs guards it.
     paths:
       - '.github/workflows/e1-macos-one-command.yml'
-      - 'scripts/verify-hardened.sh'
-      - 'scripts/d291-stock-startup-settled.mjs'
-      - 'scripts/d291-stock-startup-settled.test.mjs'
-      - 'scripts/d163-strict-native-plugin-state.mjs'
-      - 'config/hardened/.env.hardened'
-      - 'plugins/suliko-hello/**'
-      - 'tests/parity/d135-macos-official-installed-hello.mjs'
-      - 'scripts/suliko-setup.sh'
-      - 'scripts/d058-stage-portable.mjs'
   workflow_dispatch:
 permissions: read-all
 jobs:

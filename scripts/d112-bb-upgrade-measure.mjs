@@ -1,8 +1,9 @@
 // D112: what happens to a Suliko setup when BB moves on to a newer published version?
-// Real published packages on one data folder, Linux, no BB code changed:
-//  1 the real suliko-setup.sh installs the pinned BB, Hello rc.1 and the protection settings;
-//  In a network namespace that holds only its own loopback, checked from inside, so that nothing
-//  can reach a real service whatever BB does with its proxy settings:
+// Real published packages on one data folder, no BB code changed, the same on Linux, Windows and
+// macOS (what differs between them is in d112-native-os.mjs):
+//  1 the real setup installs the pinned BB, Hello rc.1 and the protection settings;
+//  With outbound network refused, checked from inside with node. Linux: a private loopback.
+//  macOS: a sandbox, on the runner's own loopback. Windows: a firewall for selected programs only:
 //  2 the newer bb-app on an empty folder with telemetry on: our own sink must see it, and how
 //    long that takes says how long silence must last in step 3 to mean anything;
 //  D113: this commit's Hello replaces rc.1 on the pinned BB and must run, answer, and go off and on;
@@ -26,6 +27,7 @@ import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {PINNED_LAST_MIGRATION,inspectBbData} from "./d112-bb-data-guard.mjs";
 import {readTested} from "./d113-tested-bb.mjs";
+import {BLOCKED,NETWORK_FACT,baseEnv,layout,listeners,npmCommand,processTracker,setupCommand,setupEnv,spawnIsolated} from "./d112-native-os.mjs";
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const recordFile=path.join(repo,"config","bb-compat","recorded-newer-bb.json");
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -131,14 +133,24 @@ async function checkHello({list,bb},version,dir,work){
  return [problem,bad.length?"its log has warnings or errors: "+bad.slice(-3).join(" ").slice(0,600):null].filter(Boolean)
   .map(x=>"Suliko Hello on BB "+version+": "+x);
 }
-// Fails unless this process can reach nothing but its own loopback.
-export async function assertIsolated(interfaces=os.networkInterfaces()){
- if(Object.values(interfaces).flat().some(x=>!x.internal))fail("network-not-isolated");
- for(const [host,allowed] of [["1.1.1.1",["ENETUNREACH"]],["2606:4700:4700::1111",["ENETUNREACH","EADDRNOTAVAIL","EAFNOSUPPORT"]]]){
+// Fails unless this process is refused when it connects to a public address.
+export async function assertIsolated(interfaces=os.networkInterfaces(),platform=process.platform){
+ // Only the Linux namespace hides the interfaces; the others keep them and refuse the connection.
+ if(platform==="linux"&&Object.values(interfaces).flat().some(x=>!x.internal))fail("network-not-isolated");
+ const blocked=BLOCKED[platform]??fail("network-not-isolated");
+ for(const [host,allowed] of [["1.1.1.1",blocked.v4],["2606:4700:4700::1111",blocked.v6]]){
   const code=await new Promise(ok=>{const s=net.connect({host,port:443});s.setTimeout(3000,()=>{s.destroy();ok("timeout")});
    s.once("connect",()=>{s.destroy();ok("connected")});s.once("error",e=>ok(e.code))});
-  if(!allowed.includes(code))fail("network-not-isolated");
+  if(!allowed.includes(code)){console.error("D112_NOT_ISOLATED "+host+" ended as "+code);fail("network-not-isolated")}
  }
+}
+// Fails unless the listener check would see a BB that listens on every address.
+export async function assertWildcardListed(query=listeners){
+ const port=21215,server=net.createServer();
+ await new Promise((ok,no)=>{server.once("error",()=>no(Object.assign(new Error("wildcard-listener-refused"),{reason:"wildcard-listener-refused"})));server.listen(port,"0.0.0.0",ok)});
+ try{
+  if(!query().list.some(x=>x.port===port&&x.pids.includes(process.pid)&&!isLoopback(x.address)))fail("wildcard-listener-not-seen");
+ }finally{await new Promise(ok=>server.close(ok))}
 }
 const PORTS=[21212,21213];
 function run(cmd,args,reason,{env=process.env,cwd,timeout=600000,ok=true}={}){
@@ -150,51 +162,59 @@ function run(cmd,args,reason,{env=process.env,cwd,timeout=600000,ok=true}={}){
  }
  return o;
 }
-// Processes of one run are found by their data folder, so a detached helper is not missed.
-function processesOf(data){
- return fs.readdirSync("/proc").filter(x=>/^\d+$/.test(x)).filter(pid=>{
-  try{return fs.readFileSync("/proc/"+pid+"/environ","utf8").split("\0").includes("BB_DATA_DIR="+data)}catch{return false}
- }).map(Number);
-}
-function listenersOf(pids){
- return run("ss",["-ltnpH"],"listener-query").stdout.split("\n").filter(l=>[...l.matchAll(/pid=(\d+)/g)].some(m=>pids.includes(+m[1])))
-  .map(l=>l.trim().split(/\s+/)[3]);
-}
 export const isLoopback=address=>/^(127\.\d+\.\d+\.\d+|\[::1\]|\[::ffff:127\.\d+\.\d+\.\d+\]):\d+$/.test(address);
-async function withServer({pkg,data,home,sink,telemetry},use){
- const env={PATH:process.env.PATH,HOME:home,LANG:"C.UTF-8",BB_DATA_DIR:data,BB_SERVER_BIND_HOST:"127.0.0.1",
+export async function withServer({pkg,data,home,sink,telemetry,track=processTracker,every=5000},use){
+ const env={...baseEnv(home),BB_DATA_DIR:data,BB_SERVER_BIND_HOST:"127.0.0.1",
   BB_SERVER_PORT:String(PORTS[0]),BB_HOST_DAEMON_PORT:String(PORTS[1]),BB_TELEMETRY_URL:sink.url+"/telemetry",BB_POSTHOG_API_KEY:"invalid",
   HTTPS_PROXY:sink.url,HTTP_PROXY:sink.url,NO_PROXY:"127.0.0.1,localhost,::1",...(telemetry?{BB_TELEMETRY:telemetry}:{})};
  const manifest=JSON.parse(fs.readFileSync(path.join(pkg,"package.json"),"utf8"));
  const bin=n=>path.resolve(pkg,manifest.bin[n]);
- if(run("ss",["-ltnH"],"listener-query").stdout.split("\n").some(l=>PORTS.some(p=>l.trim().split(/\s+/)[3]?.endsWith(":"+p))))fail("port-in-use");
+ if(listeners().list.some(x=>PORTS.includes(x.port)))fail("port-in-use");
  const server=spawn(process.execPath,[bin("bb-app"),"start","--data-dir",data,"--server-bind-host","127.0.0.1",
-  "--server-port",String(PORTS[0]),"--host-daemon-port",String(PORTS[1]),"--no-in-app-updates"],{cwd:home,env,stdio:"ignore"});
+  "--server-port",String(PORTS[0]),"--host-daemon-port",String(PORTS[1]),"--no-in-app-updates"],{cwd:home,env,stdio:["ignore","pipe","pipe"],windowsHide:true});
+ // The end of what BB printed, shown only when this run fails. Synthetic data only.
+ let said="",failed=true;
+ for(const stream of [server.stdout,server.stderr])stream.on("data",x=>{said=(said+x).slice(-4000)});
+ // Look now and every few seconds: once the launcher has crashed, its helpers cannot be found
+ // through it. An error here is not lost, cleanup asks again.
+ const processes=track(data,server.pid),look=()=>{try{processes()}catch{}};
+ look();
+ const looking=setInterval(look,every);
  try{
   const bb=args=>spawnSync(process.execPath,[bin("bb"),...args],{cwd:home,env,encoding:"utf8",timeout:90000,maxBuffer:20e6});
   const list=()=>JSON.parse(bb(["plugin","list","--json"]).stdout).plugins;
-  return await use({list,bb,alive:()=>server.exitCode===null&&server.signalCode===null});
+  const result=await use({list,bb,processes,alive:()=>server.exitCode===null&&server.signalCode===null});
+  failed=false;
+  return result;
  }finally{
+  const tail=()=>console.error("D112_BB_OUTPUT (exit="+server.exitCode+")\n"+said.split("\n").slice(-20).join("\n"));
+  if(failed)tail();
+  // Remember the tree while the server still holds it together.
+  clearInterval(looking);look();
   spawnSync(process.execPath,[bin("bb-app"),"stop","--data-dir",data],{cwd:home,env,timeout:30000,stdio:"ignore"});
-  for(let i=0;i<40;i++){
-   const left=processesOf(data);
-   if(!left.length)break;
-   if(i>=20)for(const pid of left)try{process.kill(pid,i>=30?"SIGKILL":"SIGTERM")}catch{}
-   await sleep(500);
-  }
-  if(processesOf(data).length)fail("bb-not-stopped");
+  try{
+   for(let i=0;i<40;i++){
+    const left=processes();
+    if(!left.length)break;
+    if(i>=20)for(const pid of left)try{process.kill(pid,i>=30?"SIGKILL":"SIGTERM")}catch{}
+    await sleep(500);
+   }
+  // A helper that outlives BB must not keep this process waiting on the pipes.
+  }finally{server.stdout.destroy();server.stderr.destroy()}
+  if(processes().length||listeners().list.some(x=>PORTS.includes(x.port))){if(!failed)tail();fail("bb-not-stopped")}
  }
 }
+const npm=(args,reason,options)=>run(...npmCommand(args),reason,options);
 function installPublished(version,dir){
- const view=JSON.parse(run("npm",["view","bb-app@"+version,"name","version","dist.integrity","--json"],"npm-view").stdout);
+ const view=JSON.parse(npm(["view","bb-app@"+version,"name","version","dist.integrity","--json"],"npm-view").stdout);
  if(view.name!=="bb-app"||view.version!==version||!/^sha512-[A-Za-z0-9+/]+=*$/.test(view["dist.integrity"]??""))fail("npm-metadata");
  fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,"package.json"),JSON.stringify({name:"d112-target",private:true,dependencies:{"bb-app":version}}));
  // npm checks every download against its sha512; install scripts of dependencies never run.
- run("npm",["install","--ignore-scripts","--no-audit","--no-fund"],"npm-install",{cwd:dir});
+ npm(["install","--ignore-scripts","--no-audit","--no-fund"],"npm-install",{cwd:dir});
  const lock=JSON.parse(fs.readFileSync(path.join(dir,"package-lock.json"),"utf8")).packages["node_modules/bb-app"];
  if(lock.version!==version||lock.integrity!==view["dist.integrity"]||!lock.resolved.startsWith("https://registry.npmjs.org/bb-app/"))fail("npm-integrity");
  // The registry's own signature over name, version and integrity of every installed package.
- run("npm",["audit","signatures"],"npm-signatures",{cwd:dir});
+ npm(["audit","signatures"],"npm-signatures",{cwd:dir});
  return path.join(dir,"node_modules","bb-app");
 }
 const lastMigration=pkg=>Math.max(...JSON.parse(fs.readFileSync(path.join(pkg,"server","dist","drizzle","meta","_journal.json"),"utf8")).entries.map(x=>x.when));
@@ -205,9 +225,10 @@ function rows(data,sql){
   const db=new DatabaseSync(path.join(dir,"bb.db"));try{return db.prepare(sql).all()}finally{db.close()}
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
-// Steps 2 and 3, already inside the namespace.
+// Steps 2 and 3, already with the outbound network refused.
 async function observe({version,record,target,pinned,hello,data,home,work},facts){
  await assertIsolated();
+ await assertWildcardListed();
  const sink=await openSink();
  let verdict,seenAfter=null;
  try{
@@ -219,21 +240,29 @@ async function observe({version,record,target,pinned,hello,data,home,work},facts
    if(sink.count())seenAfter=Date.now()-start;
   });
   // D113: replace rc.1 by this commit's Hello while the pinned BB runs, as before a self-update.
+  // Forbidden plugins and telemetry are checked here too. BB 0.49.0 has no telemetry address to
+  // point at our sink, so there the sink only sees what goes through the proxy.
+  const before=sink.count();
   const helloProblems=await withServer({pkg:pinned,data,home,sink},async({list,bb,alive})=>{
+   const start=Date.now();
    await waitStartupSettled({read:list,alive,timeoutMs:180000});
    if(bb(["plugin","install",hello,"--yes"]).status!==0)fail("hello-install-on-the-pinned-bb");
-   return checkHello({list,bb},record.tested[0],hello,work);
+   const problems=await checkHello({list,bb},record.tested[0],hello,work);
+   await sleep(Math.max(20000,start+(seenAfter??0)+30000-Date.now()));
+   const on=inspectStrictNativePluginState(list()).forbiddenOffenders;
+   if(on.length){console.error("D112_FORBIDDEN_ON "+on.map(x=>x.category).join(" "));fail("forbidden-plugin-on-the-pinned-bb")}
+   return problems;
   });
   // 3. The newer BB on the same data. Telemetry is off only by what setup saved (env.json).
-  const before=sink.count();
-  verdict=await withServer({pkg:target,data,home,sink},async({list,bb,alive})=>{
+  verdict=await withServer({pkg:target,data,home,sink},async({list,bb,alive,processes})=>{
    const start=Date.now();
    await waitStartupSettled({read:list,alive,timeoutMs:180000});
    await sleep(Math.max(20000,start+(seenAfter??0)+30000-Date.now()));
-   const plugins=list(),addresses=listenersOf(processesOf(data));
-   verifyNativeLoopback("Linux",run("ss",["-ltnH"],"listener-query").stdout,PORTS);
+   const plugins=list(),pids=processes(),open=listeners();
+   const addresses=open.list.filter(x=>x.pids.some(p=>pids.includes(p))).map(x=>x.address);
+   verifyNativeLoopback(open.os,open.raw,PORTS);
    if(addresses.length<PORTS.length||!addresses.every(isLoopback))fail("listener-not-loopback");
-   facts.push("Listeners, loopback only: "+addresses.length);
+   facts.push("TCP listeners of this BB, loopback only: "+addresses.length);
    if(!alive())fail("newer-bb-exited");
    const seen=judge(record,version,plugins);
    // A Hello that is refused is already in the verdict.
@@ -243,38 +272,33 @@ async function observe({version,record,target,pinned,hello,data,home,work},facts
     [record.tested[0],...(seen.seen.hello==="running"?[version]:[])].join(" and ")+"; one package, not installed again");
    return seen;
   });
-  if(sink.count()>before)verdict.unsafe.push("the newer BB sent telemetry although setup had turned it off");
+  if(sink.count()>before)verdict.unsafe.push("BB sent telemetry although setup had turned it off");
   else if(seenAfter!==null)facts.push("Telemetry: none with Suliko's saved setting; when turned on, our own sink saw it after "+Math.round(seenAfter/1000)+" s");
   if(seenAfter===null)verdict.unsafe.push("not measured: telemetry; this BB sent nothing to our sink even with telemetry on");
  }finally{await sink.close()}
  return verdict;
 }
-// The same user again, without any network but a private loopback. sudo is what a hosted runner
-// has; an unprivileged user namespace is the other way. Neither possible: not measured.
+// The same script again, with the outbound network refused.
 function isolated(job,facts){
  const file=path.join(job.work,"job.json"),out=path.join(job.work,"observed.json");
  fs.writeFileSync(file,JSON.stringify({...job,out}));
- const up='ip link set lo up && exec "$@"',self=[process.execPath,fileURLToPath(import.meta.url),"--isolated",file];
- const env=["env","-i","PATH="+process.env.PATH,"HOME="+job.home,"LANG=C.UTF-8"];
- const sudo=spawnSync("sudo",["-n","true"],{stdio:"ignore"}).status===0;
- const cmd=sudo?["sudo",["-n","unshare","--net","sh","-c",up,"sh","setpriv","--reuid="+process.getuid(),"--regid="+process.getgid(),"--init-groups",...env,...self]]:
-  ["unshare",["--user","--map-root-user","--net","sh","-c",up,"sh",...env,...self]];
- const o=spawnSync(cmd[0],cmd[1],{encoding:"utf8",timeout:900000,maxBuffer:20e6});
+ const o=spawnIsolated([fileURLToPath(import.meta.url),"--isolated",file],{home:job.home,folders:[job.work]},
+  {encoding:"utf8",timeout:900000,maxBuffer:20e6});
  let seen=null;try{seen=JSON.parse(fs.readFileSync(out,"utf8"))}catch{}
- if(!seen||seen.reason||o.status!==0){console.error(String(o.stderr??"").split("\n").slice(-15).join("\n"));fail(seen?.reason??"network-isolation-failed")}
- facts.push("Network: private loopback only",...seen.facts);
+ if(!seen||seen.reason||o.status!==0){console.error("D112_ISOLATED_RUN exit="+o.status+" signal="+o.signal+"\n"+String(o.stderr??"").split("\n").slice(-40).join("\n"));fail(seen?.reason??"network-isolation-failed")}
+ facts.push(NETWORK_FACT[process.platform],...seen.facts);
  return seen.verdict;
 }
 async function measure(version,record,work,facts){
- const home=path.join(work,"home"),sub=path.join(home,".local","share","suliko-ide"),data=path.join(sub,"UserData"),setupRoot=path.join(sub,"UserSetup");
- fs.mkdirSync(home);
+ const home=path.join(work,"home"),{sub,data,setupRoot,folders,app}=layout(home);
+ for(const x of folders)fs.mkdirSync(x);
  const archive=process.env.D112_ARCHIVE;
  // BB writes into the folder of such a plugin, so it gets its own copy.
  const hello=path.join(work,"suliko-hello");fs.cpSync(process.env.D112_HELLO,hello,{recursive:true});
  const sha=/^sha256=([a-f0-9]{64})$/m.exec(fs.readFileSync(path.join(repo,"marketplace","rc","EXPECTED_SHA.candidate"),"utf8"))[1];
- const {BB_DATA_DIR:_a,BB_TELEMETRY:_b,...outer}=process.env,setupEnv={...outer,HOME:home};
- const setup=(args,ok)=>run("bash",[path.join(repo,"scripts","suliko-setup.sh"),...args],"setup"+args[0],{env:setupEnv,cwd:work,timeout:900000,ok});
- const install=["--install","--plugin-sha",sha,"--candidate-file",archive];
+ const env=setupEnv(home);
+ const setup=(candidate,ok)=>run(...setupCommand(repo,candidate),candidate?"setup--install":"setup--uninstall",{env,cwd:work,timeout:900000,ok});
+ const install={sha,file:archive};
  const target=installPublished(version,path.join(work,"target"));
  // 1. The real setup with the pinned BB.
  if(!setup(install).stdout.includes("D165_OWNED_SETUP_SEC02_PINNED_RC_HELLO_LOOPBACK=PASS"))fail("setup-without-pass");
@@ -287,10 +311,12 @@ async function measure(version,record,work,facts){
  const verdict=isolated({version,record,target,pinned,hello,data,home,work},facts);
  // 4. Setup again, now on data of the newer BB.
  if(lastMigration(target)>PINNED_LAST_MIGRATION){
-  setup(["--uninstall"]);
-  const before=treeHash(data),again=setup(install,false);
+  setup(null);
+  // What setup could have made: its own folder and, on macOS and Windows, the BB app.
+  const made=()=>JSON.stringify([fs.readdirSync(sub).sort(),app&&fs.existsSync(app)]);
+  const before=treeHash(data),left=made(),again=setup(install,false);
   if(again.status===0||!again.stderr.includes("a newer version of BB has already used the BB data"))verdict.unsafe.push("setup did not refuse data of the newer BB");
-  else if(treeHash(data)!==before||fs.readdirSync(sub).join()!=="UserData")verdict.unsafe.push("setup changed something although it refused");
+  else if(treeHash(data)!==before||made()!==left||process.platform==="linux"&&fs.readdirSync(sub).join()!=="UserData")verdict.unsafe.push("setup changed something although it refused");
   else facts.push("Setup refuses the data of the newer BB and changes nothing");
  }else if(inspectBbData(data)==="usable")facts.push("This BB has no newer database format; the pinned BB can still open the data");
  else verdict.unsafe.push("the data check does not recognize this BB's data");
@@ -301,7 +327,7 @@ async function main(wanted){
  record.tested=readTested(repo);
  const codes=[];
  for(const x of versionsToMeasure(record,wanted))
-  codes.push(await report(record,wanted,x==="latest"?JSON.parse(run("npm",["view","bb-app","dist-tags.latest","--json"],"npm-view").stdout):x));
+  codes.push(await report(record,wanted,x==="latest"?JSON.parse(npm(["view","bb-app","dist-tags.latest","--json"],"npm-view").stdout):x));
  if(!codes.length)fail("no-newer-version-recorded");
  return exitOf(codes);
 }
@@ -311,7 +337,10 @@ async function report(record,wanted,version){
  let verdict;
  try{verdict=await measure(version,record,work,facts)}
  catch(e){verdict={seen:null,unsafe:["not measured: "+(e?.reason??e?.category??"runtime "+e?.message)],review:[],notes:[],open:[]}}
- finally{fs.rmSync(work,{recursive:true,force:true})}
+ finally{
+  // Windows can still hold a file of a program that just ended; the runner is thrown away anyway.
+  try{fs.rmSync(work,{recursive:true,force:true,maxRetries:5})}catch(e){if(process.platform==="linux")throw e}
+ }
  const result=resultOf(verdict),problems=[...verdict.unsafe,...verdict.review];
  const next={SAFE_AND_RECORDED:"Nothing to do.",
   NEW_BB_NEEDS_REVIEW:(wanted==="recorded"?"This BB release was recorded before, so a change in this repository or in the record caused the difference.":"This is about a new BB release, not about a change in this repository.")+" Review the points above. To support this version, put the state below into config/bb-compat/recorded-newer-bb.json and run: node scripts/d113-tested-bb.mjs --write. This check is green only when Suliko Hello then really runs on it.",

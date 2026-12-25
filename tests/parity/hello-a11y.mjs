@@ -1,3 +1,4 @@
+import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing} from './d249-keyboard-own-panels.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 // D066 Web-only accessibility audit against installed own Hello panel on stock BB.
@@ -44,6 +45,9 @@ try {
       await panel.waitFor({state:"visible",timeout:10000});
       const actual=await panel.getAttribute("aria-label");
       if(actual!==label)throw Error("Wrong panel locale/accessible label for "+lang);
+      await panel.getByRole("button").first().waitFor({state:"visible",timeout:15000});
+      await verifyOwnPanelKeyboard(page,panel,{id:"hello-"+lang});
+      await verifyHelloKeyboardPing(panel);
       const outcome=await new AxeBuilder({page}).include("section[aria-label]")
         .withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
       const critical=outcome.violations.filter(v=>v.impact==="critical");

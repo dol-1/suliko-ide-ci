@@ -1,0 +1,181 @@
+name: D-112 Suliko Hello on the tested BB versions (Windows and macOS, NO release)
+# The Linux D-112 check on the two other systems, with the same scripts and the same D113 record.
+# Only recorded releases are measured; the Linux schedule is what looks for a new BB.
+# Both: the published bb-app, not the app's GUI. BB calls its native Windows host alpha.
+# macOS runners are scarce: branch pushes measure Windows only and say so; main and a manual run
+# measure both. A skipped macOS job proves nothing (D247 lists it as "SKIPPED, not proven").
+on:
+  push:
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    paths:
+      - '.github/workflows/d112-bb-upgrade-native.yml'
+      - 'scripts/d112-bb-upgrade-measure.mjs'
+      - 'scripts/d112-bb-upgrade-measure.test.mjs'
+      - 'scripts/d112-native-os.mjs'
+      - 'scripts/d112-native-os.test.mjs'
+      - 'scripts/d112-bb-data-guard.mjs'
+      - 'scripts/d112-bb-data-check.sh'
+      - 'config/bb-compat/**'
+      - 'scripts/d113-tested-bb.mjs'
+      - 'scripts/d113-tested-bb.test.mjs'
+      - 'scripts/d166-package-candidate.mjs'
+      - 'scripts/d166-rc1-source.mjs'
+      - 'scripts/d166-rc1-source.test.mjs'
+      - 'plugins/suliko-hello/**'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-setup.ps1'
+      - 'scripts/d165-setup-args.mjs'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d215-rc-pin.mjs'
+      - 'scripts/rc-candidates.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d164-native-listener-guard.mjs'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d197-bb-cli-lock/**'
+      - '.gitattributes'
+      - 'marketplace/rc/EXPECTED_SHA.candidate'
+      - 'marketplace/rc/EXPECTED_SHA'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d112-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # Both packages are built once, on Linux, so that no macOS time goes into building them.
+  packages:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The exact opposite of the condition of the macos job.
+      - name: Say that this run does not measure macOS
+        if: github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '::notice title=macOS NOT measured::A branch push measures Windows only. Run this workflow by hand on the branch, or see the run on main.'
+          echo '**macOS was NOT measured in this run.** Only main pushes and manual runs measure it.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Verdict rules and what differs between the systems
+        run: node --test scripts/d112-bb-upgrade-measure.test.mjs scripts/d112-native-os.test.mjs scripts/d113-tested-bb.test.mjs
+      - name: Build the reviewed Hello candidate (same steps as D293) and require its pinned SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd rc1-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d166-stage"
+          out="$RUNNER_TEMP/d166-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello
+          )
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - name: Test and pack the Hello of this commit (never named rc.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d113-tested-bb.mjs --check
+          (
+            cd plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run typecheck
+            pnpm test
+            pnpm run build
+          )
+          mkdir -m 700 "$RUNNER_TEMP/d113-stage"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/d113-stage" --head
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d112-native-rc1
+          path: ${{ runner.temp }}/d166-output/suliko-hello-v0.1.0-rc.1.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: d112-native-head
+          path: ${{ runner.temp }}/d113-stage/suliko-hello
+          if-no-files-found: error
+          retention-days: 1
+  windows:
+    needs: packages
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d112-native-rc1
+          path: ${{ runner.temp }}/d112-rc1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d112-native-head
+          path: ${{ runner.temp }}/d113-stage/suliko-hello
+      - name: Pinned BB, then every newer tested BB on the same data
+        shell: bash
+        run: |
+          set -euo pipefail
+          export D112_ARCHIVE="$RUNNER_TEMP/d112-rc1/suliko-hello-v0.1.0-rc.1.tar.gz"
+          export D112_HELLO="$RUNNER_TEMP/d113-stage/suliko-hello"
+          node scripts/d112-bb-upgrade-measure.mjs recorded
+  # One macOS job for all versions: macOS runners are scarce.
+  macos:
+    needs: packages
+    if: github.repository == 'dol-1/suliko-ide-ci' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d112-native-rc1
+          path: ${{ runner.temp }}/d112-rc1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d112-native-head
+          path: ${{ runner.temp }}/d113-stage/suliko-hello
+      - name: Pinned BB, then every newer tested BB on the same data
+        shell: bash
+        run: |
+          set -euo pipefail
+          export D112_ARCHIVE="$RUNNER_TEMP/d112-rc1/suliko-hello-v0.1.0-rc.1.tar.gz"
+          export D112_HELLO="$RUNNER_TEMP/d113-stage/suliko-hello"
+          node scripts/d112-bb-upgrade-measure.mjs recorded

@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/d066-remote-mock-web-axe.yml'
       - 'tests/parity/remote-mock-a11y.mjs'
+      - 'tests/parity/d249-keyboard-own-panels*.mjs'
       - 'plugins/suliko-remote-panel/**'
   workflow_dispatch:
 permissions:

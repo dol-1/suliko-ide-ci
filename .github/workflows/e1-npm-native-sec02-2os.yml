@@ -4,12 +4,10 @@ on:
   push:
     # D291: same D256 shared refs, so a branch that changes this gate can prove it; paths kept.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # D-157 calls this file on the same head; a direct run only repeats it.
+    # The former path list lives there; scripts/d152-workflow-expression-check.test.mjs guards it.
     paths:
       - '.github/workflows/e1-npm-native-sec02-2os.yml'
-      - 'scripts/d153-published-npm-sec02-native.mjs'
-      - 'scripts/d291-stock-startup-settled.mjs'
-      - 'scripts/d291-stock-startup-settled.test.mjs'
-      - 'scripts/d163-strict-native-plugin-state.mjs'
   workflow_dispatch:
 concurrency:
   # Direct push and workflow_call share the ref; run_id keeps them from cancelling each other.

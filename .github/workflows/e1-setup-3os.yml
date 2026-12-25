@@ -10,21 +10,10 @@ on:
   push:
     # D256 shared feature refs; preserve original main eligibility and paths.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # D-157 calls this file on the same head; a direct run only repeats it.
+    # The former path list lives there; scripts/d152-workflow-expression-check.test.mjs guards it.
     paths:
-      - 'scripts/d202-exact-head-gate.mjs'
       - '.github/workflows/e1-setup-3os.yml'
-      - '.github/workflows/e1-windows-one-command.yml'
-      - '.github/workflows/e1-linux-one-command.yml'
-      - '.github/workflows/e1-macos-one-command.yml'
-      - 'scripts/suliko-setup.sh'
-      - 'scripts/suliko-setup.ps1'
-      - 'scripts/suliko-stage-linux.sh'
-      - 'scripts/verify-hardened.sh'
-      - 'plugins/suliko-hello/**'
-      - 'config/hardened/**'
-      - 'tests/parity/d129-windows-installed-desktop.mjs'
-      - 'tests/parity/d134-linux-installed-appimage.mjs'
-      - 'tests/parity/d135-macos-official-installed-hello.mjs'
   workflow_dispatch:
 permissions: read-all
 jobs:

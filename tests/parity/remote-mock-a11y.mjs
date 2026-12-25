@@ -1,3 +1,4 @@
+import {verifyOwnPanelKeyboard} from './d249-keyboard-own-panels.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 // E9 D066 installed own Remote MOCK panel, no Remote service/network/token.
@@ -40,6 +41,7 @@ try {
       if(actual!==panelLabel)throw Error("Wrong Remote MOCK panel locale label: "+lang);
       const link=panel.getByRole("link",{name:/approval|თანხმობის/i}).first();
       await link.waitFor({state:"visible",timeout:10000});
+      await verifyOwnPanelKeyboard(page,panel,{id:"remote-"+lang});
       const href=await link.getAttribute("href");
       const target=await link.getAttribute("target");
       const rel=await link.getAttribute("rel")??"";
