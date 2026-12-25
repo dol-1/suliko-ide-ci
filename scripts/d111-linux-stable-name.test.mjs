@@ -292,21 +292,32 @@ scenario("after a full setup suliko-bb-desktop is the setup's own launcher, and 
  f.fillCache();ok(f.install());f.putSetup("new");
  assert.equal(f.launch().stdout,"0.49.0|false|"+f.data+"|a b");
  // A setup that stopped half way has no launcher yet: BB is not opened without the protection.
- fs.unlinkSync(path.join(f.setup,"launch-suliko.sh"));
+ fs.unlinkSync(path.join(f.setup,"launch-suliko.sh"));fs.unlinkSync(path.join(f.setup,".suliko-owned-v1"));
  const r=f.launch();
- assert.notEqual(r.status,0);assert.equal(r.stdout,"");assert.match(r.stderr,/launch-suliko\.sh/);
- fs.rmSync(f.setup,{recursive:true});
+ assert.notEqual(r.status,0);assert.equal(r.stdout,"");
+ const folder="~/.local/share/suliko-ide/UserSetup; ",lines=r.stderr.trimEnd().split("\n");
+ assert.equal(lines.length,2,r.stderr);
+ assert.match(lines[0],/^BB was not started: Suliko's setup is not finished\./);assert.ok(lines[0].includes("move this folder to the Trash: "+folder+"then run the Suliko uninstall command, and run the same install command again."));
+ assert.match(lines[1],/^BB არ გაშვებულა: /);assert.ok(lines[1].includes("გადაიტანეთ ეს საქაღალდე სანაგვეში: "+folder+"შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება"));
+ // The named steps, one by one.
+ fs.renameSync(f.setup,path.join(f.home,"trash"));ok(f.uninstall());f.fillCache();ok(f.install());
  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
 });
 scenario("the D298 launcher of the stable name is replaced by an install and removed by an uninstall",f=>{
  const before='#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/'+stable+'" "$@"\n';
  f.fillCache();ok(f.install());
  const now=fs.readFileSync(f.link,"utf8");
- assert.notEqual(now,before);
- f.put(f.link,before,0o700);ok(f.install());
- assert.equal(fs.readFileSync(f.link,"utf8"),now);
- f.put(f.link,before,0o700);ok(f.uninstall());
- assert.equal(exists(f.link),false);assert.equal(exists(f.sub),false);
+ // Written for a short time: the same way to the setup's launcher, without a text of its own.
+ const silent='#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexport BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\nsetup="$HOME/.local/share/suliko-ide/UserSetup"\n'+
+  '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"\nexec "$HOME/.local/share/suliko-ide/'+stable+'" "$@"\n';
+ for(const text of [before,silent]){
+  f.fillCache();ok(f.install());
+  assert.notEqual(now,text);
+  f.put(f.link,text,0o700);ok(f.install());
+  assert.equal(fs.readFileSync(f.link,"utf8"),now);
+  f.put(f.link,text,0o700);ok(f.uninstall());
+  assert.equal(exists(f.link),false);assert.equal(exists(f.sub),false);
+ }
 });
 const {DatabaseSync}=await import("node:sqlite"),{PINNED_LAST_MIGRATION}=await import("./d112-bb-data-guard.mjs");
 // D112: BB's own data folder after a newer (1) or the same (0) BB used it.

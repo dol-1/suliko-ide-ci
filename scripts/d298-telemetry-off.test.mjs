@@ -33,6 +33,21 @@ test("D298 Windows user launcher sets telemetry off before starting bb.exe",()=>
  assert.ok(pin>=0&&pin<text.indexOf("\n& "),"BB_SERVER_BIND_HOST and BB_SERVER_URL must be set before launch");
 });
 
+// PowerShell's own rule: each of these characters ends a quoted text unless it is doubled.
+test("D298 Windows user launcher names the right folders for a profile with any quote character",()=>{
+ for(const quote of ["'","\u2018","\u2019","\u201a","\u201b"]){
+  const gui="C:\\Users\\O"+quote+"Brien\\bb.exe",data="C:\\Users\\O"+quote+"Brien\\data",text=launcherText(true,gui,data);
+  const read=start=>{
+   let out="",i=text.indexOf(start)+start.length;
+   const isQuote=c=>/['\u2018-\u201b]/.test(c??"");
+   assert.ok(isQuote(text[i++]));
+   for(;!isQuote(text[i])||isQuote(text[i+1]);i++){if(isQuote(text[i]))i++;assert.ok(i<text.length);out+=text[i]}
+   assert.equal(text[i+1],"\n","nothing follows the quoted text");
+   return out;
+  };
+  assert.equal(read("$env:BB_DATA_DIR="),data);assert.equal(read("\n& "),gui);
+ }
+});
 test("D298 macOS/Linux user launcher overrides an inherited opt-in",{skip:win},()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d298-"));
  try{

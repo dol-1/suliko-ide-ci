@@ -129,19 +129,18 @@ export function refusalText(state,mode,label){
  }
  return [en.join("\n"),ka.join("\n")];
 }
-// Setup with the plugin works with UserData, but suliko-bb-desktop, and BB opened directly, use
-// BB's own folder. Setup does not need that folder, so it warns there and goes on.
-// Only Linux has suliko-bb-desktop.
-export function warningText(state,label,linux=process.platform==="linux"){
+// Setup with the plugin works with UserData, and so do its launcher and, on Linux, suliko-bb-desktop.
+// Only BB opened directly uses BB's own folder. Setup does not need that folder, so it warns and goes on.
+export function warningText(state,label){
  const newer=state==="newer";
  return [
   "Warning: "+(newer?"a newer version of BB has already used the BB data in this folder: "+label:
    "Suliko could not find out whether a newer version of BB has used the BB data in this folder: "+label+" (reason: "+state+")")+
-  ". Setup goes on and does not touch that folder. The older BB 0.49.0 that Suliko installs cannot open data of a newer BB. So start it only with the launcher that setup names at the end, which uses Suliko's own data folder; do not open BB directly"+(linux?" or with suliko-bb-desktop":"")+". "+
+  ". Setup goes on and does not touch that folder. The older BB 0.49.0 that Suliko installs cannot open data of a newer BB. So start it only with the launcher that setup names at the end, which uses Suliko's own data folder; do not open BB directly. "+
   (newer?"For the data in that folder keep using the newer BB.":"If you have used a newer BB, keep using it for the data in that folder."),
   "გაფრთხილება: "+(newer?"ამ საქაღალდეში არსებული BB მონაცემები უკვე გამოიყენა BB-ის უფრო ახალმა ვერსიამ: "+label:
    "Suliko-მ ვერ დაადგინა, გამოიყენა თუ არა ამ საქაღალდეში არსებული BB მონაცემები BB-ის უფრო ახალმა ვერსიამ: "+label+" (მიზეზი: "+state+")")+
-  ". დაყენება გრძელდება და ამ საქაღალდეს არ ეხება. უფრო ძველი BB 0.49.0, რომელსაც Suliko აყენებს, უფრო ახალი BB-ის მონაცემებს ვერ ხსნის. ამიტომ ის მხოლოდ იმ გამშვებით გახსენით, რომელსაც დაყენება ბოლოს დაასახელებს: ის Suliko-ს საკუთარ მონაცემთა საქაღალდეს იყენებს. BB პირდაპირ"+(linux?" ან suliko-bb-desktop-ით":"")+" არ გახსნათ. "+
+  ". დაყენება გრძელდება და ამ საქაღალდეს არ ეხება. უფრო ძველი BB 0.49.0, რომელსაც Suliko აყენებს, უფრო ახალი BB-ის მონაცემებს ვერ ხსნის. ამიტომ ის მხოლოდ იმ გამშვებით გახსენით, რომელსაც დაყენება ბოლოს დაასახელებს: ის Suliko-ს საკუთარ მონაცემთა საქაღალდეს იყენებს. BB პირდაპირ არ გახსნათ. "+
   (newer?"ამ საქაღალდის მონაცემებისთვის გააგრძელეთ უფრო ახალი BB-ის გამოყენება.":"თუ უფრო ახალი BB გამოგიყენებიათ, ამ საქაღალდის მონაცემებისთვის გააგრძელეთ მისი გამოყენება.")];
 }
 // CLI: node d112-bb-data-guard.mjs user-data|default|default-warn [folder for a private copy].

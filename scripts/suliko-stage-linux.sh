@@ -32,16 +32,25 @@ link="$link_dir/suliko-bb-desktop"
 # wrapper, not a bare symlink. Its exact text is the ownership check.
 # After a setup with the plugin it hands over to that setup's own launcher, which uses
 # Suliko's UserData; BB's own data folder is then never opened. If that launcher is missing,
-# because the setup stopped half way, bash says so and BB does not start unprotected.
+# because the setup stopped half way, it says what to do and BB does not start unprotected.
 launcher="$(printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'export BB_SERVER_BIND_HOST=127.0.0.1' 'unset BB_SERVER_URL' \
   'setup="$HOME/.local/share/suliko-ide/UserSetup"' \
-  '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"' \
+  'if [[ -e "$setup" || -L "$setup" ]]; then' \
+  '  [[ ! -f "$setup/launch-suliko.sh" ]] || exec bash "$setup/launch-suliko.sh" "$@"' \
+  "  printf '%s\\n' \"BB was not started: Suliko's setup is not finished. If it is still running, wait until it ends. Otherwise move this folder to the Trash: ~/.local/share/suliko-ide/UserSetup; then run the Suliko uninstall command, and run the same install command again. Your BB data (UserData) is kept.\" \\" \
+  "    'BB არ გაშვებულა: Suliko-ს დაყენება ბოლომდე არ დასრულებულა. თუ ის ჯერ კიდევ მიმდინარეობს, დაიცადეთ დასრულებამდე. თუ არა, გადაიტანეთ ეს საქაღალდე სანაგვეში: ~/.local/share/suliko-ide/UserSetup; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თქვენი BB მონაცემები (UserData) შენარჩუნდება.' >&2" \
+  '  exit 1' 'fi' \
   "exec \"\$HOME/.local/share/suliko-ide/$app\" \"\$@\"")"
-# The text written before that, still recognized to replace or remove it.
+# The texts written before that, still recognized to replace or remove them.
 launcher_for() {
   printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' "exec \"\$HOME/.local/share/suliko-ide/$1\" \"\$@\""
 }
 previous_launcher="$(launcher_for "$app")"
+silent_launcher="$(printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'export BB_SERVER_BIND_HOST=127.0.0.1' 'unset BB_SERVER_URL' \
+  'setup="$HOME/.local/share/suliko-ide/UserSetup"' \
+  '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"' \
+  "exec \"\$HOME/.local/share/suliko-ide/$app\" \"\$@\"")"
+previous_link() { holds "$link" "$previous_launcher" || holds "$link" "$silent_launcher"; }
 # What Suliko staged up to D111, rc.1 included: recognized to move or remove it.
 old_stage="$stage_dir/$asset"
 old_owner="$stage_dir/.suliko-owned-stage-$asset.sha256"
@@ -76,7 +85,7 @@ check_layout() {
     ! occupied "$stage" || plain "$stage" || refuse 'Refusing a staged AppImage that is not a regular file'
   fi
   if occupied "$link"; then
-    { occupied "$owner" && { holds "$link" "$launcher" || holds "$link" "$previous_launcher"; }; } || { occupied "$old_owner" && old_link; } ||
+    { occupied "$owner" && { holds "$link" "$launcher" || previous_link; }; } || { occupied "$old_owner" && old_link; } ||
       refuse 'Refusing unrelated launcher'
   fi
   ! occupied "$old_stage" || check_sha "$old_stage" || refuse 'Refusing modified/unowned AppImage'
@@ -205,7 +214,7 @@ else
   rm -- "$temp"
   trap - EXIT
 fi
-if { occupied "$old_owner" && old_link; } || holds "$link" "$previous_launcher"; then rm -- "$link"; fi
+if { occupied "$old_owner" && old_link; } || previous_link; then rm -- "$link"; fi
 if ! occupied "$link"; then
   mkdir -p -- "$link_dir"
   temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"
