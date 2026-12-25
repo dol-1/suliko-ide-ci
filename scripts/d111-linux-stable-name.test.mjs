@@ -319,6 +319,34 @@ scenario("the D298 launcher of the stable name is replaced by an install and rem
   assert.equal(exists(f.link),false);assert.equal(exists(f.sub),false);
  }
 });
+// The CI gates keep their own literal copy of suliko-bb-desktop, so that a change of the text is
+// seen. This compares every copy with what staging writes now, before a long run does.
+const repoRoot=path.dirname(dir);
+function launcherCopies(){
+ const copies=[],flows=path.join(".github","workflows");
+ for(const file of [...fs.readdirSync(path.join(repoRoot,flows)).map(n=>path.join(flows,n)),path.join("scripts","d151-ci-e1-one-entry-linux.sh")]){
+  const text=fs.readFileSync(path.join(repoRoot,file),"utf8"),found=copies.length;
+  for(const m of text.matchAll(/^( *)cmp - "\$\w+" <<'EXPECTED_LAUNCHER'\n([\s\S]*?)^\1EXPECTED_LAUNCHER$/gm))
+   copies.push({file,text:m[2].split("\n").slice(0,-1).map(line=>{assert.ok(line.startsWith(m[1]),file+": "+line);return line.slice(m[1].length)+"\n"}).join("")});
+  // A copy written in any other form would escape this comparison.
+  assert.equal(text.split("unset BB_SERVER_URL").length-1,copies.length-found,file+": a launcher copy this test cannot read");
+ }
+ const file=path.join("scripts","d159-installed-gui-published-native.mjs");
+ const block=/const expectedLauncher=\[\n([\s\S]*?)\n  \]\.join\("\\n"\)\+"\\n";/.exec(fs.readFileSync(path.join(repoRoot,file),"utf8"));
+ assert.ok(block,file+": no expected launcher");
+ copies.push({file,text:block[1].split("\n").map(line=>{
+  const m=/^ *(".*"),$/.exec(line);assert.ok(m,file+": "+line);return JSON.parse(m[1])+"\n";
+ }).join("")});
+ return copies;
+}
+scenario("every literal copy of suliko-bb-desktop in the CI gates is what staging writes, byte for byte",f=>{
+ f.fillCache();ok(f.script("suliko-stage-linux.sh","--stage"));
+ const written=fs.readFileSync(f.link),copies=launcherCopies();
+ assert.deepEqual(copies.map(c=>path.basename(c.file)).sort(),["d058-linux-stage.yml","d084-e1-linux-user-install.yml",
+  "d091-linux-installed-profile-hello.yml","d099-linux-staging-preview.yml","d151-ci-e1-one-entry-linux.sh",
+  "d159-installed-gui-published-native.mjs","e1-linux-one-command.yml","e1-linux-published-npm-gui.yml"]);
+ for(const c of copies)assert.equal(c.text,written.toString("utf8"),c.file);
+});
 const {DatabaseSync}=await import("node:sqlite"),{PINNED_LAST_MIGRATION}=await import("./d112-bb-data-guard.mjs");
 // D112: BB's own data folder after a newer (1) or the same (0) BB used it.
 const bbData=(f,later)=>{
