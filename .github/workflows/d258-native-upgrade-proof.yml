@@ -10,6 +10,7 @@ on:
       - 'scripts/d165-user-provision.mjs'
       - 'scripts/d165-setup-args.mjs'
       - 'scripts/rc-candidates.mjs'
+      - 'scripts/d113-tested-bb.mjs'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
       - 'scripts/suliko-stage-linux.sh'
@@ -43,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           node --test scripts/d258-native-upgrade-proof.test.mjs
-      - name: Build the pinned rc.1 and the test-only rc.2 and throwing rc.3 candidates
+      - name: Build the pinned rc.1 and the test-only rc.98 and throwing rc.99 candidates
         shell: bash
         run: |
           set -euo pipefail

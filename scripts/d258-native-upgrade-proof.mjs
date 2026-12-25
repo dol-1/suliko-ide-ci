@@ -2,7 +2,8 @@
 // public CI runner. CI only: no release, tag or download of anything that setup does not pin.
 //   prepare <rc1 archive> <head stage> <out>   build the three test candidates
 //   native <candidate dir>                     install rc.1, upgrade, force a failure, uninstall
-// The repository reserves rc.2, so the product refuses it. "reviewed" for the test candidates is
+// The two new candidates have versions that no real one gets, so the product refuses them whatever
+// the status of rc.2 is by now. "reviewed" for the test candidates is
 // written only into a scratch copy of the product; this checkout and its refusal stay as they are.
 // The forced failure is a reviewed candidate whose plugin throws when BB loads it: the product's
 // own proof has to notice it and put the earlier version back. Nothing is injected into the product.
@@ -14,33 +15,34 @@ import {fileURLToPath} from "node:url";
 import {FORBIDDEN_IDS,inspectStrictNativePluginState,waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
+import {testedRange} from "./d113-tested-bb.mjs";
 import {bbInUse,UPGRADE_FOLDER} from "./d258-plugin-upgrade.mjs";
 import {proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 
 const fail=category=>{throw Object.assign(new Error(category),{category})};
 export const ARCHIVES=Object.freeze({
  old:"suliko-hello-v0.1.0-rc.1.tar.gz",
- next:"suliko-hello-v0.1.0-rc.2.tar.gz",
- broken:"suliko-hello-v0.1.0-rc.3.tar.gz",
+ next:"suliko-hello-v0.1.0-rc.98.tar.gz",
+ broken:"suliko-hello-v0.1.0-rc.99.tar.gz",
 });
-export const VERSIONS=Object.freeze({old:"0.1.0-rc.1",next:"0.1.0-rc.2",broken:"0.1.0-rc.3"});
+export const VERSIONS=Object.freeze({old:"0.1.0-rc.1",next:"0.1.0-rc.98",broken:"0.1.0-rc.99"});
 const digestOf=file=>crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const once=(text,part,to,category)=>{
  if(text.split(part).length!==2)fail(category);
  return text.replace(part,()=>to);
 };
 
-// The scratch copy of rc-candidates.mjs: rc.2 becomes reviewed and rc.3 is added, both test only.
-// A Windows checkout has CRLF line ends.
-export function testReviewedRecord(source,{commit,next,broken}){
+// The scratch copy of rc-candidates.mjs with rc.98 and rc.99 added as reviewed, both test only. The real
+// entries stay as they are. bbRange: what the head's own Hello declares. A Windows checkout has CRLF line ends.
+export function testReviewedRecord(source,{commit,next,broken},bbRange=testedRange()){
  if(!/^[a-f0-9]{40}$/.test(commit)||![next,broken].every(d=>/^[a-f0-9]{64}$/.test(d))||next===broken)
   fail("d258-bad-test-pins");
- const reserved=/\{version:"0\.1\.0-rc\.2",tag:"refs\/tags\/suliko-hello\/v0\.1\.0-rc\.2",status:"reserved",\s*sourceCommit:null,digest:null,bbRange:"([^"]+)"\},\r?\n\];/g;
- const found=[...source.matchAll(reserved)];
- if(found.length!==1)fail("d258-rc2-is-not-reserved-anymore");
- const entry=(version,digest)=>'{version:"'+version+'",tag:"refs/tags/suliko-hello/v'+version+'",status:"reviewed",sourceCommit:"'+
-  commit+'",digest:"'+digest+'",bbRange:"'+found[0][1]+'"},';
- return once(source,found[0][0],entry(VERSIONS.next,next)+"\n "+entry(VERSIONS.broken,broken)+"\n];","d258-record-shape");
+ if([VERSIONS.next,VERSIONS.broken].some(v=>source.includes(v)))fail("d258-test-version-is-taken");
+ const start=source.indexOf("\nconst record=["),end=source.indexOf("\n];",start);
+ if(start<0||end<0||source.indexOf("\nconst record=[",start+1)>=0)fail("d258-record-shape");
+ const entry=(version,digest)=>"\n "+JSON.stringify({version,tag:"refs/tags/suliko-hello/v"+version,status:"reviewed",sourceCommit:commit,digest,
+  review:"https://gitlab.com/dol-1-group/suliko-ide/-/issues/1#note_1",bbRange})+",";
+ return source.slice(0,end)+entry(VERSIONS.next,next)+entry(VERSIONS.broken,broken)+source.slice(end);
 }
 export function withVersion(manifestText,version){
  const manifest=JSON.parse(manifestText);
@@ -283,13 +285,13 @@ async function native(candidates){
   await refusedOrRolledBack(stage,product,upgradeArgs("0".repeat(64),archives.next),EXPECT.wrongDigest,digest.old,VERSIONS.old);
   stage="rc1-forced-failure";
   await refusedOrRolledBack(stage,product,upgradeArgs(digest.broken,archives.broken),EXPECT.rolledBack,digest.old,VERSIONS.old);
-  stage="upgrade-rc2";
+  stage="upgrade-next";
   const gui=digestOf(official);
   step(stage,setup(product,upgradeArgs(digest.next,archives.next)),EXPECT.upgraded);
   if(digestOf(official)!==gui)fail("d258-upgrade-changed-bb");
   kept(digest.next);
   await proveActive(VERSIONS.next,stage,projectKept);
-  stage="rc2-forced-failure";
+  stage="next-forced-failure";
   await refusedOrRolledBack(stage,product,upgradeArgs(digest.broken,archives.broken),EXPECT.rolledBack,digest.next,VERSIONS.next);
   stage="launcher-telemetry";
   await proveLauncherTelemetryOff({launcher,official,data,ports,env,scratch});

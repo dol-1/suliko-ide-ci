@@ -163,7 +163,7 @@ function fixture(t){
  fs.writeFileSync(path.join(rc,"EXPECTED_SHA.candidate"),"sha256="+one.sha+"\n");
  const record=path.join(repo,"scripts","rc-candidates.mjs"),pristine=fs.readFileSync(record,"utf8"),line=/ \{version:"0\.1\.0-rc\.2"[\s\S]*?\},\n/;
  assert.match(pristine,line);
- const review=c=>fs.writeFileSync(record,pristine.replace(line," "+JSON.stringify({...candidate("0.1.0-rc.2"),status:"reviewed",sourceCommit:"a".repeat(40),digest:c.sha})+",\n"));
+ const review=c=>fs.writeFileSync(record,pristine.replace(line," "+JSON.stringify({...candidate("0.1.0-rc.2"),status:"reviewed",sourceCommit:"a".repeat(40),digest:c.sha,review:"https://gitlab.com/dol-1-group/suliko-ide/-/issues/1#note_1"})+",\n"));
  fs.writeFileSync(path.join(sub,"bb-x86_64.AppImage"),"stand-in, never executed");
  fs.writeFileSync(path.join(data,"keep"),"user");
  const node=path.join(tmp,"bin","node");
