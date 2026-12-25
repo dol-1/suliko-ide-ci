@@ -171,7 +171,7 @@ async function main(){
   await proveLauncherTelemetryOff({settleMs:75000,launcher:user,official:c.stage,data:c.data,ports,scratch:tmp,version:feed.version,
    env:{...c.env,APPIMAGE_EXTRACT_AND_RUN:"1",BB_TELEMETRY_URL:TELEMETRY_URL}});
   say("plugin setup launcher starts BB "+feed.version+" with telemetry off; the control without the setting was detected");
-  await withBb(c,c.link,c.stage,feed.version,{work:async p=>{telemetryOff(c,p);await sleep(20000)}});
+  await withBb(c,c.link,c.stage,feed.version,{data:c.data,work:async p=>{telemetryOff(c,p);await sleep(20000)}});
   say("suliko-bb-desktop starts the updated BB with BB_TELEMETRY=false; its server answers as "+feed.version);
   expect(bash(c,[path.join(workspace,"scripts","suliko-stage-linux.sh"),"--stage"]).includes("could not verify"),"current-restage-text");
   expect(holdsUpdate(c.stage,feed),"current-restage-changed-bb");

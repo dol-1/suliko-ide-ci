@@ -49,7 +49,7 @@ test("D298 proof: the control is the real launcher minus exactly its telemetry l
  const from=src.indexOf("function launcherText("),to=src.indexOf("function userSetTelemetry(");
  assert.ok(from>=0&&to>from);
  const make=new Function("win","gui","data",src.slice(from,to)+"return launcherText;")(win,"/g","/d");
- assert.equal(withoutTelemetryLine(make()),make(true));
+ assert.equal(withoutTelemetryLine(make()),make(true,"/g",false));
  assert.throws(()=>withoutTelemetryLine(make(true)),/telemetry-line-missing/);
 });
 test("D298 proof: only PostHog hosts count as the vendor",()=>{

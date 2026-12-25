@@ -178,7 +178,8 @@ const run="bb-app-runtime.json",runs=p=>{try{process.kill(p,0);return true}catch
 if(a[0]==="start"){
  const rows=read("rows.json",{"agent-annotations":{enabled:true},connect:{enabled:true}}),live={};
  for(const [id,r] of Object.entries(rows))live[id]=!r.enabled?{status:"disabled"}:r.path?load(r.path):{status:"running"};
- save("rows.json",rows);save("live.json",live);save(run,{pid:process.pid,entryPath:process.argv[1]});
+ save("rows.json",rows);save("live.json",live);save(run,{pid:process.pid,entryPath:process.argv[1],serverUrl:process.env.BB_SERVER_URL});
+ save("seen.json",Object.keys(process.env).filter(k=>k.startsWith("BB_")).sort());
  fs.mkdirSync(at("daemon.lock.lock"),{recursive:true});
  process.on("SIGTERM",()=>{if(read(run)?.pid===process.pid)fs.rmSync(at(run),{force:true});fs.rmSync(at("daemon.lock.lock"),{recursive:true,force:true});process.exit(0)});
  setInterval(()=>{},1000);
@@ -271,8 +272,11 @@ test("upgrade to a reviewed candidate, back to rc.1, and uninstall",{skip},t=>{
  // Synthetic names differ from the published rc.1's, so without an inventory they are foreign.
  cause(f.run("--upgrade",f.two),"unexpected-setup-content-preserved");
  for(let i=0;i<10;i++)fs.rmSync(path.join(f.setup,"candidate","suliko-hello","one"+i));
+ // Run in a terminal inside the user's own BB, which hands down its address and more.
+ Object.assign(f.options.env,{BB_SERVER_URL:"http://127.0.0.1:1",BB_CLI:"/x/bb",BB_THREAD_ID:"thr_x"});
  let r=f.run("--upgrade",f.two);
  assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stdout,passed);
+ assert.deepEqual(f.json("seen.json"),["BB_DATA_DIR","BB_HOST_DAEMON_PORT","BB_SERVER_BIND_HOST","BB_SERVER_PORT","BB_SERVER_URL","BB_TELEMETRY"]);
  assert.deepEqual([f.version(),f.owner()],["0.1.0-rc.2",f.two.sha]);
  assert.ok(!Object.keys(f.tree()).some(x=>x.includes("one")||x.startsWith(UPGRADE_FOLDER)));
  assert.deepEqual([f.json("rows.json").connect.enabled,f.json("live.json")["suliko-hello"].version],[false,"0.1.0-rc.2"]);
@@ -301,6 +305,11 @@ test("refused before any change: not reviewed, wrong digest, foreign or changed 
  fs.writeFileSync(run,JSON.stringify({pid:other.pid,entryPath:"/opt/bb/bb-app.js"}));
  r=f.run("--upgrade",f.two);same(f,before,r,"bb-in-use");assert.match(r.stderr,/^D258_BB_IN_USE reason=launcher-running$/m);
  assert.equal(ended(other.pid),false);fs.rmSync(run);
+ // A saved redirect would send the check of the new plugin to another BB.
+ const config=path.join(f.data,"config.json");
+ fs.writeFileSync(config,'{"serverUrl":"http://127.0.0.1:1"}');
+ r=f.run("--upgrade",f.two);same(f,before,r,"bb-server-redirected");assert.match(r.stderr,/^Suliko upgrade stopped: a setting/m);assert.doesNotMatch(r.stderr,/^Setup stopped/m);
+ fs.rmSync(config);
  const {DatabaseSync}=process.getBuiltinModule("node:sqlite"),db=new DatabaseSync(path.join(f.data,"bb.db"));
  db.exec("CREATE TABLE __drizzle_migrations(created_at INTEGER);INSERT INTO __drizzle_migrations VALUES(9999999999999)");db.close();
  r=f.run("--upgrade",f.two);same(f,before,r,"bb-data-refused");assert.match(r.stderr,/a newer version of BB has already used/);
@@ -380,20 +389,21 @@ test("a BB that other computers could reach ends the upgrade",{skip},t=>{
  same(f,before,r,"listener-exposed-nonloopback");assert.match(r.stdout,/D258_STAGE=swapped/);
  assert.match(r.stderr,/could not confirm that BB runs it/);
 });
-test("an upgrade from rc.1 turns BB's telemetry off, in the launcher too, and keeps the user's own value",{skip},t=>{
+test("an upgrade from rc.1 turns BB's telemetry off, replaces each older launcher, and keeps the user's own value",{skip},t=>{
  const f=fixture(t),launch=path.join(f.setup,"launch-suliko.sh"),env=path.join(f.data,"env.json");f.review(f.two);
  // The literal rc.1 launcher; it starts the BB file name of that time.
  const rc1="#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+f.data+"'\nexec '"+path.join(f.sub,"bb-0.49.0-x86_64.AppImage")+"' \"$@\"\n";
  const upgraded=c=>{
   const r=f.run("--upgrade",c),text=fs.readFileSync(launch,"utf8");assert.equal(r.status,0,r.stdout+r.stderr);
-  assert.match(text,/^export BB_TELEMETRY=false$/m);assert.equal(text.split("\n").at(-2),rc1.split("\n").at(-2),"the same BB");
+  assert.match(text,/^export BB_TELEMETRY=false\nexport BB_SERVER_BIND_HOST=127\.0\.0\.1\nunset BB_SERVER_URL$/m);assert.equal(text.split("\n").at(-2),rc1.split("\n").at(-2),"the same BB");
   assert.equal(fs.statSync(launch).mode&0o777,0o700);
   return r;
  };
  fs.writeFileSync(launch,rc1);fs.rmSync(env);
  assert.match(upgraded(f.two).stderr,/telemetry/);assert.deepEqual(f.json("env.json"),{env:{BB_TELEMETRY:"false"}});
  const own='{"env":{"BB_TELEMETRY":"true"}}';
- fs.writeFileSync(launch,rc1);fs.writeFileSync(env,own);
+ // The text between rc.1 and the pinned loopback address.
+ fs.writeFileSync(launch,rc1.replace("\nexec","\nexport BB_TELEMETRY=false\nexec"));fs.writeFileSync(env,own);
  assert.doesNotMatch(upgraded(f.one).stderr,/telemetry/);assert.equal(fs.readFileSync(env,"utf8"),own);
  fs.writeFileSync(env,"{");
  const r=f.run("--upgrade",f.two);same(f,f.tree(),r,"unusable-bb-env-file");assert.match(r.stderr,/was not replaced/);assert.equal(f.owner(),f.one.sha);
