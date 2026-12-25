@@ -333,7 +333,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm --prefix tests/parity ci --ignore-scripts --no-audit --no-fund
       - name: D178 Windows --help upstream WSL2-only CLI versus native GUI
         if: matrix.os == 'windows-2025'
         shell: pwsh

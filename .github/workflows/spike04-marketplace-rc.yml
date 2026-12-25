@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           cd tests/parity
-          npm install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install chromium
           command -v xvfb-run
       - name: Start disposable loopback BB and install ONLY from RC Git marketplace tag

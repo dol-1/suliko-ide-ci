@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           cd tests/parity
-          npm install --no-save --no-package-lock --no-audit --no-fund '@axe-core/playwright@4.14.0' '@playwright/test@1.56.0'
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install chromium
           command -v xvfb-run
       - name: Start disposable BB and install ONLY our own plugins

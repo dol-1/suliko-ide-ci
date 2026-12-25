@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd tests/parity && npm install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0' '@axe-core/playwright@4.14.0')
+          (cd tests/parity && npm ci --ignore-scripts --no-audit --no-fund)
           (cd tests/parity && test "$(node -p "require('@playwright/test/package.json').version")" = '1.56.0')
           (cd tests/parity && npx playwright install chromium)
           python3 -m http.server 38895 --bind 127.0.0.1 --directory "$RUNNER_TEMP/suliko-docs-built" > "$RUNNER_TEMP/d211-server.log" 2>&1 &
