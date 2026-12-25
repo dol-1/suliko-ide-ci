@@ -23,6 +23,7 @@ on:
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d258-plugin-upgrade.mjs'
       - 'scripts/rc-candidates.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d164-native-listener-guard.mjs'

@@ -20,6 +20,7 @@ on:
       - 'scripts/d165-setup-args.mjs'
       - 'scripts/d165-setup-args.test.mjs'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d258-plugin-upgrade.mjs'
       - 'scripts/d112-bb-data-guard.mjs'
       - 'scripts/d298-telemetry-off.test.mjs'
       - 'scripts/d298-launcher-telemetry-proof.mjs'

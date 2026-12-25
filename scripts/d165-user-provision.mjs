@@ -11,7 +11,7 @@ import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs"
 import {FORBIDDEN_IDS,inspectStrictNativePluginState,waitForStrictState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
-import {bbInUse,recoverUpgrade,swapCandidate,upgradeUnfinished} from "./d258-plugin-upgrade.mjs";
+import {bbInUse,holdSetupLock,recoverUpgrade,stopTarget,swapCandidate,upgradeUnfinished} from "./d258-plugin-upgrade.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
  "unsafe-user-parent","redirected-managed-root","redirected-user-data",
@@ -28,7 +28,8 @@ const safeProvisionCauses=new Set([
  "staged-candidate-digest-mismatch","staged-candidate-nonregular",
  "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file",
  "no-owned-setup-to-upgrade","bb-in-use","bb-data-refused","unfinished-upgrade","unreadable-upgrade",
- "foreign-files-in-upgrade-folder","new-plugin-not-active","owned-bb-not-stopped"
+ "foreign-files-in-upgrade-folder","new-plugin-not-active","owned-bb-not-stopped","setup-already-running",
+ "listener-exposed-nonloopback"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 let upgrading=false;
@@ -43,7 +44,7 @@ function fatalProvision(err){
  if(category==="stock-plugin-state-unreadable")startupAdvice("unreadable");
  if(category==="stock-plugin-state-unrecognized")startupAdvice("unrecognized");
  // D299: 3 says that the printed text is complete; the setup scripts add none of their own.
- process.exit(["unexpected-setup-content-preserved","invalid-setup-inventory","unfinished-upgrade"].includes(category)?3:1);
+ process.exit(["unexpected-setup-content-preserved","invalid-setup-inventory","unfinished-upgrade","setup-already-running"].includes(category)?3:1);
 }
 // D297: fixed text without the user's own paths. The uninstall step is needed because
 // Windows and macOS refuse to install over the BB app that this run already installed.
@@ -82,6 +83,11 @@ if(!base||!path.isAbsolute(base)||path.parse(base).root===base)fail("unsafe-user
 const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","suliko-ide");
 const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
 const marker=path.join(root,".suliko-owned-v1");
+// A terminal inside the user's own BB hands down BB_SERVER_URL, BB_CLI and more, which would
+// send Suliko's BB commands to that BB. No inherited BB_* variable reaches a BB process.
+const inherited=Object.fromEntries(Object.entries(e).filter(([k])=>!/^BB_/i.test(k)));
+const serverPort=win?"38895":mac?"38914":"38906",daemonPort=win?"38896":mac?"38915":"38907";
+const serverUrl="http://127.0.0.1:"+serverPort;
 const candidateRoot=path.join(root,"candidate"),prefix=path.join(root,"cli");
 const inventoryFile=path.join(root,".suliko-inventory-v1.json");
 const sha=crypto.createHash, repoRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
@@ -135,8 +141,8 @@ function reviewedByDigest(got){
  // A candidate must independently match EXPECTED_SHA.candidate's 64hex digest.
  // Only a later candidate with its own reviewed record may differ from that pin.
  let later,rc1;
- try{later=laterReviewedCandidate(got);rc1=candidate(RC1_VERSION)}catch{fail("candidate-source-not-reviewed")}
- validateRcPins(approved,known,later?known:got);
+ try{later=laterReviewedCandidate(got);rc1=candidate(RC1_VERSION);validateRcPins(approved,known,later?known:got)}
+ catch{fail("candidate-source-not-reviewed")}
  return later??rc1;
 }
 function verifyTar(){
@@ -224,10 +230,10 @@ function persistTelemetryOff(run){
  run(["env","set","BB_TELEMETRY","false","--data-dir",data]);
 }
 function mainRecord(digest){return "SULIKO-IDE-OWN-PROVISION-v1 "+digest}
-const env={...e,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1",
- BB_SERVER_PORT:win?"38895":mac?"38914":"38906",BB_HOST_DAEMON_PORT:win?"38896":mac?"38915":"38907",
+const env={...inherited,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1",
+ BB_SERVER_URL:serverUrl,BB_SERVER_PORT:serverPort,BB_HOST_DAEMON_PORT:daemonPort,
  ...(linux?{APPIMAGE_EXTRACT_AND_RUN:"1"}:{})};
-const ports=[Number(env.BB_SERVER_PORT),Number(env.BB_HOST_DAEMON_PORT)];
+const ports=[Number(serverPort),Number(daemonPort)];
 // The published CLI inside UserSetup, only at the pinned version.
 function ownBin(n){
  const pkg=path.join(prefix,"node_modules","bb-app");
@@ -337,20 +343,29 @@ function assertOwnedSetup(){
  }
  const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
  // Byte comparison: decoding would map different invalid bytes to one text.
- const launchBytes=readRegular(launch,2000);
- if(![launcherText(),launcherText(false,oldGui),launcherText(true,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
-  fail("modified-launcher-preserved");
+ const launchBytes=readRegular(launch,2000),is=text=>launchBytes.equals(Buffer.from(text,"utf8"));
+ const written=[[false,gui],[false,oldGui],[true,oldGui]].find(x=>is(launcherText(...x)));
+ if(!written)fail("modified-launcher-preserved");
+ // An upgrade replaces an older text by today's, which starts the same BB.
+ const today=launcherText(false,written[1]),launcher=is(today)?null:{file:launch,text:today};
  for(const f of [prefix,candidateRoot]){
   // cli is removed first, so a removal that stopped half way can have left none.
   if(!isManaged(f)&&(f!==prefix||fs.lstatSync(f,{throwIfNoEntry:false})))fail("foreign-subtree-preserved");
  }
  assertOnlySetupContent();
- return {digest:m.slice(-64),launch,metadata};
+ return {digest:m.slice(-64),launch,launcher,metadata};
+}
+// Held until this process ends, so nobody else changes UserSetup in the meantime.
+async function lockSetup(){
+ try{await holdSetupLock(sub)}
+ catch(err){if(err.category==="setup-already-running")upgradeText(err.category);throw err}
 }
 // D258: what the user reads when a plugin upgrade ends or cannot start.
 function upgradeText(kind,detail=""){
  const temp=setupFolder+(win?"\\":"/")+".suliko-upgrade-v1";
  const [en,ka]={
+  "setup-already-running":["Another Suliko setup, upgrade or uninstall is running, so this one did not touch the plugin files. Wait until the other one ends and run the same command again. If you see no other one, restart the computer first.",
+   "Suliko-ს სხვა დაყენება, განახლება ან დეინსტალაცია ახლა მიმდინარეობს, ამიტომ ეს ბრძანება პლაგინის ფაილებს არ შეხებია. დაიცადეთ, სანამ ის დასრულდება, და იგივე ბრძანება ხელახლა გაუშვით. თუ სხვა პროცესს ვერ ხედავთ, ჯერ კომპიუტერი გადატვირთეთ."],
   "bb-in-use":["Suliko Hello was not replaced: BB seems to be running with Suliko's data. Quit BB completely, wait 20 seconds and run the same command again. If BB is not open, restart the computer first.",
    "Suliko Hello არ შეცვლილა: როგორც ჩანს, BB Suliko-ს მონაცემებით გაშვებულია. სრულად დახურეთ BB, დაიცადეთ 20 წამი და იგივე ბრძანება ხელახლა გაუშვით. თუ BB გახსნილი არ არის, ჯერ კომპიუტერი გადატვირთეთ."],
   "bb-data-refused":["Suliko Hello was not replaced. Suliko can only replace it while BB 0.49.0 can open your BB data, because it checks the new plugin with that BB.",
@@ -367,6 +382,10 @@ function upgradeText(kind,detail=""){
    "წინა განახლება შუა გზაზე გაწყდა. მანამდე დაყენებული ვერსია ადგილზე დაბრუნდა."],
   completed:["Suliko Hello "+detail+" is installed, and BB runs it. BB's settings and data were kept.",
    "Suliko Hello "+detail+" დაყენებულია და BB მას უშვებს. BB-ის პარამეტრები და მონაცემები შენარჩუნებულია."],
+  telemetry:["BB's telemetry had no setting in Suliko's BB data, so Suliko turned it off, as a new setup does.",
+   "Suliko-ს BB მონაცემებში ტელემეტრიის პარამეტრი მითითებული არ იყო, ამიტომ Suliko-მ ის გამორთო, როგორც ახალი დაყენებისას."],
+  leftover:["Some temporary files of this upgrade could not be deleted; the new version works without them. Restart the computer and run the same upgrade command again: it only cleans up. Suliko can be uninstalled only after that. Folder (hidden): "+temp,
+   "ამ განახლების დროებითი ფაილების ნაწილი ვერ წაიშალა; ახალ ვერსიას ისინი არ სჭირდება. გადატვირთეთ კომპიუტერი და განახლების იგივე ბრძანება ხელახლა გაუშვით: ის მხოლოდ დასუფთავებას შეასრულებს. Suliko-ს დეინსტალაცია მხოლოდ ამის შემდეგ იქნება შესაძლებელი. საქაღალდე (დამალულია): "+temp],
   unfinished:["A replacement of Suliko Hello has not finished. Nothing more was changed. Quit BB completely, wait 20 seconds and run the same upgrade command again: it first puts the plugin files in order. If it stops here again, restart the computer first.",
    "Suliko Hello-ს შეცვლა დასრულებული არ არის. სხვა არაფერი შეცვლილა. სრულად დახურეთ BB, დაიცადეთ 20 წამი და განახლების იგივე ბრძანება ხელახლა გაუშვით: ის ჯერ პლაგინის ფაილებს მოაწესრიგებს. თუ აქ ისევ შეჩერდა, ჯერ კომპიუტერი გადატვირთეთ."],
   "foreign-files-in-upgrade-folder":["Suliko's temporary upgrade folder holds files that Suliko did not put there, so it was not deleted. Move them somewhere else and run the same upgrade command again. Folder (hidden): "+temp,
@@ -384,14 +403,23 @@ async function waitForNoBb(seconds){
   await sleep(1000);
  }
 }
-// BB's own stop command. It runs asynchronously: a blocked parent never sees its own child exit,
-// so BB's stop would wait for that child in vain and report a failure (D258, Linux and macOS).
-async function stopOwnBb(server=null){
- await new Promise(resolve=>{
-  const stop=spawn(process.execPath,[ownBin("bb-app"),"stop","--data-dir",data],{cwd:base,env,windowsHide:true,stdio:"ignore",timeout:35000});
+// BB's own stop command ends whatever BB the records in UserData name, and the user can have started
+// one meanwhile. So it runs only while they name a BB that own() knows as started by Suliko.
+// It runs asynchronously: a blocked parent never sees its own child exit, so BB's stop would wait
+// for that child in vain and report a failure (D258, Linux and macOS). Callers check the result.
+async function stopRecordedBb(own){
+ let app;
+ try{app=ownBin("bb-app")}catch{return}
+ const target=stopTarget(data);
+ if(target&&own(target))await new Promise(resolve=>{
+  const stop=spawn(process.execPath,[app,"stop","--data-dir",data],{cwd:base,env,windowsHide:true,stdio:"ignore",timeout:35000});
   stop.once("error",resolve).once("close",resolve);
  });
- const running=()=>server&&server.exitCode===null&&server.signalCode===null;
+}
+// Ends the BB that this process started.
+async function stopOwnBb(server){
+ await stopRecordedBb(record=>record.pid===server.pid);
+ const running=()=>server.exitCode===null&&server.signalCode===null;
  for(const signal of [null,"SIGTERM","SIGKILL"]){
   if(signal&&running())server.kill(signal);
   for(let i=0;i<10&&running();i++)await sleep(500);
@@ -402,13 +430,12 @@ async function stopOwnBb(server=null){
 // version of it, with the five forbidden plugins off. This only looks: a choice the user made in
 // BB is never changed, so an unsafe or switched-off state ends the upgrade.
 async function proveActive(version){
- const {BB_SERVER_URL:_unused,...localEnv}=env;
  const bb=ownBin("bb"),home=fs.realpathSync(path.join(candidateRoot,"suliko-hello"));
- const server=startOwnBb(ownBin("bb-app"),localEnv);
+ const server=startOwnBb(ownBin("bb-app"),env);
  const alive=()=>server.exitCode===null&&server.signalCode===null;
  const read=()=>{
   if(!alive())fail("published-cli-server-exited");
-  return JSON.parse(shell(process.execPath,[bb,"plugin","list","--json"],"published-cli-live-state",45000,base,localEnv)).plugins;
+  return JSON.parse(shell(process.execPath,[bb,"plugin","list","--json"],"published-cli-live-state",45000,base,env)).plugins;
  };
  const readLoaded=()=>{
   const plugins=read();
@@ -435,14 +462,14 @@ const foreignIn=(dir,names)=>{
 async function upgrade(){
  upgrading=true;
  checkParents();
- if(!isManaged(root)||!fs.existsSync(marker))fail("no-owned-setup-to-upgrade");
+ if(!isManaged(root))fail("no-owned-setup-to-upgrade");
+ await lockSetup();
+ if(!fs.existsSync(marker))fail("no-owned-setup-to-upgrade");
  // 1. BB is stopped. Only a BB that an interrupted upgrade itself had started is stopped here.
  const started=upgradeUnfinished(root);
  let use=await bbInUse({data,ports});
  if(use&&started){
-  if(typeof use.entryPath==="string"&&use.entryPath.startsWith(prefix+path.sep)){
-   try{await stopOwnBb()}catch(err){upgradeText("unfinished");throw err}
-  }
+  await stopRecordedBb(record=>typeof record.entryPath==="string"&&record.entryPath.startsWith(prefix+path.sep));
   use=await waitForNoBb(20);
  }
  if(use){console.error("D258_BB_IN_USE reason="+use.reason);upgradeText(started?"unfinished":"bb-in-use");fail("bb-in-use");}
@@ -457,25 +484,32 @@ async function upgrade(){
  };
  if(recover()==="restored")upgradeText("recovered");
  // 3. Both sides are reviewed candidates, and the installed folder holds nothing else.
- let from,to,owned;
+ let from,to,owned,telemetrySet;
  try{
   to=assertCandidate();verifyTar();
   owned=assertOwnedSetup();from=reviewedByDigest(owned.digest);
   assertManifest(path.join(candidateRoot,"suliko-hello"),from);
   verifyAllExtracted(candidateRoot);
   ownBin("bb");ownBin("bb-app");
+  telemetrySet=userSetTelemetry();
  }catch(err){upgradeText("untouched");throw err}
  if(owned.digest===args.sha){upgradeText("current");console.log("D258_ALREADY_INSTALLED");return;}
  // 4. The proof below runs BB 0.49.0, so data of a newer BB is refused as in a first setup.
- const guard=win?[process.execPath,"d112-bb-data-guard.mjs"]:["bash","d112-bb-data-check.sh"];
- if(spawnSync(guard[0],[path.join(repoRoot,"scripts",guard[1]),"user-data"],{stdio:["ignore","ignore","inherit"],windowsHide:true}).status!==0){
+ const guard=win?[process.execPath,path.join(repoRoot,"scripts","d112-bb-data-guard.mjs")]:["bash",path.join(repoRoot,"scripts","d112-bb-data-check.sh")];
+ if(spawnSync(guard[0],[guard[1],"user-data"],{stdio:["ignore","ignore","inherit"],windowsHide:true}).status!==0){
   upgradeText("bb-data-refused");fail("bb-data-refused");
  }
- // 5. Swap, prove, commit; on any failure the earlier version goes back.
+ // 5. Setups up to rc.1 left BB's telemetry on. The launcher is part of the swap below.
+ if(!telemetrySet){
+  try{persistTelemetryOff(a=>shell(process.execPath,[ownBin("bb-app"),...a],"persist-telemetry-off-failed",30000,base,env))}
+  catch(err){upgradeText("untouched");throw err}
+  upgradeText("telemetry");
+ }
+ // 6. Swap, prove, commit; on any failure the earlier version goes back.
  const cliNames=fs.existsSync(inventoryFile)?[...readInventory()].filter(x=>x.startsWith("cli/")):listTree(prefix,"cli");
  let proving=false;
  try{
-  await swapCandidate({...files,from:owned.digest,to:args.sha,oldNames:listTree(candidateRoot,"candidate"),cliNames,
+  await swapCandidate({...files,from:owned.digest,to:args.sha,oldNames:listTree(candidateRoot,"candidate"),cliNames,launcher:owned.launcher,
    stage:dir=>{
     extractCandidate(dir);verifyAllExtracted(dir);
     if(fs.readdirSync(dir).join()!=="suliko-hello")fail("candidate-archive-traversal");
@@ -485,19 +519,24 @@ async function upgrade(){
    prove:()=>{proving=true;console.log("D258_STAGE=swapped");return proveActive(to.version)}});
  }catch(err){
   if(err.category==="owned-bb-not-stopped"){upgradeText("unfinished");throw err;}
-  if(recover()!=="restored"||!proving)upgradeText("untouched");
-  else{
-   let runs=true;
-   try{await proveActive(from.version)}catch{runs=false}
-   upgradeText(runs?"restored":"unconfirmed");
-   if(err.category==="live-sec02-hello-not-converged")upgradeText("unsafe");
+  const end=recover();
+  // An error after the owner marker was written does not undo a version that BB runs.
+  if(end!=="finished"){
+   if(end!=="restored"||!proving)upgradeText("untouched");
+   else{
+    let runs=true;
+    try{await proveActive(from.version)}catch{runs=false}
+    upgradeText(runs?"restored":"unconfirmed");
+    if(err.category==="live-sec02-hello-not-converged")upgradeText("unsafe");
+   }
+   throw err;
   }
-  throw err;
  }
  console.log("D258_UPGRADED_REVIEWED_CANDIDATE_ACTIVE=PASS");
  console.log("D165_CANDIDATE_SHA256="+args.sha);
  upgradeText("completed",to.version);
- recover();
+ try{recoverUpgrade(files)}
+ catch(err){upgradeText(err.category==="foreign-files-in-upgrade-folder"?err.category:"leftover")}
 }
 if(args.mode==="dry-run"){
  console.log("D165_PREVIEW_ONLY exact reviewed candidate source + one-entry published CLI setup requires --plugin-sha and --candidate-file; no writes.");
@@ -505,6 +544,7 @@ if(args.mode==="dry-run"){
  checkParents();
  if(!fs.existsSync(root)){console.log("D165_NO_MANAGED_PROVISION_TO_REMOVE; BB user data untouched.");}
  else{
+  await lockSetup();
   if(!fs.existsSync(marker)){console.log("D165_UNTRACKED_PROVISION_PRESERVED; no owner marker.");}
   else{
    if(upgradeUnfinished(root)){upgradeText("unfinished");fail("unfinished-upgrade");}
@@ -535,10 +575,11 @@ if(args.mode==="dry-run"){
  console.log("D165_STAGE=candidate-archive-verified");
  regular(gui);
  userSetTelemetry();
- if(fs.existsSync(root))fail("existing-provision-root-refused");
  fs.mkdirSync(sub,{recursive:true,mode:0o700});
+ await lockSetup();
+ if(fs.existsSync(root))fail("existing-provision-root-refused");
  fs.mkdirSync(root,{recursive:false,mode:0o700});
- let server=null,app=null,bb=null,stopped=false;
+ let server=null,app=null,bb=null;
  try{
   fs.mkdirSync(candidateRoot,{mode:0o700});
   extractCandidate(candidateRoot);
@@ -595,10 +636,7 @@ if(args.mode==="dry-run"){
     fail("npm-lock-content-drift");
   console.log("D165_STAGE=published-cli-installed");
   app=ownBin("bb-app");bb=ownBin("bb");
-  // The command also asks a running server to reload. Drop an inherited
-  // BB_SERVER_URL; a serverUrl in UserData's own config can still redirect it.
-  const {BB_SERVER_URL:_unused,...localEnv}=env;
-  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,localEnv));
+  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,env));
   const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,env);
   server=startOwnBb(app,env);
   let plugins=null;
@@ -661,16 +699,7 @@ if(args.mode==="dry-run"){
   console.log("Opening BB directly uses BB's own telemetry setting.");
   console.log("BB-ის პირდაპირ გახსნისას მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.");
  }finally{
-  if(app){
-   try{shell(process.execPath,[app,"stop","--data-dir",data],"stop-owned-bb-app",20000,base,{
-    ...e,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1"
-   });stopped=true}catch{}
-  }
-  if(server&&server.exitCode===null){
-   try{server.kill()}catch{}
-   await sleep(1500);
-   if(server.exitCode===null)try{server.kill("SIGKILL")}catch{}
-  }
-  if(!stopped)console.log("D165_STOP_STATUS_NOT_VERIFIED; only owned server process was terminated.");
+  if(server)try{await stopOwnBb(server)}
+  catch{console.log("D165_STOP_STATUS_NOT_VERIFIED; only owned server process was terminated.")}
  }
 }

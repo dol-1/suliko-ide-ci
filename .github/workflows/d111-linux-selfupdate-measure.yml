@@ -21,6 +21,7 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/suliko-setup.sh'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d258-plugin-upgrade.mjs'
       - 'scripts/rc-candidates.mjs'
   schedule:
     # Weekly: a new BB release can break this without any change here.

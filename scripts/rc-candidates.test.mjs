@@ -126,8 +126,8 @@ function setup(t){
  };
  return {f,one,two,mixed,oneAs2,pin,run,install,archive};
 }
-// What setup prints when a digest matches no pin (unchanged from before rc.2).
-const unpinned="refused: unclassified";
+// What setup prints when a digest matches no pin.
+const unpinned="refused: candidate-source-not-reviewed";
 test("setup: rc.2 refused without its reviewed digest, a wrong digest refused, rc.1 unchanged",{skip},t=>{
  const {f,one,two,mixed,oneAs2,pin,install}=setup(t);
  pin(one.sha);
