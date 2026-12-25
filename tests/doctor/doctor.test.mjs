@@ -83,3 +83,56 @@ test("invalid file path does not leak private filesystem path in diagnostic", ()
   assert.equal(res.status, 2);
   assert.ok(!res.stderr.includes("secret-person-path-321"));
 });
+// D244: seeded fuzz. Only synthetic markers; the same seed gives the same cases every run.
+function mulberry32(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+test("seeded fuzz: a secret in any fixture position never reaches stdout, stderr or bundle", { timeout: 120000 }, () => {
+  const random = mulberry32(244);
+  const pick = list => list[Math.floor(random() * list.length)];
+  const wraps = [s => s, s => "sk-" + s, s => "Bearer " + s, s => "0.49.0-" + s, s => "0.49.0\n" + s,
+    s => "127.0.0.1:" + s, s => "/home/" + s + "/.env", s => "C:\\Users\\" + s, s => "https://x.invalid/?token=" + s,
+    s => encodeURIComponent("key=" + s), s => [s], s => ({ nested: { token: s } })];
+  const places = [
+    (f, v) => { f.bbVersion = v; }, (f, v) => { f.listenerHost = v; }, (f, v) => { f.profileHardened = v; },
+    (f, v) => { f.providerKeyPresent = v; }, (f, v) => { f.plugins[pick(Object.keys(fixture.plugins))] = v; },
+    (f, v) => { f.plugins = v; }, (f, v) => { f["extra" + Math.floor(random() * 100)] = v; },
+    (f, v, raw) => { f.plugins[raw] = "enabled"; },
+  ];
+  const keys = Object.keys(JSON.parse(run(fixture).stdout)).sort();
+  for (let i = 0; i < 64; i++) {
+    const marker = "SYNTHD244x" + Math.floor(random() * 1e9).toString(36) + "x" + i;
+    const input = structuredClone(fixture);
+    places[i % places.length](input, pick(wraps)(marker), marker);
+    const result = run(input, { bundle: true });
+    const note = "case " + i + " of seed 244";
+    assert.ok(result.status === 0 || result.status === 1, note);
+    assert.ok(!(result.output + result.bundle).includes(marker), "marker leaked, " + note);
+    assert.equal(result.bundle, result.stdout, note);
+    assert.deepEqual(Object.keys(JSON.parse(result.stdout)).sort(), keys, note);
+  }
+});
+test("broken JSON holding a secret is not echoed, and an existing bundle is never replaced", () => {
+  const dir = mkdtempSync(join(tmpdir(), "suliko-doctor-test-"));
+  try {
+    const input = join(dir, "in.json"), bundle = join(dir, "bundle.json");
+    const call = () => spawnSync(process.execPath, [fileURLToPath(executable), "--fixture", input, "--bundle", bundle], { encoding: "utf8" });
+    writeFileSync(input, needles[0]);
+    const broken = call();
+    assert.equal(broken.status, 2);
+    assert.ok(!(broken.stdout + broken.stderr).includes("sk-test"), "parse error echoed input");
+    writeFileSync(input, JSON.stringify(fixture));
+    writeFileSync(bundle, "KEEP");
+    const again = call();
+    assert.equal(again.status, 2);
+    assert.equal(readFileSync(bundle, "utf8"), "KEEP");
+    assert.ok(!again.stderr.includes(dir), "private path echoed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
