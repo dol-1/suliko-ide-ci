@@ -17,6 +17,8 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d230-first15-metrics.mjs'
       - 'tests/parity/d211-docs-axe.mjs'
+      - 'tests/parity/package.json'
+      - 'tests/parity/package-lock.json'
       - 'scripts/d233-trust-parity.test.py'
       - 'scripts/d242-trust-parity.test.py'
       - 'scripts/d226-d083-policy.mjs'
