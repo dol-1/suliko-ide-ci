@@ -1,3 +1,4 @@
+import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing} from "./d249-keyboard-own-panels.mjs";
 // E9 packaged Desktop isolated Linux smoke. No Remote service, user data, tokens or approvals.
 import { _electron, expect } from "@playwright/test";
 // AxeBuilder's Playwright multi-page helper is unsupported in Electron BrowserContext.
@@ -66,6 +67,9 @@ for(const [lang,helloLabel,remoteLabel] of [
         if(await panel.getByRole("button",{name:/approve|დამტკიც/i}).count()>0)
           throw Error("D066 in-IDE approval forbidden");
       }
+      if(id==="hello")await panel.getByRole("button").first().waitFor({state:"visible",timeout:15000});
+      await verifyOwnPanelKeyboard(page,panel,{id:id+"-"+lang});
+      if(id==="hello")await verifyHelloKeyboardPing(panel);
       // Do not call AxeBuilder on Electron: it creates an unsupported newPage.
       // Native axe-core.run on the existing actual Electron renderer keeps all
       // original WCAG tags, critical-fail and clipping assertions unchanged.

@@ -58,7 +58,9 @@ test("D113 one bad release decides the exit code, in any order",()=>{
 test("D113 Hello is checked on the pinned and on the newer BB, and every problem reaches the verdict",()=>{
  const src=fs.readFileSync(at("scripts/d112-bb-upgrade-measure.mjs"),"utf8");
  for(const line of ['  const helloProblems=await withServer({pkg:pinned,data,home,sink},async({list,bb,alive})=>{',
-  '   if(bb(["plugin","install",hello,"--yes"]).status!==0)fail("hello-install-on-the-pinned-bb");\n   return checkHello({list,bb},record.tested[0],hello,work);',
+  '   if(bb(["plugin","install",hello,"--yes"]).status!==0)fail("hello-install-on-the-pinned-bb");\n   const problems=await checkHello({list,bb},record.tested[0],hello,work);',
+  '   const on=inspectStrictNativePluginState(list()).forbiddenOffenders;\n',
+  '  const before=sink.count();\n  const helloProblems=',
   '   if(seen.seen.hello==="running")helloProblems.push(...await checkHello({list,bb},version,hello,work));\n   seen.review.push(...helloProblems);\n'])
   assert.equal(src.split(line).length,2,line);
 });
@@ -93,7 +95,7 @@ test("D112 the state to record keeps every open question and adds the new ones",
 test("D112 a process with a network is refused before BB starts",async()=>{
  await assert.rejects(assertIsolated({lo:[{internal:true}],eth0:[{internal:false}]}),{reason:"network-not-isolated"});
  const src=fs.readFileSync(at("scripts/d112-bb-upgrade-measure.mjs"),"utf8");
- assert.match(src,/async function observe\([^\n]*\{\n await assertIsolated\(\);\n const sink=/);
+ assert.match(src,/async function observe\([^\n]*\{\n await assertIsolated\(\);\n await assertWildcardListed\(\);\n const sink=/);
  assert.equal(src.split("withServer({").length,5,"BB is started only in observe");
 });
 test("D112 only loopback addresses count as loopback",()=>{

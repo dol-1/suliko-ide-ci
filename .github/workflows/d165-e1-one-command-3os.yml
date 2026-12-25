@@ -25,6 +25,8 @@ on:
       - 'scripts/d298-launcher-telemetry-proof.mjs'
       - 'scripts/d298-launcher-telemetry-proof.test.mjs'
       - 'scripts/d215-rc-pin.mjs'
+      - 'scripts/rc-candidates.mjs'
+      - 'scripts/rc-candidates.test.mjs'
       - 'scripts/d215-rc-pin.test.mjs'
       - '.gitattributes'
       - 'scripts/d197-bb-cli-lock/**'

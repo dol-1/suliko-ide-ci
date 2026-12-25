@@ -7,6 +7,7 @@ import {fileURLToPath} from "node:url";
 import {spawn,spawnSync} from "node:child_process";
 import {parseSetupArgs} from "./d165-setup-args.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
+import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs";
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
@@ -122,8 +123,11 @@ function assertCandidate(){
  const approved=expected(approvedFile);
  // Reviewed RC commit is a 40hex source pin, NOT an alternate archive hash.
  // A candidate must independently match EXPECTED_SHA.candidate's 64hex digest.
- validateRcPins(approved,known,args.sha);
- return got;
+ // Only a later candidate with its own reviewed record may differ from that pin.
+ let later,rc1;
+ try{later=laterReviewedCandidate(got);rc1=candidate(RC1_VERSION)}catch{fail("candidate-source-not-reviewed")}
+ validateRcPins(approved,known,later?known:got);
+ return later??rc1;
 }
 function verifyTar(){
  // GNU tar on native Windows interprets a drive colon as remote tar transport;
@@ -294,7 +298,7 @@ if(args.mode==="dry-run"){
  checkParents();
  console.log("D165_STAGE=parents-checked");
  if(args.mode!=="install")fail("invalid-setup-mode");
- assertCandidate();
+ const reviewed=assertCandidate();
  console.log("D165_STAGE=candidate-sha-verified");
  verifyTar();
  console.log("D165_STAGE=candidate-archive-verified");
@@ -324,9 +328,9 @@ if(args.mode==="dry-run"){
   verifyAllExtracted(candidateRoot);
   const plugin=path.join(candidateRoot,"suliko-hello");
   const mp=JSON.parse(fs.readFileSync(path.join(plugin,"package.json"),"utf8"));
-  if(mp.name!=="bb-plugin-suliko-hello"||mp.version!=="0.1.0-rc.1"||
+  if(mp.name!=="bb-plugin-suliko-hello"||mp.version!==reviewed.version||
      mp.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132"||
-     mp.engines?.bb!==">=0.49.0 <0.49.1")fail("unreviewed-candidate-manifest");
+     mp.engines?.bb!==reviewed.bbRange)fail("unreviewed-candidate-manifest");
   fs.mkdirSync(prefix,{mode:0o700});
   if(!fs.existsSync(data))fs.mkdirSync(data,{mode:0o700});
   const nodeDir=path.dirname(process.execPath);
@@ -346,7 +350,7 @@ if(args.mode==="dry-run"){
   const rootManifestBytes=readRegular(path.join(lockRoot,"package.json"),10000);
   const lockBytes=readRegular(path.join(lockRoot,"package-lock.json"),200000);
   if(sha("sha256").update(lockBytes).digest("hex")!==
-    "f31092f27b9a982793c19741d7ff13f8e8eaf05a4d9a1f6464968dc150c620df")
+    "a403ccc4d46028b5df665787e7b0f128c848abf111f7685c72da092b9025f72b")
     fail("unreviewed-npm-lock-source");
   const rootManifest=JSON.parse(rootManifestBytes.toString("utf8"));
   const lock=JSON.parse(lockBytes.toString("utf8"));

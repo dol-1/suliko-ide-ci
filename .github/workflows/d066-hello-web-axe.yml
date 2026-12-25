@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/d066-hello-web-axe.yml'
       - 'tests/parity/hello-a11y.mjs'
+      - 'tests/parity/d249-keyboard-own-panels*.mjs'
       - 'plugins/suliko-hello/**'
   workflow_dispatch:
 permissions:
@@ -104,6 +105,7 @@ jobs:
         env:
           BB_A11Y_URL: 'http://127.0.0.1:38887'
         run: |
+          node --test tests/parity/d249-keyboard-own-panels.test.mjs
           node tests/parity/hello-a11y.mjs
           echo 'D066 checked real installed own Hello Web panel English and Georgian; not Desktop or Remote.' >> "$GITHUB_STEP_SUMMARY"
       - name: Retain D227 two Web viewport localized own-panel screenshots for 1 day

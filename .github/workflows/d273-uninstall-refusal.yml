@@ -11,6 +11,7 @@ on:
       - 'scripts/suliko-setup.ps1'
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/rc-candidates.mjs'
       - 'scripts/d165-setup-args.mjs'
   workflow_dispatch:
 permissions: read-all

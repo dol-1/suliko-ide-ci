@@ -16,6 +16,16 @@ on:
       - 'scripts/d153-published-npm-sec02-native.mjs'
       - 'scripts/d152-workflow-expression-check.*'
       - 'plugins/suliko-hello/**'
+      # Inputs of the called workflows, which no longer start their own direct run for them.
+      - 'scripts/verify-hardened.sh'
+      - 'scripts/d058-stage-portable.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d291-stock-startup-settled.test.mjs'
+      - 'config/hardened/**'
+      - 'tests/parity/d129-windows-installed-desktop.mjs'
+      - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/d135-macos-official-installed-hello.mjs'
   workflow_dispatch:
 concurrency:
   group: d157-e1-same-source-${{ github.ref }}

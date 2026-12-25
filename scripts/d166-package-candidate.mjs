@@ -5,10 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
 import {testedRange} from "./d113-tested-bb.mjs";
+import {buildableCandidate,candidate,RC1_VERSION} from "./rc-candidates.mjs";
 // Optional --head packs the current head for a two-builder comparison only: it keeps the
 // source version and is never labelled rc.1. Without it the rc.1 recipe is unchanged.
+// --candidate=VERSION packs a later candidate, and only once rc-candidates.mjs records its commit.
+// The result is unreviewed until its digest is recorded there; packing it approves nothing.
 const [root,stage,mode]=process.argv.slice(2);
-if(process.argv.length>5||(mode!==undefined&&mode!=="--head"))throw Error("D166 fail-closed: unknown mode");
+const later=/^--candidate=(.+)$/.exec(mode??"")?.[1];
+if(process.argv.length>5||(mode!==undefined&&mode!=="--head"&&!later))throw Error("D166 fail-closed: unknown mode");
+const packed=later?buildableCandidate(later):candidate(RC1_VERSION);
 if(process.env.GITHUB_ACTIONS!=="true"||process.env.CI!=="true"||
  process.env.GITHUB_REPOSITORY!=="dol-1/suliko-ide-ci"||
  !root||!path.isAbsolute(root)||!stage||!path.isAbsolute(stage)||
@@ -18,9 +23,14 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,"plugins/suliko-hello/p
 if(manifest.name!=="bb-plugin-suliko-hello"||manifest.version!=="0.1.0"||
  manifest.devDependencies?.["@get-bb/plugin-sdk"]!=="0.6.132"||
  // rc.1 is immutable and declares only the BB that setup installs; the head declares every tested one.
- manifest.engines?.bb!==(mode==="--head"?testedRange(root):">=0.49.0 <0.49.1")||
+ manifest.engines?.bb!==(mode==="--head"?testedRange(root):packed.bbRange)||
  manifest.engines?.bbPluginSdk!==">=0.6.132 <0.6.133")
  throw Error("D166 fail-closed: unreviewed source or BB SDK pin");
+if(later){
+ const git=(...args)=>execFileSync("git",args,{cwd:root,encoding:"utf8",timeout:10000,maxBuffer:1000000}).trim();
+ if(git("rev-parse","--show-toplevel")!==fs.realpathSync(root)||git("rev-parse","HEAD")!==packed.sourceCommit||
+  git("status","--porcelain","--untracked-files=no")!=="")throw Error("D166 fail-closed: not the recorded candidate source");
+}
 const out=path.join(stage,"suliko-hello");
 fs.mkdirSync(out,{recursive:true,mode:0o755});
 const prefix="plugins/suliko-hello/";
@@ -51,9 +61,9 @@ for(const name of ["server.js","app.js","app.css","app.meta.json"]){
  fs.chmodSync(dest,0o644);
 }
 if(mode!=="--head"){
- const candidate=JSON.parse(fs.readFileSync(path.join(out,"package.json"),"utf8"));
- candidate.version="0.1.0-rc.1";
- fs.writeFileSync(path.join(out,"package.json"),JSON.stringify(candidate,null,2)+"\n",{mode:0o644});
+ const manifest=JSON.parse(fs.readFileSync(path.join(out,"package.json"),"utf8"));
+ manifest.version=packed.version;
+ fs.writeFileSync(path.join(out,"package.json"),JSON.stringify(manifest,null,2)+"\n",{mode:0o644});
 }
 // Normalize tar member directory permissions after the intentionally different
 // runner-b umask. Do not normalize archive bytes, plugin contents or digest.

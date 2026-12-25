@@ -16,6 +16,8 @@ on:
       - 'scripts/d166-rc1-source.mjs'
       - 'scripts/d166-rc1-source.test.mjs'
       - 'scripts/d215-rc-pin.mjs'
+      - 'scripts/rc-candidates.mjs'
+      - 'scripts/rc-candidates.test.mjs'
       - 'marketplace/rc/EXPECTED_SHA.candidate'
       - 'marketplace/rc/EXPECTED_SHA'
   workflow_dispatch:
