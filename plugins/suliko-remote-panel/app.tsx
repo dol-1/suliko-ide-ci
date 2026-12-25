@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
-import { remoteMessages, remoteStatusLabel } from "./i18n.js";
+import {
+  preferredLocale, readLanguageChoice, remoteMessages, remoteStatusLabel, saveLanguageChoice,
+  viewerLanguages, type RemoteLocale,
+} from "./i18n.js";
 import { pollingDelay } from "./polling.js";
 import {validateMockSnapshot} from "./mock-schema.js";
 import {
@@ -17,11 +20,26 @@ interface Snapshot {
   approvalStatuses: ReadonlyMap<string, "pending" | "approved" | "denied" | "expired">;
 }
 
+// After the panel's section, so the panel itself stays as it was. Both names stay in their
+// own language; aria-pressed and the mark say which one is shown.
+function LanguageSwitch({ locale, onChoose }: { locale: RemoteLocale; onChoose: (next: RemoteLocale) => void }) {
+  return (
+    <div role="group" aria-label="Language / ენა" style={{ padding: 16 }}>
+      {([["ka", "ქართული"], ["en", "English"]] as const).map(([value, name]) => (
+        <button key={value} type="button" lang={value} aria-pressed={locale === value}
+          onClick={() => onChoose(value)}>
+          <span aria-hidden="true">{locale === value ? "✓ " : ""}</span>{name}{" "}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function RemotePanel({ readPort = demoRemote }: { readPort?: RemoteReadOnlyMockPort } = {}) {
-  const lang = typeof document !== "undefined" && document.documentElement.lang
-    ? document.documentElement.lang
-    : typeof navigator !== "undefined" ? navigator.language : "en";
-  const t = remoteMessages(lang);
+  const [choice, setChoice] = useState<string | null>(readLanguageChoice);
+  const locale = preferredLocale(choice, viewerLanguages());
+  const t = remoteMessages(locale);
+  const choose = (next: RemoteLocale) => { saveLanguageChoice(next); setChoice(next); };
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState(false);
 
@@ -72,7 +90,8 @@ export function RemotePanel({ readPort = demoRemote }: { readPort?: RemoteReadOn
   }, [readPort]);
 
   return (
-    <section aria-label={t.panelLabel} lang={/^ka(?:[-_]|$)/iu.test(lang) ? "ka" : "en"} style={{ padding: 16 }}>
+    <>
+    <section aria-label={t.panelLabel} lang={locale} style={{ padding: 16 }}>
       <h2>{t.title}</h2>
       <p role="note">{t.demoNote}</p>
       {error ? <p role="alert">{t.loadError}</p> : null}
@@ -116,6 +135,8 @@ export function RemotePanel({ readPort = demoRemote }: { readPort?: RemoteReadOn
         </>
       ) : null}
     </section>
+    <LanguageSwitch locale={locale} onChoose={choose} />
+    </>
   );
 }
 

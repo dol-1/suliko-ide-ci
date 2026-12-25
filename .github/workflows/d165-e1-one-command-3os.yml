@@ -33,6 +33,7 @@ on:
       - 'scripts/d291-stock-startup-settled.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d198-doctor-live.mjs'
+      - 'scripts/d164-native-listener-guard.mjs'
       - 'scripts/suliko-doctor.mjs'
       - 'scripts/d165-native-one-command.mjs'
       - 'tests/parity/d174-windows-gui-no-cli-project.mjs'
@@ -408,8 +409,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38906-38907
-          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38906-38907"
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38886-38887,38906-38907
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38886-38887,38906-38907"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false

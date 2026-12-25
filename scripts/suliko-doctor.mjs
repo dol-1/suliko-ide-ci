@@ -29,6 +29,60 @@ function warnBbCompat({ status, runningVersion, testedVersions }) {
     "WARNING: Suliko could not compare the running BB version with the tested ones" + (list ? " (" + list + ")" : "") + ".\n" +
     "გაფრთხილება: Suliko-მ ვერ შეადარა BB-ის გაშვებული ვერსია შემოწმებულ ვერსიებს" + (list ? " (" + list + ")" : "") + ".\n");
 }
+// Plain words for people, on stderr, so stdout stays the JSON report. Fixed text only:
+// no paths, values or operating-system messages of this computer.
+const windows = process.platform === "win32";
+const launcher = windows ? 'pwsh -NoProfile -File "$env:LOCALAPPDATA\\SulikoIDE\\UserSetup\\launch-suliko.ps1"'
+  : 'bash ~/.local/share/suliko-ide/UserSetup/launch-suliko.sh';
+const startStep = {
+  ka: "დახურეთ BB-ის ყველა ფანჯარა, გახსენით Suliko-ს გამშვებით (" + launcher + ") და ეს შემოწმება ხელახლა გაუშვით.",
+  en: "Quit every BB window, start BB with the Suliko launcher (" + launcher + ") and run this check again.",
+};
+const reinstallStep = {
+  ka: "წაშალეთ Suliko მისი დეინსტალაციის ბრძანებით და თავიდან დააყენეთ. თქვენი BB მონაცემები შენარჩუნდება.",
+  en: "Remove Suliko with its uninstall command and install it again. Your BB data is kept.",
+};
+const problemText = (ka, en, step) => ({ ka, en, step });
+const stageProblems = {
+  platform: problemText("ეს შემოწმება ამ გარემოში ვერ ეშვება.", "This check cannot run in this environment.",
+    { ka: "გაუშვით ის Node.js 22.19.0-ით, ჩვეულებრივი მომხმარებლით (არა root).", en: "Run it with Node.js 22.19.0 as a normal user (not root)." }),
+  "owned-root": problemText("Suliko-ს დასრულებული დაყენება ვერ მოიძებნა.", "No finished Suliko setup was found.",
+    { ka: "დააყენეთ Suliko დაყენების ინსტრუქციით და შემდეგ ხელახლა შეამოწმეთ.", en: "Install Suliko with the install guide, then check again." }),
+  environment: problemText("ამ ტერმინალში BB_ პარამეტრები Suliko-ს არ ემთხვევა.", "BB_ settings in this terminal do not match Suliko's.",
+    { ka: "გახსენით ახალი ჩვეულებრივი ტერმინალი (არა BB-ის შიგნით) და ხელახლა გაუშვით.", en: "Open a new normal terminal (not one inside BB) and run it again." }),
+  "not-running": problemText("Suliko-ს BB არ არის გაშვებული.", "Suliko's BB is not running.", startStep),
+  "foreign-bb": problemText("პასუხობს სხვა BB, არა Suliko-სი. ის არ შემოწმებულა.", "Another BB answers, not Suliko's. It was not checked.", startStep),
+  profile: problemText("Suliko-ს დაყენების ფაილები არასრულია.", "Suliko's setup files are incomplete.", reinstallStep),
+  "published-cli": problemText("Suliko-ს დაყენების ფაილები არასრულია.", "Suliko's setup files are incomplete.", reinstallStep),
+  "port-contract": problemText("BB-ის ქსელური პორტები ვერ შემოწმდა.", "BB's network ports could not be checked.", startStep),
+  "native-loopback": problemText("BB-ის პლაგინების სია ვერ წაიკითხა.", "BB's plugin list could not be read.", startStep),
+  "plugin-list": problemText("BB-ის პლაგინების სია ვერ ამოიცნო.", "BB's plugin list was not understood.", startStep),
+  unclassified: problemText("შემოწმება ვერ დასრულდა.", "The check could not finish.", startStep),
+};
+function reportProblems(report) {
+  const found = [];
+  if (!report.controls.hardenedProfile) found.push(problemText("ტელემეტრიის გამორთვა შენახული არ არის.", "Telemetry is not saved as off.", reinstallStep));
+  if (!report.controls.loopbackOnly) found.push(problemText("BB მხოლოდ ამ კომპიუტერიდან არ არის ხელმისაწვდომი.", "BB is not limited to this computer.", startStep));
+  for (const id of guarded) if (!["disabled", "absent"].includes(report.plugins[id])) found.push(problemText(
+    "BB-ის პლაგინი " + id + " გამორთული არ არის.", "The BB plugin " + id + " is not turned off.",
+    { ka: "BB-ში, პლაგინების პარამეტრებში, გამორთეთ " + id + ".", en: "In BB's plugin settings, turn off " + id + "." }));
+  if (report.plugins["suliko-hello"] !== "enabled") {
+    found.push(report.bbCompat.status === "untested"
+      ? problemText("Suliko Hello არ მუშაობს: BB-ის ეს ვერსია შემოწმებული არ არის.", "Suliko Hello is not running: this BB version is not tested.",
+        { ka: "დაელოდეთ Suliko-ს განახლებას, რომელიც ამ ვერსიას უჭერს მხარს.", en: "Wait for a Suliko update that supports this version." })
+      : problemText("Suliko Hello არ მუშაობს.", "Suliko Hello is not running.",
+        { ka: "BB-ში, პლაგინების პარამეტრებში, ჩართეთ Suliko Hello.", en: "In BB's plugin settings, turn on Suliko Hello." }));
+  }
+  if (report.bbVersion === "unknown") found.push(problemText("BB-ის ვერსია ვერ დადგინდა.", "The BB version could not be read.", reinstallStep));
+  return found;
+}
+function summarize(problems) {
+  const block = (language, title) => title + "\n" + problems.map(p =>
+    "- " + p[language] + "\n  " + (language === "ka" ? "შემდეგი ნაბიჯი: " : "Next step: ") + p.step[language] + "\n").join("");
+  process.stderr.write("\n" + (problems.length
+    ? block("ka", "Suliko Doctor: ნაპოვნია პრობლემა.") + "\n" + block("en", "Suliko Doctor: a problem was found.")
+    : "Suliko Doctor: ყველაფერი წესრიგშია. თქვენ არაფერი გჭირდებათ.\nSuliko Doctor: everything is fine. You do not need to do anything.\n"));
+}
 function inspect(source, running) {
   // Construct ALL output from a constant-key allowlist. Never serialize source or errors.
   const valid = source !== null && typeof source === "object" && !Array.isArray(source) ? source : {};
@@ -62,6 +116,7 @@ function inspect(source, running) {
 function main(args) {
   if (args.includes("--help")) {
     process.stdout.write("Usage: node scripts/suliko-doctor.mjs --fixture SYNTHETIC.json [--bundle NEWFILE.json] OR --live [--bundle NEWFILE.json]\nFixture preview is synthetic; live probes only an owned BB CLI, native listeners and provider ENV NAME presence (not actual BB store). No token values, logs or paths are emitted.\n" +
+      "After Suliko's setup, --live needs no environment variables: start BB with the Suliko launcher and run it. A short Georgian and English summary goes to stderr; stdout is the JSON report.\n" +
       "Exit codes: 0 = pass; 1 = review-required or live probe failed; 2 = bad arguments or files.\n" +
       "Report field bbCompat.status: tested | untested | unknown (with runningVersion and testedVersions). It only warns on stderr and never changes status or exit code.\n");
     return 0;
@@ -86,11 +141,11 @@ function main(args) {
       report.status = report.status === "synthetic-fixture-pass" &&
         report.plugins["suliko-hello"] === "enabled" ? "live-owned-bb-pass" : "review-required";
     } catch (err) {
-      const stages=new Set(["platform","owned-root","profile","published-cli","port-contract","native-loopback","plugin-list"]);
-      const stage=stages.has(err?.safeStage)?err.safeStage:"unclassified";
+      const stage=Object.hasOwn(stageProblems,err?.safeStage??"")?err.safeStage:"unclassified";
       process.stderr.write("D198_SAFE_STAGE="+stage+"; no private state was printed.\n");
       // A newer BB can be what broke a later probe step, so still name it.
       if (err?.safeRunningBbVersion !== undefined) warnBbCompat(bbCompat(numericVersion(err.safeRunningBbVersion)));
+      summarize([stageProblems[stage]]);
       return 1;
     }
     const serialized = JSON.stringify(report, null, 2) + "\n";
@@ -103,6 +158,7 @@ function main(args) {
       }
     }
     process.stdout.write(serialized);
+    summarize(reportProblems(report));
     return report.status === "live-owned-bb-pass" ? 0 : 1;
   }
   if (args.length !== 2 && args.length !== 4) {

@@ -10,7 +10,7 @@ import {parseSetupArgs} from "./d165-setup-args.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
 import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs";
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
-import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
+import {verifyNativeLoopback,sulikoLayout,SETUP_MARKER_NAME,SETUP_MARKER_PATTERN} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
@@ -75,9 +75,7 @@ if(process.versions.node!=="22.19.0")fail("require-reviewed-node-22-19-0");
 if(!win&&typeof process.getuid==="function"&&process.getuid()===0)fail("root-not-allowed");
 const base=win?e.LOCALAPPDATA:e.HOME;
 if(!base||!path.isAbsolute(base)||path.parse(base).root===base)fail("unsafe-user-root");
-const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","suliko-ide");
-const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
-const marker=path.join(root,".suliko-owned-v1");
+const {sub,root,data,marker}=sulikoLayout(process.platform,base);
 // A terminal inside the user's own BB hands down BB_SERVER_URL, BB_CLI and more, which would
 // send Suliko's BB commands to that BB. No inherited BB_* variable reaches a BB process.
 const inherited=Object.fromEntries(Object.entries(e).filter(([k])=>!/^BB_/i.test(k)));
@@ -345,8 +343,8 @@ if(args.mode==="dry-run"){
   if(!fs.existsSync(marker)){console.log("D165_UNTRACKED_PROVISION_PRESERVED; no owner marker.");}
   else{
    const m=readRegular(marker,500).toString("utf8").trim();
-   if(!/^SULIKO-IDE-OWN-PROVISION-v1 [a-f0-9]{64}$/.test(m))fail("unrecognized-setup-owner-marker");
-   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",".suliko-owned-v1",path.basename(inventoryFile)]);
+   if(!SETUP_MARKER_PATTERN.test(m))fail("unrecognized-setup-owner-marker");
+   const allowed=new Set(["cli","candidate",win?"launch-suliko.ps1":"launch-suliko.sh",SETUP_MARKER_NAME,path.basename(inventoryFile)]);
    // A file browser can leave its metadata here while the user follows a refusal.
    const metadata=[];
    for(const ent of fs.readdirSync(root,{withFileTypes:true})){

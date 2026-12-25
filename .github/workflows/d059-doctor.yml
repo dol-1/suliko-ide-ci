@@ -8,6 +8,7 @@ on:
     paths:
       - 'scripts/suliko-doctor.mjs'
       - 'scripts/d198-doctor-live.mjs'
+      - 'scripts/d164-native-listener-guard.mjs'
       - 'scripts/d113-tested-bb.mjs'
       - 'config/bb-compat/recorded-newer-bb.json'
       - 'plugins/*/package.json'

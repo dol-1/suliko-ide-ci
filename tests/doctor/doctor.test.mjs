@@ -267,3 +267,82 @@ test("broken JSON holding a secret is not echoed, and an existing bundle is neve
     rmSync(dir, { recursive: true, force: true });
   }
 });
+// A synthetic finished Suliko setup: marker, runtime record, saved telemetry choice and a
+// loopback server that says which data folder it serves. No BB_* variable is given.
+async function liveAfterSetup(t, { serves, record = true, marker = true, telemetry = "false", env = {}, hello = "running" } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "suliko-doctor-setup-"));
+  const sub = join(home, ".local", "share", "suliko-ide");
+  const root = join(sub, "UserSetup"), pkg = join(root, "cli", "node_modules", "bb-app");
+  const data = join(sub, "UserData"), tools = join(home, "tools");
+  for (const dir of [pkg, data, tools]) mkdirSync(dir, { recursive: true });
+  const daemon = await new Promise(resolve => {
+    const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+  const answer = { currentVersion: "0.49.0", dataDir: serves ?? data, hostDaemonPort: daemon };
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.end(process.argv[1]));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))", JSON.stringify(answer)], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => { server.kill(); rmSync(home, { recursive: true, force: true }); });
+  const port = await new Promise(resolve => server.stdout.once("data", d => resolve(Number(String(d).trim()))));
+  if (marker) writeFileSync(join(root, ".suliko-owned-v1"), "SULIKO-IDE-OWN-PROVISION-v1 " + "a".repeat(64) + "\n");
+  if (record) writeFileSync(join(data, "bb-app-runtime.json"), JSON.stringify({ serverUrl: "http://127.0.0.1:" + port }));
+  if (telemetry !== null) writeFileSync(join(data, "env.json"), JSON.stringify({ env: { BB_TELEMETRY: telemetry } }));
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "bb-app", version: "0.49.0", bin: { bb: "bb.js" } }));
+  writeFileSync(join(pkg, "bb.js"), "require('node:fs').writeFileSync(" + JSON.stringify(join(home, "cli-env.json")) +
+    ",JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k])=>/^BB_/i.test(k)).sort())));console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'" + hello + "'}]}))");
+  const table = {
+    ss: [port, daemon].map(p => "LISTEN 0 511 127.0.0.1:" + p + " 0.0.0.0:*"),
+    lsof: [port, daemon].map(p => "node 1 ci 1u IPv4 1 0t0 TCP 127.0.0.1:" + p + " (LISTEN)"),
+  };
+  for (const [name, lines] of Object.entries(table)) {
+    writeFileSync(join(tools, name), "#!/bin/sh\n" + lines.map(l => "echo '" + l + "'\n").join(""));
+    chmodSync(join(tools, name), 0o755);
+  }
+  const preload = join(home, "preload.mjs");
+  writeFileSync(preload, "Object.defineProperty(process.versions,'node',{value:'22.19.0'});process.getuid=()=>1000;\n");
+  const res = spawnSync(process.execPath, ["--import", preload, fileURLToPath(executable), "--live"], {
+    encoding: "utf8", timeout: 45000, env: { PATH: tools + ":" + process.env.PATH, HOME: home, ...env },
+  });
+  let cli = null;
+  try { cli = JSON.parse(readFileSync(join(home, "cli-env.json"), "utf8")); } catch {}
+  // Fixed text only: no folder or port of this computer in the people's summary.
+  assert.ok(!res.stderr.includes(home) && !res.stderr.includes(String(port)), res.stderr);
+  return { ...res, cli, data, port, daemon };
+}
+const posixOnly = { timeout: 120000, skip: process.platform === "win32" && "the synthetic listener table is a POSIX script" };
+test("--live after Suliko's setup needs no variables and says so in Georgian and English", posixOnly, async t => {
+  const r = await liveAfterSetup(t);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(r.stdout).status, "live-owned-bb-pass");
+  assert.deepEqual(r.cli, { BB_DATA_DIR: r.data, BB_HOST_DAEMON_PORT: String(r.daemon), BB_SERVER_BIND_HOST: "127.0.0.1",
+    BB_SERVER_PORT: String(r.port), BB_SERVER_URL: "http://127.0.0.1:" + r.port, BB_TELEMETRY: "false" });
+  assert.ok(r.stderr.includes("ყველაფერი წესრიგშია") && r.stderr.includes("everything is fine"), r.stderr);
+});
+test("--live never inspects a BB that is not Suliko's, and gives one next step", posixOnly, async t => {
+  for (const [options, stage] of [
+    [{ serves: join(tmpdir(), "someone-else-bb") }, "foreign-bb"],
+    [{ record: false }, "not-running"],
+    [{ marker: false }, "owned-root"],
+    [{ env: { BB_DATA_DIR: join(tmpdir(), "someone-else-bb") } }, "environment"],
+    [{ env: { BB_TELEMETRY: "true" } }, "environment"],
+    [{ env: { BB_SERVER_BIND_HOST: "0.0.0.0" } }, "environment"],
+    [{ env: { BB_HOST_DAEMON_PORT: "1025" } }, "environment"],
+  ]) {
+    const r = await liveAfterSetup(t, options);
+    assert.equal(r.status, 1, stage + r.stderr);
+    assert.equal(r.stdout, "", stage);
+    assert.equal(r.cli, null, stage + ": no BB command may run");
+    assert.ok(r.stderr.includes("D198_SAFE_STAGE=" + stage + ";"), stage + r.stderr);
+    assert.equal(r.stderr.split("Next step:").length, 2, stage);
+    assert.equal(r.stderr.split("შემდეგი ნაბიჯი:").length, 2, stage);
+  }
+});
+test("--live reports telemetry that is not saved as off, and a stopped Suliko Hello", posixOnly, async t => {
+  for (const telemetry of ["true", null]) {
+    const r = await liveAfterSetup(t, { telemetry });
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(JSON.parse(r.stdout).controls.hardenedProfile, false);
+    assert.ok(r.stderr.includes("Telemetry is not saved as off."), r.stderr);
+  }
+  const r = await liveAfterSetup(t, { hello: "error" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.ok(r.stderr.includes("Suliko Hello is not running."), r.stderr);
+});

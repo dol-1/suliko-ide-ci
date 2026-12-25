@@ -1,5 +1,15 @@
 // D164 pure fail-closed listener parser. No local IO, network or logs.
 // Used ONLY for CI-owned published BB server+daemon ports on disposable runners.
+import path from "node:path";
+// Where Suliko's own setup lives under the user's folder (LOCALAPPDATA on Windows, HOME
+// elsewhere). Setup creates these and the live doctor derives its settings from them.
+export const SETUP_MARKER_NAME=".suliko-owned-v1";
+export const SETUP_MARKER_PATTERN=/^SULIKO-IDE-OWN-PROVISION-v1 [a-f0-9]{64}$/;
+export function sulikoLayout(platform,base){
+ const sub=platform==="win32"?path.join(base,"SulikoIDE"):path.join(base,".local","share","suliko-ide");
+ const root=path.join(sub,"UserSetup");
+ return {sub,root,data:path.join(sub,"UserData"),marker:path.join(root,SETUP_MARKER_NAME)};
+}
 const reject=category=>{throw Object.assign(new Error("D164"),{category})};
 const approved=address=>{
  const a=address.replace(/^\[|\]$/g,"").toLowerCase();

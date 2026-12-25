@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawn} from "node:child_process";
 import {fileURLToPath,pathToFileURL} from "node:url";
-import {LIMITS,TELEMETRY_URL,isVendor,judge,launchEnv,openSink,ownedRecord,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
+import {LIMITS,TELEMETRY_URL,isVendor,judge,launchEnv,openSink,ownedRecord,proveDoctorThroughLauncher,proveLauncherTelemetryOff,withoutTelemetryLine} from "./d298-launcher-telemetry-proof.mjs";
 const dir=path.dirname(fileURLToPath(import.meta.url)),win=process.platform==="win32";
 const off={control:false,ready:true,channel:true,vendorRequests:0,idFile:false};
 
@@ -81,7 +81,7 @@ test("D298 proof: the D165 gate runs it with the default limits before uninstall
 // telemetry-id and asks the proxy for PostHog; the catalog request always follows.
 const FAKE=String.raw`#!/usr/bin/env node
 const fs=require("fs"),net=require("net"),http=require("http"),path=require("path");
-const mode="MODE",data=process.env.BB_DATA_DIR,file=n=>path.join(data,n),port=Number(process.env.BB_SERVER_PORT);
+const mode="MODE",data=process.env.BB_DATA_DIR,file=n=>path.join(data,n),port=Number(process.env.BB_SERVER_PORT||process.env.FAKE_PORT);
 let saved;try{saved=JSON.parse(fs.readFileSync(file("env.json"),"utf8")).env.BB_TELEMETRY}catch{}
 fs.appendFileSync("LOG",JSON.stringify({env:process.env.BB_TELEMETRY??null,saved:saved??null})+"\n");
 let on=(saved??process.env.BB_TELEMETRY)!=="false";
@@ -226,4 +226,31 @@ test("D298 sequence: a port that stays open after the stop is a failure",{skip},
  }});
  assert.equal(r.category,"d298-started-bb-not-stopped");assert.equal(r.starts.length,1);
  assert.deepEqual(r.lines,["D298_STOP_FAILED processes=0 open-ports=daemon"]);
+});
+// The fake doctor refuses any BB_* variable, so only a launcher start without them can pass.
+for(const [name,verdict,category] of [["passes","live-owned-bb-pass",null],["does not pass","review-required","d301-doctor-through-launcher-not-passed"]])
+test("D301 doctor through the launcher: a doctor that "+name,{skip},async()=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"d301-fake-"));
+ try{
+  const data=path.join(tmp,"data"),fake=path.join(tmp,"fake.cjs"),official=path.join(tmp,"bb"),launcher=path.join(tmp,"launch-suliko.sh"),doctor=path.join(tmp,"doctor.cjs");
+  fs.mkdirSync(data);
+  fs.writeFileSync(fake,FAKE.replace("MODE","ok").replace("LOG",path.join(tmp,"log")));
+  fs.writeFileSync(official,'#!/usr/bin/env bash\nexec "'+process.execPath+'" "'+fake+'" "$0"\n',{mode:0o700});
+  fs.writeFileSync(launcher,"#!/usr/bin/env bash\nexport BB_DATA_DIR='"+data+"'\nexport BB_TELEMETRY=false\nexec '"+official+"' \"$@\"\n",{mode:0o700});
+  fs.writeFileSync(doctor,"if(Object.keys(process.env).some(k=>/^BB_/i.test(k)))process.exit(9);console.log(JSON.stringify({status:'"+verdict+"',plugins:{}}));console.error('everything is fine')");
+  const ports=await freePorts(),lines=[];
+  let got=null;
+  try{await proveDoctorThroughLauncher({launcher,official,data,doctor,ports,readyMs:6000,stopMs:6000,retryMs:200,log:l=>lines.push(l),
+   env:{...process.env,HOME:tmp,FAKE_PORT:String(ports[0]),BB_SERVER_PORT:"1",BB_HOST_DAEMON_PORT:"2"}})}
+  catch(err){got=err.category??String(err.stack)}
+  assert.equal(got,category,lines.join());
+  assert.equal(lines.some(l=>l.endsWith("=PASS")),category===null);
+  assert.ok(!fs.existsSync(path.join(data,"bb-app-runtime.json")));
+ }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+});
+test("D301: the D165 gate runs the doctor check on Linux before uninstall",()=>{
+ const src=fs.readFileSync(path.join(dir,"d165-native-one-command.mjs"),"utf8");
+ const call=/^ if\(linux\)await proveDoctorThroughLauncher\(\{launcher:[^\n]*official,data,doctor,env\}\);\r?$/m.exec(src);
+ assert.ok(call,"call missing");
+ assert.ok(call.index<src.indexOf('"d165-single-user-uninstall",180000'));
 });

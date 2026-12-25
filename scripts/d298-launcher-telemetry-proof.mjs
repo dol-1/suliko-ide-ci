@@ -18,7 +18,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import crypto from "node:crypto";
-import {spawn,spawnSync} from "node:child_process";
+import {spawn,spawnSync,execFile} from "node:child_process";
 const win=process.platform==="win32",mac=process.platform==="darwin";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fail=category=>{throw Object.assign(new Error(category),{category})};
@@ -116,6 +116,24 @@ function processTracker(official){
  },kill(pids,force){for(const p of pids)try{process.kill(p,force?"SIGKILL":"SIGTERM")}catch{}}};
 }
 
+// Stops what a launcher start left running; says which processes and ports are still there.
+async function stopStarted(tracker,ports,stopMs){
+ let left=tracker.list();
+ tracker.kill(left,false);
+ const until=Date.now()+stopMs,force=Date.now()+stopMs/3;
+ let open=[];
+ // It never gives up before a forced stop was tried and its effect was read.
+ for(let forced=false;;){
+  left=tracker.list();
+  open=(await Promise.all(ports.map(portOpen))).map((o,i)=>o?["server","daemon"][i]:null).filter(Boolean);
+  if(!left.size&&!open.length)break;
+  if(forced&&Date.now()>=until)break;
+  if(win||Date.now()>=force){tracker.kill(left,true);forced=true}
+  await sleep(500);
+ }
+ return {left,open};
+}
+
 async function observe({launcher,official,data,ports,env,version,readyMs,settleMs,stopMs,log}){
  for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
  const runtimePath=path.join(data,"bb-app-runtime.json");
@@ -163,19 +181,7 @@ async function observe({launcher,official,data,ports,env,version,readyMs,settleM
   return {ready,channel:cat(),idFile:hasTelemetryId(data),
    vendorRequests:[...sink.hosts,...guiSink.hosts].filter(isVendor).length};
  }finally{
-  let left=tracker.list();
-  tracker.kill(left,false);
-  const until=Date.now()+stopMs,force=Date.now()+stopMs/3;
-  let open=[];
-  // It never gives up before a forced stop was tried and its effect was read.
-  for(let forced=false;;){
-   left=tracker.list();
-   open=(await Promise.all(ports.map(portOpen))).map((o,i)=>o?["server","daemon"][i]:null).filter(Boolean);
-   if(!left.size&&!open.length)break;
-   if(forced&&Date.now()>=until)break;
-   if(win||Date.now()>=force){tracker.kill(left,true);forced=true}
-   await sleep(500);
-  }
+  const {left,open}=await stopStarted(tracker,ports,stopMs);
   for(const s of signals)process.removeListener(s,abandoned);
   await sink.close();await guiSink.close();
   if(left.size||open.length){
@@ -220,4 +226,54 @@ export async function proveLauncherTelemetryOff({launcher,official,data,ports,en
  }
  if(!fs.existsSync(official)||digest()!==before||fs.readFileSync(launcher,"utf8")!==text)fail("d298-installed-files-changed");
  log("D298_REAL_BB_THROUGH_SULIKO_LAUNCHER_TELEMETRY_OFF=PASS");
+}
+
+// The live doctor against a BB started by the launcher as a user starts it: no BB_* variable.
+// The launcher sets no port, so BB takes its own default ports and the doctor has to find
+// them from BB's runtime record in Suliko's data folder.
+export async function proveDoctorThroughLauncher({launcher,official,data,doctor,env,ports=[38886,38887],
+ readyMs=LIMITS.readyMs,stopMs=LIMITS.stopMs,retryMs=3000,log=console.log}){
+ for(const p of ports)if(await portOpen(p))fail("d298-port-in-use");
+ const runtimePath=path.join(data,"bb-app-runtime.json");
+ const clean=Object.fromEntries(Object.entries(env).filter(([k])=>!/^BB_/i.test(k)));
+ const tracker=processTracker(official);
+ if(win&&tracker.list().size)fail("d298-installed-bb-already-running");
+ const sink=await openSink(ports),since=Date.now();
+ let child=null,passed=false,last="bb-not-started";
+ const signals=["SIGINT","SIGTERM","SIGHUP"];
+ const abandoned=()=>{try{tracker.kill(tracker.list(),true)}finally{process.exit(1)}};
+ for(const s of signals)process.once(s,abandoned);
+ const check=()=>new Promise(ok=>execFile(process.execPath,[doctor,"--live"],{env:clean,encoding:"utf8",timeout:60000,windowsHide:true},
+  (error,stdout,stderr)=>ok({code:error?error.code??1:0,stdout,stderr})));
+ try{
+  const gui=["--proxy-server="+sink.url];
+  const [cmd,args]=win?["pwsh",["-NoProfile","-File",launcher]]:mac?["bash",[launcher,...gui]]:
+   ["xvfb-run",["-a","bash",launcher,"--no-sandbox",...gui]];
+  child=spawn(cmd,args,{env:launchEnv(clean,sink.url),stdio:"ignore",windowsHide:true});
+  child.once("error",()=>{});
+  if(child.pid)tracker.root(child.pid);
+  while(!passed&&Date.now()-since<readyMs){
+   await sleep(retryMs);
+   let record;
+   try{record=JSON.parse(fs.readFileSync(runtimePath,"utf8"))}catch{record=null}
+   if(!record||!ownedRecord(record,{since,port:ports[0],pids:tracker.list(),version:"0.49.0"}))continue;
+   const out=await check();
+   let report=null;
+   try{report=JSON.parse(out.stdout)}catch{}
+   // The doctor prints fixed words only, so its stage and plugin states are safe to log.
+   last=report?JSON.stringify(report.plugins):/D198_SAFE_STAGE=([a-z-]+)/.exec(out.stderr)?.[1]??"no-report";
+   passed=out.code===0&&report?.status==="live-owned-bb-pass"&&out.stderr.includes("everything is fine");
+  }
+ }finally{
+  const {left,open}=await stopStarted(tracker,ports,stopMs);
+  for(const s of signals)process.removeListener(s,abandoned);
+  await sink.close();
+  if(left.size||open.length){
+   log("D298_STOP_FAILED processes="+left.size+" open-ports="+(open.join(",")||"none"));
+   fail("d298-started-bb-not-stopped");
+  }
+  fs.rmSync(runtimePath,{force:true});
+ }
+ if(!passed){log("D301_DOCTOR_LAST="+last);fail("d301-doctor-through-launcher-not-passed")}
+ log("D301_DOCTOR_PASS_ON_BB_STARTED_BY_SULIKO_LAUNCHER_WITHOUT_VARIABLES=PASS");
 }
