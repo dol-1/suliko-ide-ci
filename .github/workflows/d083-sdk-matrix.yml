@@ -10,7 +10,8 @@ on:
       - plugins/suliko-hello/**
       - plugins/suliko-remote-panel/**
   workflow_dispatch:
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   plugin-sdk-context:
     runs-on: ubuntu-24.04
@@ -34,12 +35,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
+            -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/get-bb/bb/branches/main > "$RUNNER_TEMP/bb-main-ref.json"
+          unset GH_TOKEN # npm, pnpm and corepack must not see it
           # Upstream main declares pnpm 12, which Node 22.19.0's bundled corepack cannot start.
           npm install --global corepack@0.34.7
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
-          curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
-            -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/get-bb/bb/branches/main > "$RUNNER_TEMP/bb-main-ref.json"
           MAIN_SHA="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).commit.sha' "$RUNNER_TEMP/bb-main-ref.json")"
           [[ "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid upstream main SHA' >&2; exit 1; }
           curl --fail --silent --show-error --retry 2 --max-time 30 \

@@ -1,3 +1,4 @@
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
 name: D-089 experimental pnpm v9/Syft resolved identity coverage (NO release)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -77,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: [windows-2025]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

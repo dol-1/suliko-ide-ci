@@ -1,3 +1,4 @@
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
 name: D-059 actual disposable BB CLI doctor partial observations (NO USER DATA)
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -59,6 +60,13 @@ jobs:
       BB_SERVER_PORT: '38884'
       BB_HOST_DAEMON_PORT: '38885'
     steps:
+      # Fixed BB ports lie in the automatic client port range; reserve them before anything connects.
+      - name: Reserve the fixed BB ports against automatic client use
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=38884-38885
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "38884-38885"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

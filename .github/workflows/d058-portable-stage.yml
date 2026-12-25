@@ -1,4 +1,5 @@
-name: D-058 macOS Windows nonexecuting verified asset staging preview
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
+name: D-058 Windows nonexecuting verified asset staging preview
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -32,17 +33,6 @@ jobs:
         with:
           node-version: '22.19.0'
           package-manager-cache: false
-      - name: Download official Mac arm64 DMG with existing pinned digest, no execution
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          export HOME="$RUNNER_TEMP/d058-test-home"
-          mkdir -p "$HOME"
-          bash scripts/suliko-setup.sh --download-verified >/dev/null
-          node scripts/d058-stage-portable.test.mjs
-          echo 'E1 native macOS arm64 verified staging preview (no mount/install).' >> "$GITHUB_STEP_SUMMARY"
       - name: Download official Windows x64 EXE with existing pinned digest, no execution
         if: runner.os == 'Windows'
         shell: pwsh

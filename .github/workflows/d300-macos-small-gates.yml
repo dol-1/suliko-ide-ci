@@ -1,0 +1,158 @@
+name: D-300 small macOS gates of D-058 D-059 D-084 D-089 D-112 D-141 on one runner (NO release)
+# GitHub's macOS pool is short: jobs without a runner were cancelled after 30-45 minutes.
+# These seven gates need seconds each, so they share one runner instead of queueing seven times.
+# Every gate runs even if an earlier one failed; any failure fails the job.
+on:
+  push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # Every source path of the seven original workflows; checked by the D300 test.
+    paths:
+      - '.github/workflows/d300-macos-small-gates.yml'
+      - 'scripts/d058-preflight-posix.sh'
+      - 'scripts/d058-stage-portable.mjs'
+      - 'scripts/d058-stage-portable.test.mjs'
+      - 'scripts/d059-live-ci-readonly.mjs'
+      - 'scripts/d059-live-ci-readonly.test.mjs'
+      - 'scripts/d089-**'
+      - 'scripts/d112-bb-data-check.sh'
+      - 'scripts/d112-bb-data-guard.mjs'
+      - 'scripts/d112-newer-bb-refusal.test.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
+      - 'scripts/d163-strict-native-plugin-state.test.mjs'
+      - 'scripts/d198-doctor-live.mjs'
+      - 'scripts/d202-exact-head-gate.mjs'
+      - 'scripts/d246-stock-state-readiness.ps1'
+      - 'scripts/d246-stock-state-readiness.test.ps1'
+      - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/plugin-license-audit.mjs'
+      - 'scripts/suliko-linux-preview.sh'
+      - 'scripts/suliko-macos-preview.sh'
+      - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-setup.sh'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'plugins/**/pnpm-lock.yaml'
+  workflow_dispatch:
+concurrency:
+  group: d300-macos-small-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  macos-small-gates:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # These two ran with the Node of the runner image before, so they stay ahead of setup-node.
+      - name: D-058 Bash dry-run, negative checksum, uninstall
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/d058-preflight-posix.sh
+      - name: D-141 Preserve untracked app, reject forged marker and linked Applications parent
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # macOS bash 3.2 does not stop on a false [[ ]] under set -e.
+          [[ "$EUID" -ne 0 && "$(uname -m)" = arm64 ]] || { echo 'D141 requires nonroot arm64 macOS' >&2; exit 1; }
+          export HOME="$RUNNER_TEMP/d141-neg-macos"
+          app="$HOME/Applications/bb.app"
+          owner="$HOME/Applications/.suliko-owned-bb-0.49.0-arm64.sha256"
+          mkdir -m 700 -p "$app"
+          printf '%s\n' 'FOREIGN-MAC-SENTINEL' > "$app/SENTINEL"
+          bash scripts/suliko-setup.sh --uninstall >"$RUNNER_TEMP/d141-mac-untracked-output" 2>&1
+          test "$(cat "$app/SENTINEL")" = 'FOREIGN-MAC-SENTINEL'
+          printf '%s\n' 'FORGED-OWNER-MARKER' >"$owner"
+          if bash scripts/suliko-setup.sh --uninstall >"$RUNNER_TEMP/d141-mac-forged-output" 2>&1; then
+            echo 'Forged macOS ownership marker unexpectedly accepted' >&2; exit 1
+          fi
+          test "$(cat "$app/SENTINEL")" = 'FOREIGN-MAC-SENTINEL'
+          rm -- "$owner"
+          mv "$HOME/Applications" "$HOME/ForeignApps"
+          ln -s "$HOME/ForeignApps" "$HOME/Applications"
+          if bash scripts/suliko-setup.sh --uninstall >"$RUNNER_TEMP/d141-mac-linked-output" 2>&1; then
+            echo 'Redirected macOS Applications parent wrongly accepted' >&2; exit 1
+          fi
+          test "$(cat "$HOME/ForeignApps/bb.app/SENTINEL")" = 'FOREIGN-MAC-SENTINEL'
+          echo 'D141_MAC_UNOWNED_FORGED_AND_LINKED_PRESERVED=PASS' >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: D-059 Fixed schema, synthetic secret, write-once and path negatives
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node --test scripts/d059-live-ci-readonly.test.mjs
+      - name: D-112 Real setup scripts against real SQLite files
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          D112_REQUIRE: '1'
+        run: node --test scripts/d112-newer-bb-refusal.test.mjs
+      - name: D-058 Download official Mac arm64 DMG with existing pinned digest, no execution
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          export HOME="$RUNNER_TEMP/d058-test-home"
+          mkdir -p "$HOME"
+          bash scripts/suliko-setup.sh --download-verified >/dev/null
+          node scripts/d058-stage-portable.test.mjs
+          echo 'E1 native macOS arm64 verified staging preview (no mount/install).' >> "$GITHUB_STEP_SUMMARY"
+      - name: D-084 Isolated macOS arm64 verified DMG staging and cleanup, no mount/execute
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = arm64
+          export HOME="$RUNNER_TEMP/d084-fresh-mac-home"
+          mkdir -m 700 -p "$HOME"
+          start="$(date +%s)"
+          bash scripts/suliko-setup.sh --download-verified >/dev/null
+          node scripts/d058-stage-portable.mjs --stage
+          test -f "$HOME/Library/Application Support/SulikoIDE/Stage/bb-0.49.0-arm64.dmg"
+          node scripts/d058-stage-portable.mjs --remove-stage
+          bash scripts/suliko-setup.sh --uninstall >/dev/null
+          test ! -e "$HOME/Library/Application Support/SulikoIDE/Stage/bb-0.49.0-arm64.dmg"
+          test ! -e "$HOME/.cache/suliko-ide/bb-0.49.0-arm64.dmg"
+          elapsed="$(($(date +%s)-start))"
+          echo "MACOS_STAGE_ELAPSED_SECONDS=$elapsed" >> "$GITHUB_STEP_SUMMARY"
+          echo "D084 macOS arm64 official DMG verified/staged/removed; installer NOT run, SEC02/marketplace/Hello not claimed." >> "$GITHUB_STEP_SUMMARY"
+          test "$elapsed" -lt 900
+      # Last: this one installs packages into the checkout.
+      - name: D-089 Synthetic no-drift negative OS lock-subset tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/d089-os-lock-subset.mjs
+          node --test scripts/d089-os-lock-subset.test.mjs
+      - name: D-089 Install frozen dev/runtime graph without dependency scripts or live services
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          mkdir -p .d089-os-temp
+          for plugin in suliko-hello suliko-remote-panel; do
+            (cd "plugins/$plugin" && pnpm install --frozen-lockfile --ignore-scripts >/dev/null &&
+              pnpm list --depth Infinity --json > "../../.d089-os-temp/$plugin.json")
+            node scripts/d089-os-lock-subset.mjs "plugins/$plugin/pnpm-lock.yaml" ".d089-os-temp/$plugin.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          rm -rf -- .d089-os-temp
+          echo 'D089 cross-OS frozen installed subset only; not independent Syft SPDX, bundled/optional license assurance, release or beta GO.' >> "$GITHUB_STEP_SUMMARY"

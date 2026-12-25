@@ -32,6 +32,14 @@ jobs:
       BB_SERVER_PORT: '39061'
       BB_HOST_DAEMON_PORT: '39062'
     steps:
+      # Fixed BB ports lie in the automatic client port range; reserve them before anything connects.
+      - name: Reserve the fixed BB ports against automatic client use
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=39061-39062
+          test "$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)" = "39061-39062"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
