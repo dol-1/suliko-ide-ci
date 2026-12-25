@@ -367,6 +367,11 @@ case "$mode" in
     if [[ "$data_mode" = user-data && "$(uname -s)" = Darwin ]]; then
       bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" default-warn
     fi
+    # What can stop the plugin setup is checked while nothing is downloaded or installed yet, so
+    # that the same command can simply be repeated. The helper prints the reason and the steps.
+    if [[ -n "$plugin_sha" && "$EUID" -ne 0 ]]; then
+      node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --check-install >/dev/null
+    fi
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then

@@ -754,6 +754,13 @@ if ($Uninstall) {
       $supportOnStop = $true
     }
   }
+  # What can stop the plugin setup is checked while nothing is downloaded or installed yet, so
+  # that the same command can simply be repeated. The helper prints the reason and the steps.
+  # Over a BB that is already in Suliko's folder nothing is installed: that has its own refusal below.
+  if (-not [string]::IsNullOrEmpty($PluginSha) -and -not (Test-Path -LiteralPath $installTarget)) {
+    & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-install | Out-Null
+    if ($LASTEXITCODE -ne 0) { $supportOnStop = $false; throw 'D165 plugin setup check refused the installation; nothing was changed' }
+  }
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
   if (-not (Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $marker)) {

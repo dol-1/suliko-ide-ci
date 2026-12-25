@@ -2,6 +2,7 @@
 // author-owned candidate bytes & synthetic/no-secret fixtures. No remote/BB core edits.
 import fs from "node:fs";
 import crypto from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import {fileURLToPath} from "node:url";
@@ -27,9 +28,12 @@ const safeProvisionCauses=new Set([
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
  "staged-candidate-digest-mismatch","staged-candidate-nonregular",
  "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file",
- "unusable-bb-config-file","bb-server-redirected","bb-port-in-use","owned-server-not-proved","system-tar-not-found"
+ "unusable-bb-config-file","bb-server-redirected","bb-port-in-use","bb-still-running","owned-server-not-proved","system-tar-not-found"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
+// "install" or "check-install" while setup may still stop with a next step for the user; halfDone:
+// UserSetup exists but is not complete, so a new run would be refused until the folder is moved.
+let installing="",halfDone=false;
 function fatalProvision(err){
  const category=String(err?.category||"");
  const code=String(err?.code||"");
@@ -38,16 +42,37 @@ function fatalProvision(err){
  if(category==="stock-startup-not-settled")startupAdvice("unfinished");
  if(category==="stock-plugin-state-unreadable")startupAdvice("unreadable");
  if(category==="stock-plugin-state-unrecognized")startupAdvice("unrecognized");
+ if(installing&&!err?.explained&&!category.startsWith("stock-")){
+  const [en,ka]=retrySteps(),damaged=f=>[": BB cannot read "+f+" in Suliko's BB data (UserData). Correct that file, or move it to another folder",
+   ": BB ვერ კითხულობს ფაილს "+f+" Suliko-ს BB მონაცემებში (UserData). გაასწორეთ ეს ფაილი ან გადაიტანეთ სხვა საქაღალდეში"];
+  const [why,whyKa]={"unusable-bb-env-file":damaged("env.json"),"unusable-bb-config-file":damaged("config.json"),
+   "published-npm-install":[": Suliko could not download BB's command line program. Check the internet connection",
+    ": Suliko-მ BB-ის ბრძანებების პროგრამა ვერ ჩამოტვირთა. შეამოწმეთ ინტერნეტთან კავშირი"]}[category]??["",""];
+  console.error("Setup stopped"+why+". Your BB data (UserData) was not deleted.\nTo try again: "+en+". If it stops here again, more retries are unlikely to help.");
+  console.error("დაყენება შეჩერდა"+whyKa+". თქვენი BB მონაცემები (UserData) არ წაშლილა.\nხელახლა საცდელად: "+ka+". თუ აქ ისევ შეჩერდა, კიდევ ცდა სავარაუდოდ ვერ დაგეხმარებათ.");
+ }
  // D299: 3 says that the printed text is complete; the setup scripts add none of their own.
  process.exit(["unexpected-setup-content-preserved","invalid-setup-inventory"].includes(category)?3:1);
 }
 // D297: fixed text without the user's own paths. The uninstall step is needed because
 // Windows and macOS refuse to install over the BB app that this run already installed.
-function startupAdvice(kind){
+function folderSteps(){
  const win=process.platform==="win32";
  const folder=win?"%LOCALAPPDATA%\\SulikoIDE\\UserSetup":"~/.local/share/suliko-ide/UserSetup";
  const en=(win?"quit BB; ":"")+"move this folder to the "+(win?"Recycle Bin":"Trash")+": "+folder+"; then run the Suliko uninstall command";
  const ka=(win?"დახურეთ BB; ":"")+"გადაიტანეთ ეს საქაღალდე სანაგვეში: "+folder+"; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება";
+ return [en,ka];
+}
+const reinstall=["run the Suliko uninstall command, and then the same install command again","გაუშვით Suliko-ს დეინსტალაციის ბრძანება, შემდეგ კი დაყენების იგივე ბრძანება"];
+// What works from where setup stopped.
+function retrySteps(){
+ const again=["run the same install command again","ხელახლა გაუშვით დაყენების იგივე ბრძანება"];
+ if(halfDone){const [en,ka]=folderSteps();return [en+", and "+again[0],ka+" და "+again[1]]}
+ if(installing==="check-install"||process.platform==="linux")return again;
+ return reinstall;
+}
+function startupAdvice(kind){
+ const [en,ka]=folderSteps();
  const kept="Your BB data (UserData) was not deleted.",keptKa="თქვენი BB მონაცემები (UserData) არ წაშლილა.";
  if(kind!=="unrecognized"){
   // A failed last read says nothing about BB's loading, so its reason text claims less.
@@ -70,8 +95,15 @@ process.on("unhandledRejection",fatalProvision);
 const args=parseSetupArgs(process.argv.slice(2)),e=process.env,win=process.platform==="win32";
 const mac=process.platform==="darwin",linux=process.platform==="linux";
 const fail=category=>{throw Object.assign(new Error(category),{category})};
+// A stop with its own reason text (EN, KA), followed by the steps that work from here.
+function stopInstall(category,en,ka,[again,againKa]=retrySteps()){
+ console.error("Setup stopped: "+en+"\nTo try again: "+again+".");
+ console.error("დაყენება შეჩერდა: "+ka+"\nხელახლა საცდელად: "+againKa+".");
+ throw Object.assign(new Error(category),{category,explained:true});
+}
 if(!win&&!mac&&!linux)fail("unsupported-native-os");
-if(process.versions.node!=="22.19.0")fail("require-reviewed-node-22-19-0");
+// check-install only looks; the setup scripts have asked for this version before they call it.
+if(args.mode!=="check-install"&&process.versions.node!=="22.19.0")fail("require-reviewed-node-22-19-0");
 if(!win&&typeof process.getuid==="function"&&process.getuid()===0)fail("root-not-allowed");
 const base=win?e.LOCALAPPDATA:e.HOME;
 if(!base||!path.isAbsolute(base)||path.parse(base).root===base)fail("unsafe-user-root");
@@ -122,13 +154,13 @@ function assertNoServerRedirect(){
  const config=read("config.json","unusable-bb-config-file"),own=read("env.json","unusable-bb-env-file").env??{};
  const redirected=(config.serverUrl!==undefined&&config.serverUrl!==serverUrl)||
   (own.BB_SERVER_URL!==undefined&&own.BB_SERVER_URL!==serverUrl)||Boolean(own.BB_CLI)||
-  (own.BB_DATA_DIR!==undefined&&own.BB_DATA_DIR!==data);
- if(!redirected)return;
- console.error("Setup stopped before it created the plugin setup: a setting in Suliko's BB data (UserData) sends BB commands to another BB. "+
-  "Remove serverUrl from config.json there, and BB_SERVER_URL, BB_CLI and BB_DATA_DIR from env.json, then try again.");
- console.error("დაყენება შეჩერდა პლაგინების საქაღალდის შექმნამდე: Suliko-ს BB მონაცემებში (UserData) არსებული პარამეტრი BB-ის ბრძანებებს სხვა BB-ში აგზავნის. "+
-  "იქ config.json-იდან წაშალეთ serverUrl, env.json-იდან კი BB_SERVER_URL, BB_CLI და BB_DATA_DIR, და ხელახლა სცადეთ.");
- fail("bb-server-redirected");
+  (own.BB_DATA_DIR!==undefined&&own.BB_DATA_DIR!==data)||
+  // These also win over the options of setup's own server and over Suliko's launcher.
+  Object.entries({BB_SERVER_BIND_HOST:"127.0.0.1",BB_SERVER_PORT:serverPort,BB_HOST_DAEMON_PORT:daemonPort}).some(([k,v])=>own[k]!==undefined&&own[k]!==v);
+ if(redirected)stopInstall("bb-server-redirected","a saved setting in Suliko's BB data (UserData) sends BB commands to another BB or changes BB's own address. "+
+  "Remove serverUrl from config.json there, and BB_SERVER_URL, BB_SERVER_BIND_HOST, BB_SERVER_PORT, BB_HOST_DAEMON_PORT, BB_CLI and BB_DATA_DIR from env.json.",
+  "Suliko-ს BB მონაცემებში (UserData) შენახული პარამეტრი BB-ის ბრძანებებს სხვა BB-ში აგზავნის ან BB-ის საკუთარ მისამართს ცვლის. "+
+  "იქ config.json-იდან წაშალეთ serverUrl, env.json-იდან კი BB_SERVER_URL, BB_SERVER_BIND_HOST, BB_SERVER_PORT, BB_HOST_DAEMON_PORT, BB_CLI და BB_DATA_DIR.");
 }
 // Whatever already answers on these ports would be taken for the server that setup starts.
 async function assertPortsFree(){
@@ -139,19 +171,56 @@ async function assertPortsFree(){
    socket.setTimeout(2000,()=>end(false));
    socket.once("connect",()=>end(false)).once("error",err=>end(err.code==="ECONNREFUSED"));
   });
-  if(free)continue;
-  console.error("Setup stopped: another program already uses port "+port+" on this computer. Quit it, or restart the computer, and try again.");
-  console.error("დაყენება შეჩერდა: ამ კომპიუტერზე პორტს "+port+" უკვე სხვა პროგრამა იყენებს. დახურეთ ის ან გადატვირთეთ კომპიუტერი და ხელახლა სცადეთ.");
-  fail("bb-port-in-use");
+  if(!free)stopInstall("bb-port-in-use","another program already uses port "+port+" on this computer. Quit it, or restart the computer.",
+   "ამ კომპიუტერზე პორტს "+port+" უკვე სხვა პროგრამა იყენებს. დახურეთ ის ან გადატვირთეთ კომპიუტერი.");
  }
 }
-// BB's runtime record names the process that owns UserData and the address it serves. bb-app
-// itself exits when its server does not answer there with the launch id that it was given.
-function ownsRuntimeRecord(server){
+// BB's runtime record names the process that owns UserData and the address it serves. Read as BB
+// reads it: one that BB would not accept counts as none.
+const recordFile=path.join(data,"bb-app-runtime.json");
+function runtimeRecord(){
  try{
-  const record=JSON.parse(fs.readFileSync(path.join(data,"bb-app-runtime.json"),"utf8"));
-  return server!==null&&record.pid===server.pid&&record.serverUrl===serverUrl;
- }catch{return false}
+  const record=JSON.parse(fs.readFileSync(recordFile,"utf8"));
+  return Number.isSafeInteger(record.pid)&&record.pid>0&&
+   ["entryPath","surface","serverUrl","startedAt","version"].every(k=>typeof record[k]==="string"&&record[k])?record:null;
+ }catch{return null}
+}
+const ownsRuntimeRecord=server=>{const record=runtimeRecord();return server!==null&&record?.pid===server.pid&&record.serverUrl===serverUrl};
+// The command line of a process; null when the system does not tell.
+function processCommand(pid){
+ try{
+  return (win?shell(pwshProgram(),["-NoProfile","-NonInteractive","-Command",
+    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);(Get-CimInstance Win32_Process -Filter 'ProcessId = "+pid+"').CommandLine"],"process-query",30000,base):
+   shell("ps",["-ww","-p",String(pid),"-o","command="],"process-query",5000,base)).trim()||null;
+ }catch{return null}
+}
+// BB leaves its record behind after a crash or a power loss, and a new BB does not replace it while any
+// process has that number. So BB counts as running unless the record is older than the last start of the
+// computer, or the process is clearly not BB: BB itself compares the same two names (bbAppRuntimeVerifyTokens).
+function assertBbNotRunning(){
+ const record=runtimeRecord();
+ if(!record)return;
+ try{process.kill(record.pid,0)}catch{return}
+ if(Date.parse(record.startedAt)+60000<Date.now()-os.uptime()*1000)return;
+ const command=processCommand(record.pid);
+ if(command!==null&&![record.entryPath,path.basename(record.entryPath)].some(x=>command.includes(x)))return;
+ stopInstall("bb-still-running","BB seems to be running with Suliko's BB data (UserData). Quit BB completely; if you cannot find it, restart the computer.",
+  "როგორც ჩანს, BB Suliko-ს BB მონაცემებით (UserData) გაშვებულია. სრულად დახურეთ BB; თუ ვერ პოულობთ, გადატვირთეთ კომპიუტერი.");
+}
+// Read-only. The setup scripts ask for it before they download or install BB, because Windows and
+// macOS refuse a second install over the BB that a stopped run has left.
+async function assertCanInstall(){
+ userSetTelemetry();
+ assertNoServerRedirect();
+ if(fs.existsSync(root)){
+  if(fs.existsSync(marker))stopInstall("existing-provision-root-refused","Suliko's plugin setup is already there. The uninstall keeps your BB data (UserData).",
+   "Suliko-ს პლაგინები უკვე დაყენებულია. დეინსტალაცია თქვენს BB მონაცემებს (UserData) ინარჩუნებს.",reinstall);
+  halfDone=true;
+  stopInstall("existing-provision-root-refused","an earlier Suliko setup did not finish. Your BB data (UserData) was not deleted.",
+   "Suliko-ს წინა დაყენება ბოლომდე არ დასრულდა. თქვენი BB მონაცემები (UserData) არ წაშლილა.");
+ }
+ assertBbNotRunning();
+ await assertPortsFree();
 }
 async function assertOwnServer(server){
  // Node notices an exit during the synchronous BB commands only when its event loop runs.
@@ -242,7 +311,9 @@ const oldGui=linux?path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_6
 // beforePin=true is the text without the loopback address and the BB_SERVER_URL reset.
 function launcherText(beforeD298=false,app=gui,beforePin=beforeD298){
  if(win){
-  const quote=x=>"'"+x.replaceAll("'","''")+"'";
+  // PowerShell also ends a quoted text at U+2018 to U+201B, as in a profile named O’Brien. The older
+  // texts doubled only the plain quote; they stay as they were written, to be recognized.
+  const quote=x=>"'"+x.replace(beforePin?/'/g:/['\u2018-\u201b]/g,"$&$&")+"'";
   return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+
    (beforePin?"":"$env:BB_SERVER_BIND_HOST='127.0.0.1'\n$env:BB_SERVER_URL=$null\n")+"& "+quote(app)+"\nexit $LASTEXITCODE\n";
  }
@@ -375,7 +446,13 @@ if(args.mode==="dry-run"){
    }
   }
  }
+}else if(args.mode==="check-install"){
+ installing=args.mode;
+ checkParents();
+ await assertCanInstall();
+ console.log("D165_INSTALL_CHECK=PASS; nothing was changed.");
 }else{
+ installing="install";
  console.log("D165_STAGE=provision-entry");
  checkParents();
  console.log("D165_STAGE=parents-checked");
@@ -385,13 +462,11 @@ if(args.mode==="dry-run"){
  verifyTar();
  console.log("D165_STAGE=candidate-archive-verified");
  regular(gui);
- userSetTelemetry();
- assertNoServerRedirect();
- if(fs.existsSync(root))fail("existing-provision-root-refused");
- await assertPortsFree();
+ await assertCanInstall();
  fs.mkdirSync(sub,{recursive:true,mode:0o700});
  fs.mkdirSync(root,{recursive:false,mode:0o700});
- let server=null,app=null,bb=null,stopped=false;
+ halfDone=true;
+ let server=null,app=null,bb=null,stopped=false,scratch=null;
  try{
   fs.mkdirSync(candidateRoot,{mode:0o700});
   // Stage the SHA-pinned candidate into a newly owned directory, so native
@@ -477,13 +552,35 @@ if(args.mode==="dry-run"){
   };
   app=bin("bb-app");bb=bin("bb");
   // npm took a while: look again before the first command that talks to a server.
+  assertNoServerRedirect();
   await assertPortsFree();
+  assertBbNotRunning();
+  // Only a leftover gets here. BB replaces its record at every start, but not this one if its number is in use.
+  if(runtimeRecord())fs.rmSync(recordFile);
   persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,env));
-  const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,env);
-  server=spawn(process.execPath,[app,"start","--data-dir",data,
+  // Private and deleted at the end. BB's commands read the server's address from the data folder that they
+  // are given before they look at the environment, so they get an empty one: UserData can change meanwhile.
+  scratch=fs.mkdtempSync(path.join(os.tmpdir(),"suliko-setup-"));
+  const emptyData=path.join(scratch,"data"),output=path.join(scratch,"bb-app.txt");
+  fs.mkdirSync(emptyData,{mode:0o700});
+  const cliEnv={...env,BB_DATA_DIR:emptyData,BB_CLI:""};
+  const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,cliEnv);
+  // A file, not a pipe: BB never waits for setup to read it. Its text holds the user's paths and is never shown.
+  const out=fs.openSync(output,"ax",0o600);
+  try{
+   server=spawn(process.execPath,[app,"start","--data-dir",data,
     "--server-bind-host","127.0.0.1","--server-port",env.BB_SERVER_PORT,
     "--host-daemon-port",env.BB_HOST_DAEMON_PORT,"--no-in-app-updates"],{
-    cwd:base,env,windowsHide:true,stdio:"ignore"});
+    cwd:base,env,windowsHide:true,stdio:["ignore",out,"ignore"]});
+  }finally{fs.closeSync(out)}
+  // bb-app says this only after its own server answered on the port with the launch id that bb-app gave it.
+  // Until then another BB may be answering there, so no command is sent. BB itself gives up after two minutes.
+  const readyLimitMs=150000,saysReady=()=>fs.readFileSync(output,"utf8").replace(/\x1b\[[0-9;]*m/g,"").split(/\r?\n/).some(x=>/^\W*bb is ready$/.test(x));
+  for(const end=Date.now()+readyLimitMs;!saysReady();await sleep(500)){
+   if(server.exitCode!==null||server.signalCode!==null)fail("published-cli-server-exited");
+   if(Date.now()>end)fail("published-cli-server-not-ready");
+  }
+  await assertOwnServer(server);
   let plugins=null;
   const getPlugins=()=>{
    const doc=JSON.parse(runBB(["plugin","list","--json"]));
@@ -573,5 +670,6 @@ if(args.mode==="dry-run"){
    if(server.exitCode===null)try{server.kill("SIGKILL")}catch{}
   }
   if(!stopped)console.log("D165_STOP_STATUS_NOT_VERIFIED; only owned server process was terminated.");
+  if(scratch)try{fs.rmSync(scratch,{recursive:true,force:true,maxRetries:5})}catch{}
  }
 }
