@@ -10,7 +10,8 @@ repository = Path(__file__).resolve().parent.parent
 validator = repository / "scripts/docs-check.py"
 site = repository / "site"
 
-def fixture(mutator=None):
+def fixture(mutator=None, refusal=None):
+    """Exit code; with `refusal`, 0 unless the validator failed for that very reason."""
     with tempfile.TemporaryDirectory(prefix="d062-public-doc-") as folder:
         root = Path(folder)
         shutil.copytree(site, root / "site")
@@ -19,6 +20,8 @@ def fixture(mutator=None):
         result = subprocess.run([sys.executable, str(validator)], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=20, check=False)
+        if refusal is not None and refusal.encode() not in result.stderr:
+            return 0
         return result.returncode
 
 assert fixture() == 0, "Public documentation baseline unexpectedly failed"
@@ -56,4 +59,28 @@ assert fixture(add("changelog.en.md", "[gone](missing.en.md)")) != 0, "Broken li
 assert fixture(add("orphan.en.md", "No translation.")) != 0, "Page without its Georgian pair accepted"
 assert fixture(add("release.ka.md", "[plain](http://github.com/get-bb/bb)")) != 0, "Plain HTTP link accepted"
 assert fixture(add("release.en.md", "[other](https://example.invalid/x)")) != 0, "Unreviewed external host accepted"
-print("D147 public docs baseline and 10 negative URL/path/symlink/private-contact/synthetic-label regressions PASS.")
+def linked_extra(root):
+    outside = root / "external.md"
+    outside.write_text("# External\n", encoding="utf-8")
+    (root / "site/docs/linked.en.md").symlink_to(outside)
+    add("linked.ka.md", "Text.")(root)
+assert fixture(linked_extra, "linked public docs source refused: linked.en.md") != 0, "Symlinked page outside the fixed set accepted"
+assert fixture(add("notes.md", "Text."), "page without a language suffix: notes.md") != 0, "Page without a language suffix accepted"
+def extra_pair(extra):
+    def mutate(root):
+        add("extra.en.md", extra)(root)
+        add("extra.ka.md", "Text.")(root)
+    return mutate
+# Assembled at runtime so that secret scanners do not fire on this file.
+fake_token = "sk-" + "test-" + "0" * 24
+private_repo = "https://gitlab.com/dol-1-group/" + "suliko-ide"
+refused = "private token/reference: extra.en.md"
+assert fixture(extra_pair(fake_token), refused) != 0, "Token outside the fixed page set accepted"
+for suffix in ("", "/-/issues/1", ".git"):
+    assert fixture(extra_pair(f"[repo]({private_repo}{suffix})"), refused) != 0, "Private repo link outside the fixed page set accepted"
+def public_mirror(root):
+    link = f"[mirror]({private_repo}-ci/-/pipelines)"
+    append_index(root, link)
+    extra_pair(link)(root)
+assert fixture(public_mirror) == 0, "Public CI mirror link refused"
+print("D147 public docs baseline, public-mirror link and 14 negative URL/path/symlink/suffix/private/synthetic-label regressions PASS.")
