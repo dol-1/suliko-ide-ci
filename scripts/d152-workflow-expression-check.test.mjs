@@ -146,7 +146,18 @@ test("the covering workflow really runs the covered one and fails with it",()=>{
   assert.ok(three.includes('test "$MAC" = success'));
   for (const name of ["e1-setup-3os","e1-macos-one-command","e1-npm-native-sec02-2os"]) assert.match(code(name),/^  workflow_call:$/mu,name);
   assert.match(code("e1-macos-one-command"),/runs-on: macos-15\n/u);
-  assert.match(code("e1-npm-native-sec02-2os"),/os: \[[^\]]*macos-15/u);
+  // The published CLI: Windows and Linux in their own file, macOS as the last step of the macOS job.
+  // That step may only add the cleanup of the plugin that the GUI step built in the shared checkout.
+  assert.match(code("e1-npm-native-sec02-2os"),/os: \[windows-2025, ubuntu-24\.04\]\n/u);
+  const cli=firstJob(code("e1-npm-native-sec02-2os")),user=firstJob(code("e1-macos-one-command"));
+  const want=cli.steps.at(-1).commands,step=user.steps.at(-1);
+  assert.deepEqual(want,["node --test scripts/d291-stock-startup-settled.test.mjs","node scripts/d153-published-npm-sec02-native.mjs"]);
+  assert.deepEqual(step.commands,["git restore --source=HEAD --staged --worktree -- plugins/suliko-hello","git clean -ffdxq -- plugins/suliko-hello",
+    'test -z "$(git status --porcelain --ignored -- plugins/suliko-hello)"',...want]);
+  const ports=cli.env.filter(x=>/_PORT: /u.test(x));
+  assert.equal(ports.length,2);
+  assert.deepEqual(cli.env.filter(x=>!ports.includes(x)&&!user.env.includes(x)),[]);
+  assert.equal(step.rest,["if: ${{ !cancelled() }}","timeout-minutes: 40","env:",...ports.map(x=>"  "+x.trim()),"shell: bash"].map(x=>"        "+x).join("\n"));
   // D-162 repeats D-159: same systems, and every step (see uncovered).
   const one=code("d159-installed-gui-published-native"),both=code("d162-native-3os-same-run");
   assert.match(one,/os: \[windows-2025, macos-15\]/u);
@@ -162,6 +173,19 @@ test("the covering workflow really runs the covered one and fails with it",()=>{
     assert.ok(both.includes(from),from);
     assert.notDeepEqual(uncovered(one,both.replace(from,to)),[],to);
   }
+});
+test("a Hello change starts the macOS D-091 job once, through D-085",()=>{
+  const name="d091-macos-installed-profile-hello",by="d085-release-dry-run",all={[wf(name)]:flow(name),[wf(by)]:flow(by)};
+  // The two inputs that D-091 no longer lists; both need D-085, on every branch where D-091 ran.
+  for (const branch of ["feat/x","fix/a/b","cc/x","main"]) for (const input of [hello,mac])
+    assert.deepEqual(analyze([input],all,branch).featureRunnable.map(x=>x.workflow),[wf(by)],branch+" "+input);
+  // No other input may start both; each one that is left starts D-091 itself.
+  for (const input of readPushTrigger(flow(name)).paths.filter(p=>p!==wf(name)))
+    assert.deepEqual(analyze([input],all,"fix/x").featureRunnable.map(x=>x.workflow),[wf(name)],input);
+  const release=code(by);
+  assert.ok(release.includes("  installed-macos:\n    uses: ./.github/workflows/"+name+".yml\n    permissions: read-all\n"));
+  assert.ok(release.includes("  dry-run:\n    needs: [installed-linux, installed-macos, installed-windows, strict-qa-seven-by-two]\n    runs-on:"));
+  assert.match(code(name),/^  workflow_call:$/mu);
 });
 test("D-066 starts when any plugin that it installs changes",()=>{
   const src=code("d066-desktop-panels-axe"),installed=[...src.matchAll(/plugin install \.\/(plugins\/[\w-]+)/gu)].map(x=>x[1]);
