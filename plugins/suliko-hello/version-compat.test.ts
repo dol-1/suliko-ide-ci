@@ -24,7 +24,10 @@ describe("BB runtime compatibility range", () => {
     expect(publicBbVersion("0.49.0")).toBe("0.49.0");
     expect(publicBbVersion("0.49.0+official.build.3")).toBe("0.49.0");
     expect(publicBbVersion("0.49.1")).toBe("0.49.1");
+    expect(publicBbVersion("0.52.0-rc.1")).toBe("0.52.0-rc.1");
+    expect(publicBbVersion("0.53.0-beta.12+build.7")).toBe("0.53.0-beta.12");
     for (const value of [
+      "0.52.0-rc.12345", "0.52.0-rc.1.sk", "0.52.0-sk.1",
       "0.49.0-sk-SYNTHETIC_TOKEN_1234567890", "0.49.0+sk-SYNTHETIC_TOKEN_1234567890",
       "0.49.0\\nSensitive: fake", " 0.49.0 ", "2.0.0|Injected", "0.49.0+" + "a".repeat(70),
       "1.2.3-rc1", "01.2.3", null, undefined, {},

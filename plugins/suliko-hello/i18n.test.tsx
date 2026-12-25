@@ -34,4 +34,23 @@ describe("D-061 Hello KA/EN localization", () => {
       document.documentElement.lang = old;
     }
   });
+  it("shows the untested-BB warning in Georgian with both versions", async () => {
+    const old = document.documentElement.lang;
+    document.documentElement.lang = "ka";
+    const app = await loadPluginApp(() => import("./app.js"));
+    const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
+      context: { projectId: "proj_demo", threadId: null },
+      rpc: {
+        compatibility: () => ({ supported: false, currentVersion: "0.52.0-rc.1", allowedRange: "0.49.0 || 0.52.0" }),
+      },
+    });
+    try {
+      expect((await slot.findByRole("alert")).textContent).toBe(
+        "გაფრთხილება: სულიკო ჰელო გამორთულია. გაშვებული BB: 0.52.0-rc.1 (შეუმოწმებელი). " +
+        "შემოწმებული ვერსიები: 0.49.0, 0.52.0. თავად BB-ს სულიკო არ ბლოკავს.");
+    } finally {
+      slot.lifecycle.unmount();
+      document.documentElement.lang = old;
+    }
+  });
 });

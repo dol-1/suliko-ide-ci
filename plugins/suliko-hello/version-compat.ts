@@ -13,9 +13,12 @@ export function isCompatibleBbVersion(value: unknown): value is string {
   return typeof value === "string" && TESTED_BB_VERSIONS.includes(value.replace(/\+[0-9A-Za-z.-]+$/, ""));
 }
 
-/** Return only a bounded numeric release for a status label, never raw SDK text. */
+/**
+ * Return only a bounded release for a status label, never raw SDK text. A numbered alpha, beta
+ * or rc is kept: BB lets such a build of a tested release load, so the warning has to name it.
+ */
 export function publicBbVersion(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 64) return null;
-  const match = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:\+[0-9A-Za-z.-]{1,32})?$/.exec(value);
-  return match ? `${match[1]}.${match[2]}.${match[3]}` : null;
+  const match = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(-(?:alpha|beta|rc)\.\d{1,4})?(?:\+[0-9A-Za-z.-]{1,32})?$/.exec(value);
+  return match ? `${match[1]}.${match[2]}.${match[3]}${match[4] ?? ""}` : null;
 }
