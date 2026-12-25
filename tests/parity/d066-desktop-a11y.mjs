@@ -51,6 +51,9 @@ for(const [lang,helloLabel,remoteLabel] of [
       const pattern=id==="hello"?/suliko hello/i:/suliko remote/i;
       const nav=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
       await nav.waitFor({state:"visible",timeout:30000});
+      // The second launch reuses this Electron profile, so BB draws the entry it remembers before
+      // the plugin's frontend is loaded. Until then the entry is aria-busy and BB drops a click on it.
+      await expect(nav).not.toHaveAttribute("aria-busy","true",{timeout:30000});
       await page.evaluate(value=>{document.documentElement.lang=value;},lang);
       await nav.click();
       const panel=page.locator("section[aria-label]").filter({has:page.locator("h2")}).first();

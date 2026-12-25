@@ -365,3 +365,20 @@ scenario("D112 a run with the plugin candidate checks its own data also when an 
  refused(f,run(),newerData);assert.deepEqual(f.tree(),before);
  assert.equal(fs.readFileSync(f.stage,"utf8"),bb("0.52.0"));
 });
+scenario("D112 after a full setup, a self-update and the uninstall, only the setup that opens UserData is refused",f=>{
+ f.fillCache();ok(f.install());f.putSetup("new");f.selfUpdate(f.stage);
+ // Both launchers of a full setup open UserData, so BB's own folder holds nothing of the newer BB.
+ assert.equal(f.launch().stdout,"0.52.0|false|"+f.data+"|a b");
+ bbData(f,1);fs.renameSync(path.join(f.home,".bb","bb.db"),path.join(f.data,"bb.db"));fs.rmdirSync(path.join(f.home,".bb"));
+ ok(f.uninstall());refused(f,f.install(),...moveStep(f));
+ fs.renameSync(f.stage,path.join(f.home,"moved.AppImage"));
+ f.fillCache();f.put(path.join(f.tmp,"c.tar.gz"),"x");
+ const before=f.tree();
+ refused(f,f.script("suliko-setup.sh","--install","--plugin-sha","a".repeat(64),"--candidate-file",path.join(f.tmp,"c.tar.gz")),
+  newerData+" in this folder: ~/.local/share/suliko-ide/UserData.");
+ assert.deepEqual(f.tree(),before);
+ // BB alone opens its own folder and never UserData, which stays as it is.
+ const db=fs.readFileSync(path.join(f.data,"bb.db"));ok(f.install());
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+ assert.deepEqual(fs.readFileSync(path.join(f.data,"bb.db")),db);
+});
