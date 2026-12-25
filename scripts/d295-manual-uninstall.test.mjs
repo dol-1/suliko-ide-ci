@@ -1,5 +1,6 @@
 // D295: the manual steps of the install pages are read from the pages and run in a synthetic
-// HOME: Suliko's copy goes, a foreign app beside it and user data stay.
+// HOME: Suliko's copy goes to the Trash or Recycle Bin whole and can be restored from there; a
+// foreign app beside it and user data stay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,6 +42,18 @@ test('D295 KA and EN carry the same commands, bound to the pins of the setup scr
   'MACOS-LEFTOVER','MACOS-SETUP','WINDOWS-INSTALLER','WINDOWS-SETUP']);
  for(const [id,{code}] of Object.entries(docs)){
   assert.doesNotMatch(code,/\brm\b|\brmdir\b|Remove-Item|\bdel\b|\bsudo\b|UserData|[/\\]\.bb\b/,id);
+  assert.doesNotMatch(code,/\bfind\b|-delete\b|\bunlink\b|\bshred\b|DeletePermanently|\.Delete\(|::Delete\(/,id);
+  if(id.startsWith('LINUX-'))assert.match(code,/ && gio trash ~\/\S+ \|\| echo 'Nothing was moved\.'$/,id);
+  // A fixed name in the Trash would block or nest a second move.
+  if(id.startsWith('MACOS-'))assert.match(code,/ mv -n \S+ ~\/\.Trash\/suliko-\S+-\$\(date \+%Y%m%d-%H%M%S\)-\$RANDOM(; done)? \|\| echo 'Nothing was moved\.'$/,id);
+  if(id.startsWith('WINDOWS-')){
+   // Without a desktop session .NET ignores SendToRecycleBin and deletes permanently.
+   const removals=code.match(/FileSystem\]::\w+\(.*\)/g);
+   assert.equal(removals?.length,1,id);
+   assert.match(removals[0],/^FileSystem\]::Delete(Directory|File)\(\$[sf], 'AllDialogs', 'SendToRecycleBin'\)$/,id);
+   const guard=code.indexOf("\n    if (-not [Environment]::UserInteractive) { throw '"),stop=code.indexOf('\n  } catch { "Nothing was moved. $_"; return }\n');
+   assert(guard>0&&guard<stop&&stop<code.indexOf(removals[0]),id+': no session guard before the removal');
+  }
   if(records[id])assert(code.includes(records[id]),id+': record differs from the setup script');
  }
  assert(docs['MACOS-APP'].code.includes("'="+requirement+"'"),'publisher requirement differs');
@@ -81,8 +94,59 @@ const documented=(h,id)=>{
  assert.equal(r.status,0,id+': '+r.output);
  return r.output;
 };
-const moved=(h,id)=>assert(!documented(h,id).includes('Nothing was moved.'),id+': the check did not pass');
-const notMoved=(h,id)=>assert(documented(h,id).includes('Nothing was moved.'),id+': a failed check moved something');
+// Relative path and bytes of everything in a file or folder.
+function content(item){
+ if(!fs.lstatSync(item).isDirectory())return {'':fs.readFileSync(item,'hex')};
+ const files=fs.readdirSync(item,{recursive:true,withFileTypes:true}).filter(f=>!f.isDirectory())
+  .map(f=>path.join(f.parentPath,f.name)).sort();
+ return Object.fromEntries(files.map(f=>[path.relative(item,f),fs.readFileSync(f,'hex')]));
+}
+const list=dir=>fs.existsSync(dir)?fs.readdirSync(dir):[];
+// Every item in the Trash or Recycle Bin as {stored, from}, read without the tool that moved it.
+function trash(h){
+ if(mac)return list(path.join(h.dir,'.Trash')).map(n=>({stored:path.join(h.dir,'.Trash',n)}));
+ if(linux){
+  const dir=path.join(h.dir,'.local','share','Trash');
+  return list(path.join(dir,'info')).map(n=>({stored:path.join(dir,'files',n.replace(/\.trashinfo$/,'')),
+   from:decodeURIComponent(/^Path=(.*)$/m.exec(fs.readFileSync(path.join(dir,'info',n),'utf8'))[1])}));
+ }
+ const found=[],bin=path.join(path.parse(h.dir).root,'$Recycle.Bin');
+ for(const sid of list(bin)){
+  let names;
+  try{names=fs.readdirSync(path.join(bin,sid));}catch(e){if(['EPERM','EACCES','ENOTDIR'].includes(e.code))continue;throw e;}
+  for(const n of names.filter(n=>n.startsWith('$I'))){
+   // $I: version 2, size, time, path length, original path in UTF-16.
+   const b=fs.readFileSync(path.join(bin,sid,n));
+   if(b.length>28&&b.readBigInt64LE(0)===2n)
+    found.push({stored:path.join(bin,sid,'$R'+n.slice(2)),from:b.toString('utf16le',28).replace(/\0+$/,'')});
+  }
+ }
+ return found;
+}
+// The step ran, and the item is in the Trash or Recycle Bin, whole.
+function moved(h,id,item){
+ const was=content(item),before=new Set(trash(h).map(x=>x.stored));
+ const output=documented(h,id);
+ assert(!output.includes('Nothing was moved.'),id+': the check did not pass: '+output);
+ assert(!fs.existsSync(item),id+': still there');
+ const added=trash(h).filter(x=>!before.has(x.stored)&&(mac||path.relative(x.from,item)===''));
+ assert.equal(added.length,1,id+': not in the Trash or Recycle Bin, so not recoverable');
+ assert.deepEqual(content(added[0].stored),was,id+': the copy in the Trash is not whole');
+}
+function notMoved(h,id,reason=''){
+ const output=documented(h,id);
+ assert(output.includes('Nothing was moved.'+reason),id+': a failed check moved something or gave another reason: '+output);
+}
+// UserSetup is a link to a folder that carries Suliko's record: neither the link nor the folder moves.
+function linkedSetup(h,id,reason){
+ const real=setupFolder(path.join(h.dir,'elsewhere'),'launch-suliko.'+(win?'ps1':'sh'));
+ const link=path.join(h.sub,'UserSetup'),was=content(real);
+ fs.symlinkSync(real,link,win?'junction':'dir');
+ notMoved(h,id,reason);
+ assert(fs.lstatSync(link).isSymbolicLink(),id+': link moved');
+ assert.deepEqual(content(real),was,id+': the folder behind the link changed');
+ assert.equal(trash(h).filter(x=>!x.from||!path.relative(h.dir,x.from).startsWith('..')).length,0,id);
+}
 const script=(h,scripts=path.join(repo,'scripts'))=>win?
  exec(h,'pwsh',['-NoProfile','-NonInteractive','-File',path.join(scripts,'suliko-setup.ps1'),'-Uninstall']):
  exec(h,'bash',[path.join(scripts,'suliko-setup.sh'),'--uninstall']);
@@ -127,8 +191,10 @@ test('D295 Linux: the documented steps unblock the uninstall and remove only Sul
  assert.equal(exec(h,'bash',[path.join(copy,'suliko-stage-linux.sh'),'--stage']).status,0);
  const folder=setupFolder(h.sub,'launch-suliko.sh');
  refused(h,'plugin-setup',copy);
- moved(h,'LINUX-SETUP');
- assert(!fs.existsSync(folder));
+ moved(h,'LINUX-SETUP',folder);
+ // The same step works again after a new installation.
+ setupFolder(h.sub,'launch-suliko.sh');
+ moved(h,'LINUX-SETUP',folder);
  uninstalled(h,copy);
  for(const f of [path.join(h.sub,'bb-x86_64.AppImage'),path.join(h.dir,'.local','bin','suliko-bb-desktop'),path.join(h.cache,asset)])
   assert(!fs.existsSync(f),'Suliko copy left: '+f);
@@ -138,7 +204,7 @@ test('D295 Linux: the documented steps unblock the uninstall and remove only Sul
  put(path.join(c.cache,asset),'changed');
  put(path.join(c.cache,'.suliko-managed-'+asset+'.sha256'),records['LINUX-INSTALLER']+'\n');
  refused(c,'installer-cache');
- moved(c,'LINUX-INSTALLER');
+ moved(c,'LINUX-INSTALLER',path.join(c.cache,asset));
  uninstalled(c);
  assert(!fs.existsSync(c.cache));
  kept(c);
@@ -149,6 +215,7 @@ test('D295 Linux: the documented steps unblock the uninstall and remove only Sul
  put(path.join(f.cache,asset),'mine');
  notMoved(f,'LINUX-SETUP');notMoved(f,'LINUX-INSTALLER');
  assert(fs.existsSync(path.join(f.sub,'UserSetup','mine'))&&fs.existsSync(path.join(f.cache,asset)));
+ linkedSetup(home('linux-link'),'LINUX-SETUP');
 });
 
 test('D295 macOS: the documented steps unblock the uninstall and remove only Suliko',{skip:!mac},()=>{
@@ -157,8 +224,10 @@ test('D295 macOS: the documented steps unblock the uninstall and remove only Sul
  const h=home('mac-setup');stubs(h);
  const app=macApp(h),folder=setupFolder(h.sub,'launch-suliko.sh');
  refused(h,'plugin-setup');
- moved(h,'MACOS-SETUP');
- assert(!fs.existsSync(folder));
+ moved(h,'MACOS-SETUP',folder);
+ // The same step works again after a new installation.
+ setupFolder(h.sub,'launch-suliko.sh');
+ moved(h,'MACOS-SETUP',folder);
  uninstalled(h);
  assert(!fs.existsSync(app),'Suliko copy left');
  kept(h);
@@ -167,7 +236,7 @@ test('D295 macOS: the documented steps unblock the uninstall and remove only Sul
  put(path.join(c.cache,asset),'changed');
  put(path.join(c.cache,'.suliko-managed-'+asset+'.sha256'),records['MACOS-INSTALLER']+'\n');
  refused(c,'installer-cache');
- moved(c,'MACOS-INSTALLER');
+ moved(c,'MACOS-INSTALLER',path.join(c.cache,asset));
  uninstalled(c);
  kept(c);
 
@@ -175,16 +244,14 @@ test('D295 macOS: the documented steps unblock the uninstall and remove only Sul
  const left=macApp(l),aside=path.join(l.dir,'Applications','.suliko-uninstall.abcdefgh');
  fs.mkdirSync(aside);fs.renameSync(left,path.join(aside,'bb.app'));
  refused(l,'macos-app');
- moved(l,'MACOS-LEFTOVER');
+ moved(l,'MACOS-LEFTOVER',aside);
  uninstalled(l);
- assert(!fs.existsSync(aside));
  kept(l);
 
  const x=home('mac-extra');stubs(x);
  const extra=macApp(x);put(path.join(extra,'EXTRA'),'finder');
  assert.notEqual(script(x).status,0);
- moved(x,'MACOS-APP');
- assert(!fs.existsSync(extra),'Suliko copy left');
+ moved(x,'MACOS-APP',extra);
  uninstalled(x);
  kept(x);
 
@@ -192,16 +259,22 @@ test('D295 macOS: the documented steps unblock the uninstall and remove only Sul
  const foreign=macApp(f,'other publisher');
  notMoved(f,'MACOS-APP');notMoved(f,'MACOS-SETUP');
  assert(fs.existsSync(foreign));
+ linkedSetup(home('mac-link'),'MACOS-SETUP');
 });
 
 test('D295 Windows: the documented steps unblock the uninstall and remove only Suliko',
- {skip:!(win&&process.env.GITHUB_ACTIONS==='true')},()=>{
+ {skip:!(win&&process.env.GITHUB_ACTIONS==='true')},t=>{
  // The registration is the runner's real HKCU: it must be absent before and is removed after.
  const app='2d84d6a4-3903-54d3-a782-c944fbc4ea95';
  const keys=['HKCU\\Software\\'+app,'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+app];
  const reg=(...args)=>spawnSync('reg',args,{encoding:'utf8',timeout:30000,windowsHide:true}).status===0;
  for(const key of keys)assert(!reg('query',key),'runner not clean: BB already registered');
  const h=home('win'),target=path.join(h.sub,'InstalledBB'),asset='bb-0.49.0-x64.exe';
+ const f=home('win-unverified');
+ put(path.join(f.sub,'UserSetup','mine'),'mine');put(path.join(f.sub,'UserSetup','.suliko-owned-v1'),'mine');
+ put(path.join(f.cache,asset),'mine');
+ notMoved(f,'WINDOWS-SETUP');notMoved(f,'WINDOWS-INSTALLER');
+ assert(fs.existsSync(path.join(f.sub,'UserSetup','mine'))&&fs.existsSync(path.join(f.cache,asset)));
  const uninstaller=path.join(target,'Uninstall bb.exe');
  // Synthetic "uninstaller": a copy of Node.js; the preload only removes bb.exe beside it.
  const hook=path.join(root,'hook.cjs');
@@ -221,22 +294,64 @@ if(path.basename(process.execPath)==="Uninstall bb.exe"){fs.rmSync(path.join(pat
  put(path.join(h.cache,asset),'changed');
  put(path.join(h.cache,'.suliko-managed-'+asset+'.sha256'),records['WINDOWS-INSTALLER']+'\n');
  const folder=setupFolder(h.sub,'launch-suliko.ps1');
+ const session=exec(h,'pwsh',['-NoProfile','-NonInteractive','-Command','[Environment]::UserInteractive']).output.trim();
+ assert(['True','False'].includes(session),session);
+ const noDesktop=' This is not a local desktop session';
  try{
+  // The session check is the last one, so with either kind of runner these refusals name the BB.
+  const spot=(name,value)=>{
+   for(const key of keys)reg('delete',key,'/f');
+   assert(reg('add',keys[name==='InstallLocation'?0:1],'/v',name,'/d',value,'/f'));
+  };
+  const was=content(folder),inside=' The BB registered in Windows is inside UserSetup.',unclear=' The BB registered in Windows has an unclear location.';
+  for(const [name,value,reason] of [
+   ['InstallLocation',folder,inside],
+   ['InstallLocation',folder+'\\BB\\',inside],
+   ['InstallLocation','"'+folder.toUpperCase()+'\\bb"',inside],
+   ['InstallLocation',folder.replaceAll('\\','/')+'//bb',inside],
+   ['InstallLocation','\\\\?\\'+folder+'\\bb',inside],
+   ['UninstallString','"'+folder.toLowerCase()+'\\bb\\Uninstall bb.exe" /currentuser',inside],
+   ['UninstallString',folder+'\\bb\\Uninstall bb.exe /currentuser',unclear],
+   ['InstallLocation','%LOCALAPPDATA%\\SulikoIDE\\UserSetup\\bb',' A path cannot be compared with certainty.'],
+   ['InstallLocation',h.sub+'\\other\\..\\UserSetup\\bb',' A path cannot be compared with certainty.'],
+   ['DisplayIcon',folder+'\\bb\\bb.exe,0',inside],
+   ['DisplayIcon',target+'\\bb.exe,0',' The BB registered in Windows has no location.']]){
+   spot(name,value);
+   notMoved(h,'WINDOWS-SETUP',reason);
+   assert.deepEqual(content(folder),was,value);
+  }
+  const alias=path.join(h.dir,'alias');
+  fs.symlinkSync(folder,alias,'junction');
+  spot('InstallLocation',alias+'\\bb');
+  notMoved(h,'WINDOWS-SETUP',' The BB registered in Windows is behind a link.');
+  fs.unlinkSync(alias);
+  for(const key of keys)reg('delete',key,'/f');
+  const own=path.join(folder,'bb','Uninstall bb.exe');
+  put(own,'unregistered BB');
+  notMoved(h,'WINDOWS-SETUP',' A BB is inside UserSetup.');
+  fs.rmSync(path.dirname(own),{recursive:true});
+  linkedSetup(home('win-link'),'WINDOWS-SETUP',' The folder is a link.');
+  if(session==='False'){
+   notMoved(h,'WINDOWS-INSTALLER',noDesktop);notMoved(h,'WINDOWS-SETUP',noDesktop);
+   assert.deepEqual(content(folder),was);
+   assert.equal(fs.readFileSync(path.join(h.cache,asset),'utf8'),'changed');
+   kept(h);
+   t.skip('no desktop session: the refusals are checked, the move to the Recycle Bin is NOT RUN');
+   return;
+  }
+  // A sibling whose name only starts the same is outside.
+  spot('InstallLocation',folder+'2\\bb');
+  moved(h,'WINDOWS-SETUP',folder);
+  setupFolder(h.sub,'launch-suliko.ps1');
+  for(const key of keys)reg('delete',key,'/f');
   assert(reg('add',keys[0],'/v','InstallLocation','/d',target,'/f'));
   assert(reg('add',keys[1],'/v','UninstallString','/d','"'+uninstaller+'" /currentuser','/f'));
   refused(h,'installer-cache');
-  moved(h,'WINDOWS-INSTALLER');
-  assert(!fs.existsSync(path.join(h.cache,asset)));
+  moved(h,'WINDOWS-INSTALLER',path.join(h.cache,asset));
   refused(h,'plugin-setup');
-  moved(h,'WINDOWS-SETUP');
-  assert(!fs.existsSync(folder));
+  moved(h,'WINDOWS-SETUP',folder);
   uninstalled(h);
   assert(!fs.existsSync(path.join(target,'bb.exe')),'Suliko copy left');
   kept(h);
  }finally{for(const key of keys)reg('delete',key,'/f');}
- const f=home('win-unverified');
- put(path.join(f.sub,'UserSetup','mine'),'mine');put(path.join(f.sub,'UserSetup','.suliko-owned-v1'),'mine');
- put(path.join(f.cache,asset),'mine');
- notMoved(f,'WINDOWS-SETUP');notMoved(f,'WINDOWS-INSTALLER');
- assert(fs.existsSync(path.join(f.sub,'UserSetup','mine'))&&fs.existsSync(path.join(f.cache,asset)));
 });

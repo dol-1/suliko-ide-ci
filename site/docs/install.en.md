@@ -115,8 +115,9 @@ If you already deleted the downloaded installer, or the BB app on macOS, the uni
 Rules for every step:
 
 - Run the commands as your normal user, never with `sudo` or in an administrator shell. Do not edit or create a Suliko marker.
-- Each command first checks Suliko's own record and moves nothing if the check fails. Files go to the Trash (Recycle Bin on Windows), so you can restore them. Do not empty it until you are sure.
+- Each command first checks Suliko's own record and moves nothing if the check fails. Files go to the Trash (Recycle Bin on Windows), so you can restore them. On macOS the name in the Trash gets the date, the time and a number. Do not empty the Trash until you are sure.
 - No step removes BB user data (`UserData`, `.bb`) or a BB that you installed yourself. If you put your own BB where Suliko's copy was, stop and leave it.
+- **Windows: local desktop session only.** Run these commands in a PowerShell window on the desktop where you are signed in, not over SSH or remote PowerShell and not from a service or scheduled task. There Windows would delete permanently instead of using the Recycle Bin, so the commands refuse and move nothing.
 - After a step, run the same uninstall command again. The uninstall makes all its checks again and removes only what passes them.
 
 **Plugin setup folder** (reason `plugin-setup`, Node.js 22.19.0 not available, or the message names `UserSetup`). Copy any files of your own out of `UserSetup` first. Do not use this step if the message says that a BB is inside Suliko's folder.
@@ -132,18 +133,54 @@ macOS:
 
 <!-- D295:MACOS-SETUP -->
 ```bash
-[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup || echo 'Nothing was moved.'
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
-Windows (PowerShell 7). If Windows offers to delete permanently instead of using the Recycle Bin, answer No:
+Windows (PowerShell 7, local desktop session only). The command also moves nothing if a BB is inside `UserSetup`, or if it cannot tell where the BB registered in Windows is. If Windows offers to delete permanently instead of using the Recycle Bin, answer No:
 
 <!-- D295:WINDOWS-SETUP -->
 ```powershell
-$s = "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
-if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$' -and -not ((Get-Item -LiteralPath $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+& {
+  $ErrorActionPreference = 'Stop'
+  $plain = {
+    param($path)
+    $path = $path.Replace('/', '\') -replace '^\\\\\?\\(?=[A-Za-z]:)', '' -replace '(?<!^)\\+', '\'
+    if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2) -match '[<>:"|?*%\x00-\x1f]|~\d|[. ](\\|$)') { throw 'A path cannot be compared with certainty.' }
+    $path.TrimEnd('\')
+  }
+  try {
+    $s = & $plain "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
+    foreach ($folder in (Split-Path $s), $s) {
+      if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The folder is a link.' }
+    }
+    if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cnotmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$') { throw 'Suliko''s record does not match.' }
+    if (Get-ChildItem -LiteralPath $s -Recurse -Force | Where-Object Name -in 'bb.exe', 'Uninstall bb.exe') { throw 'A BB is inside UserSetup.' }
+    foreach ($hive in 'CurrentUser', 'LocalMachine') { foreach ($view in 'Registry64', 'Registry32') {
+      $registered = $located = $false
+      foreach ($place in 'Software', 'Software\Microsoft\Windows\CurrentVersion\Uninstall') {
+        $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view).OpenSubKey("$place\2d84d6a4-3903-54d3-a782-c944fbc4ea95")
+        if ($null -eq $key -or $key.ValueCount -eq 0) { continue }
+        $registered = $true
+        foreach ($name in 'InstallLocation', 'UninstallString', 'QuietUninstallString', 'DisplayIcon') {
+          $value = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+          if ($null -eq $value) { continue }
+          if ($name -in 'InstallLocation', 'UninstallString') { $located = $true }
+          $form = if ($name -like '*UninstallString') { '^"([^"]+)"(\s.*)?$' } else { '^"?([^"]+?)"?(,\s*-?\d+)?$' }
+          if ($value -isnot [string] -or $value -notmatch $form) { throw 'The BB registered in Windows has an unclear location.' }
+          $bb = & $plain $Matches[1]
+          if ("$bb\".StartsWith("$s\", 'OrdinalIgnoreCase')) { throw 'The BB registered in Windows is inside UserSetup.' }
+          for ($up = $bb; $up.Length -gt 3 -and -not "$s\".StartsWith("$up\", 'OrdinalIgnoreCase'); $up = $up.Substring(0, $up.LastIndexOf('\'))) {
+            if ((Get-Item -LiteralPath $up -Force -ErrorAction Ignore).LinkType -in 'Junction', 'SymbolicLink') { throw 'The BB registered in Windows is behind a link.' }
+          }
+        }
+      }
+      if ($registered -and -not $located) { throw 'The BB registered in Windows has no location.' }
+    } }
+    if (-not [Environment]::UserInteractive) { throw 'This is not a local desktop session: Windows would delete permanently.' }
+  } catch { "Nothing was moved. $_"; return }
   Add-Type -AssemblyName Microsoft.VisualBasic
   [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($s, 'AllDialogs', 'SendToRecycleBin')
-} else { 'Nothing was moved.' }
+}
 ```
 
 **Downloaded BB installer** (reason `installer-cache`: the file is no longer the one Suliko saved).
@@ -159,32 +196,39 @@ macOS:
 
 <!-- D295:MACOS-INSTALLER -->
 ```bash
-[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg || echo 'Nothing was moved.'
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
-Windows:
+Windows (PowerShell 7, local desktop session only). If Windows offers to delete permanently instead of using the Recycle Bin, answer No:
 
 <!-- D295:WINDOWS-INSTALLER -->
 ```powershell
-$f = "$env:LOCALAPPDATA\SulikoIDE\Cache\bb-0.49.0-x64.exe"
-if ("$(Get-Content -LiteralPath "$env:LOCALAPPDATA\SulikoIDE\Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw)".TrimEnd() -ceq 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f' -and -not ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+& {
+  $ErrorActionPreference = 'Stop'
+  $c = "$env:LOCALAPPDATA\SulikoIDE\Cache"
+  $f = "$c\bb-0.49.0-x64.exe"
+  try {
+    if ((Get-Content -LiteralPath "$c\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw).TrimEnd() -cne 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f') { throw 'Suliko''s record does not match.' }
+    if ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The file is a link.' }
+    if (-not [Environment]::UserInteractive) { throw 'This is not a local desktop session: Windows would delete permanently.' }
+  } catch { "Nothing was moved. $_"; return }
   Add-Type -AssemblyName Microsoft.VisualBasic
   [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f, 'AllDialogs', 'SendToRecycleBin')
-} else { 'Nothing was moved.' }
+}
 ```
 
-**macOS only: a hidden `.suliko-uninstall.` folder from an earlier run.** It may hold BB or a part of it. In Finder, Command+Shift+Period shows hidden items in the Trash.
+**macOS only: a hidden `.suliko-uninstall.` folder from an earlier run.** It may hold BB or a part of it. In the Trash its name starts with `suliko-uninstall-`.
 
 <!-- D295:MACOS-LEFTOVER -->
 ```bash
-grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && mv -n ~/Applications/.suliko-uninstall.* ~/.Trash/ || echo 'Nothing was moved.'
+grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && for d in ~/Applications/.suliko-uninstall.*; do mv -n "$d" ~/.Trash/suliko-uninstall-$(date +%Y%m%d-%H%M%S)-$RANDOM; done || echo 'Nothing was moved.'
 ```
 
 **macOS only: the message says that `bb.app` carries extra data.** Use this only with that message. It checks the record and the publisher signature before it moves the app.
 
 <!-- D295:MACOS-APP -->
 ```bash
-[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app || echo 'Nothing was moved.'
+[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
 **Everything else stays.** If BB itself cannot be verified (a changed Linux AppImage, an updated or replaced BB on Windows, an app with another signature), Suliko has no safe command for it. Keep it, or remove it yourself in the normal way of your system if you are sure that you no longer want it. If the uninstall still refuses, stop and leave the remaining files as they are. There is no public support channel yet.

@@ -23,6 +23,9 @@ test('D300 the shared job runs for every source path and branch of the seven ori
   for(const p of origin.paths.filter(p=>p!==DIR+f))
    assert.ok(trigger.paths.includes(p)||matchPath(p.replaceAll('**','x'),trigger.paths),f+' '+p);
  }
+ // D-295 has no origin workflow; the uninstall that it runs also uses the provisioning script.
+ for(const p of ['scripts/d295-manual-uninstall.test.mjs','site/docs/install.en.md','site/docs/install.ka.md',
+  'scripts/suliko-setup.sh','scripts/d165-user-provision.mjs'])assert.ok(trigger.paths.includes(p),p);
  const files=Object.fromEntries([...ORIGINS,SHARED].map(f=>[DIR+f,read(DIR+f)]));
  for(const changed of ['scripts/suliko-setup.sh','scripts/d089-os-lock-subset.mjs','scripts/d112-bb-data-guard.mjs',
   'plugins/suliko-hello/pnpm-lock.yaml',DIR+SHARED])

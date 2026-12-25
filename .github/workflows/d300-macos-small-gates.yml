@@ -20,6 +20,7 @@ on:
       - 'scripts/d112-newer-bb-refusal.test.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d163-strict-native-plugin-state.test.mjs'
+      - 'scripts/d165-user-provision.mjs'
       - 'scripts/d198-doctor-live.mjs'
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d246-stock-state-readiness.ps1'

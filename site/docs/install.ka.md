@@ -115,8 +115,9 @@ D218 ტესტი ამოწმებს KA/EN ტექსტის ზუ
 ყველა ნაბიჯის წესები:
 
 - ბრძანებები ჩვეულებრივი მომხმარებლით გაუშვით, არასოდეს `sudo`-თი ან ადმინისტრატორის ფანჯარაში. Suliko-ს ჩანაწერი არ შეცვალოთ და არ შექმნათ.
-- თითოეული ბრძანება ჯერ Suliko-ს საკუთარ ჩანაწერს ამოწმებს და, თუ შემოწმება ვერ გავიდა, არაფერს გადააქვს. ფაილები სანაგვეში (Windows-ზე Recycle Bin) გადადის, ამიტომ მათი აღდგენა შეგიძლიათ. სანამ დარწმუნებული არ იქნებით, სანაგვე არ დაცალოთ.
+- თითოეული ბრძანება ჯერ Suliko-ს საკუთარ ჩანაწერს ამოწმებს და, თუ შემოწმება ვერ გავიდა, არაფერს გადააქვს. ფაილები სანაგვეში (Windows-ზე Recycle Bin) გადადის, ამიტომ მათი აღდგენა შეგიძლიათ. macOS-ზე სანაგვეში სახელს თარიღი, დრო და რიცხვი ემატება. სანამ დარწმუნებული არ იქნებით, სანაგვე არ დაცალოთ.
 - არც ერთი ნაბიჯი არ შლის BB-ის მონაცემებს (`UserData`, `.bb`) ან თქვენ მიერ დაყენებულ BB-ს. თუ Suliko-ს ასლის ადგილას საკუთარი BB მოათავსეთ, შეჩერდით და ის დატოვეთ.
+- **Windows: მხოლოდ კომპიუტერის სამუშაო მაგიდიდან (local desktop session only).** ეს ბრძანებები გაუშვით PowerShell-ის ფანჯარაში იმ სამუშაო მაგიდაზე, სადაც შესული ხართ; არა SSH-ით ან დისტანციური PowerShell-ით და არა სერვისიდან ან დაგეგმილი ამოცანიდან. იქ Windows სანაგვეში გადატანის ნაცვლად ფაილებს სამუდამოდ წაშლიდა, ამიტომ ბრძანებები უარს ამბობს და არაფერს გადააქვს.
 - ნაბიჯის შემდეგ იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. დეინსტალაცია ყველა შემოწმებას თავიდან ასრულებს და მხოლოდ იმას შლის, რაც მათ გადის.
 
 **პლაგინების საქაღალდე** (მიზეზი `plugin-setup`, Node.js 22.19.0 მიუწვდომელია, ან შეტყობინება `UserSetup`-ს ასახელებს). ჯერ თქვენი ფაილები `UserSetup`-იდან სხვაგან გადააკოპირეთ. ეს ნაბიჯი არ გამოიყენოთ, თუ შეტყობინება ამბობს, რომ BB Suliko-ს საქაღალდის შიგნითაა.
@@ -132,18 +133,54 @@ macOS:
 
 <!-- D295:MACOS-SETUP -->
 ```bash
-[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup || echo 'Nothing was moved.'
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
-Windows (PowerShell 7). თუ Windows სანაგვის ნაცვლად სამუდამო წაშლას შემოგთავაზებთ, უპასუხეთ „არა“:
+Windows (PowerShell 7, მხოლოდ კომპიუტერის სამუშაო მაგიდიდან). ბრძანებას არაფერი გადააქვს მაშინაც, თუ BB `UserSetup`-ის შიგნითაა, ან თუ ვერ დგინდება, სად არის Windows-ში რეგისტრირებული BB. თუ Windows სანაგვის ნაცვლად სამუდამო წაშლას შემოგთავაზებთ, უპასუხეთ „არა“:
 
 <!-- D295:WINDOWS-SETUP -->
 ```powershell
-$s = "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
-if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$' -and -not ((Get-Item -LiteralPath $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+& {
+  $ErrorActionPreference = 'Stop'
+  $plain = {
+    param($path)
+    $path = $path.Replace('/', '\') -replace '^\\\\\?\\(?=[A-Za-z]:)', '' -replace '(?<!^)\\+', '\'
+    if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2) -match '[<>:"|?*%\x00-\x1f]|~\d|[. ](\\|$)') { throw 'A path cannot be compared with certainty.' }
+    $path.TrimEnd('\')
+  }
+  try {
+    $s = & $plain "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
+    foreach ($folder in (Split-Path $s), $s) {
+      if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The folder is a link.' }
+    }
+    if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cnotmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$') { throw 'Suliko''s record does not match.' }
+    if (Get-ChildItem -LiteralPath $s -Recurse -Force | Where-Object Name -in 'bb.exe', 'Uninstall bb.exe') { throw 'A BB is inside UserSetup.' }
+    foreach ($hive in 'CurrentUser', 'LocalMachine') { foreach ($view in 'Registry64', 'Registry32') {
+      $registered = $located = $false
+      foreach ($place in 'Software', 'Software\Microsoft\Windows\CurrentVersion\Uninstall') {
+        $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view).OpenSubKey("$place\2d84d6a4-3903-54d3-a782-c944fbc4ea95")
+        if ($null -eq $key -or $key.ValueCount -eq 0) { continue }
+        $registered = $true
+        foreach ($name in 'InstallLocation', 'UninstallString', 'QuietUninstallString', 'DisplayIcon') {
+          $value = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+          if ($null -eq $value) { continue }
+          if ($name -in 'InstallLocation', 'UninstallString') { $located = $true }
+          $form = if ($name -like '*UninstallString') { '^"([^"]+)"(\s.*)?$' } else { '^"?([^"]+?)"?(,\s*-?\d+)?$' }
+          if ($value -isnot [string] -or $value -notmatch $form) { throw 'The BB registered in Windows has an unclear location.' }
+          $bb = & $plain $Matches[1]
+          if ("$bb\".StartsWith("$s\", 'OrdinalIgnoreCase')) { throw 'The BB registered in Windows is inside UserSetup.' }
+          for ($up = $bb; $up.Length -gt 3 -and -not "$s\".StartsWith("$up\", 'OrdinalIgnoreCase'); $up = $up.Substring(0, $up.LastIndexOf('\'))) {
+            if ((Get-Item -LiteralPath $up -Force -ErrorAction Ignore).LinkType -in 'Junction', 'SymbolicLink') { throw 'The BB registered in Windows is behind a link.' }
+          }
+        }
+      }
+      if ($registered -and -not $located) { throw 'The BB registered in Windows has no location.' }
+    } }
+    if (-not [Environment]::UserInteractive) { throw 'This is not a local desktop session: Windows would delete permanently.' }
+  } catch { "Nothing was moved. $_"; return }
   Add-Type -AssemblyName Microsoft.VisualBasic
   [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($s, 'AllDialogs', 'SendToRecycleBin')
-} else { 'Nothing was moved.' }
+}
 ```
 
 **BB-ის ჩამოტვირთული ინსტალატორი** (მიზეზი `installer-cache`: ფაილი აღარ არის ის, რაც Suliko-მ შეინახა).
@@ -159,32 +196,39 @@ macOS:
 
 <!-- D295:MACOS-INSTALLER -->
 ```bash
-[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg || echo 'Nothing was moved.'
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
-Windows:
+Windows (PowerShell 7, მხოლოდ კომპიუტერის სამუშაო მაგიდიდან). თუ Windows სანაგვის ნაცვლად სამუდამო წაშლას შემოგთავაზებთ, უპასუხეთ „არა“:
 
 <!-- D295:WINDOWS-INSTALLER -->
 ```powershell
-$f = "$env:LOCALAPPDATA\SulikoIDE\Cache\bb-0.49.0-x64.exe"
-if ("$(Get-Content -LiteralPath "$env:LOCALAPPDATA\SulikoIDE\Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw)".TrimEnd() -ceq 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f' -and -not ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+& {
+  $ErrorActionPreference = 'Stop'
+  $c = "$env:LOCALAPPDATA\SulikoIDE\Cache"
+  $f = "$c\bb-0.49.0-x64.exe"
+  try {
+    if ((Get-Content -LiteralPath "$c\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw).TrimEnd() -cne 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f') { throw 'Suliko''s record does not match.' }
+    if ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The file is a link.' }
+    if (-not [Environment]::UserInteractive) { throw 'This is not a local desktop session: Windows would delete permanently.' }
+  } catch { "Nothing was moved. $_"; return }
   Add-Type -AssemblyName Microsoft.VisualBasic
   [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f, 'AllDialogs', 'SendToRecycleBin')
-} else { 'Nothing was moved.' }
+}
 ```
 
-**მხოლოდ macOS: წინა გაშვებიდან დარჩენილი დამალული `.suliko-uninstall.` საქაღალდე.** მასში შეიძლება იყოს BB ან მისი ნაწილი. Finder-ში სანაგვის დამალულ ელემენტებს Command+Shift+წერტილი აჩვენებს.
+**მხოლოდ macOS: წინა გაშვებიდან დარჩენილი დამალული `.suliko-uninstall.` საქაღალდე.** მასში შეიძლება იყოს BB ან მისი ნაწილი. სანაგვეში მისი სახელი იწყება `suliko-uninstall-`-ით.
 
 <!-- D295:MACOS-LEFTOVER -->
 ```bash
-grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && mv -n ~/Applications/.suliko-uninstall.* ~/.Trash/ || echo 'Nothing was moved.'
+grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && for d in ~/Applications/.suliko-uninstall.*; do mv -n "$d" ~/.Trash/suliko-uninstall-$(date +%Y%m%d-%H%M%S)-$RANDOM; done || echo 'Nothing was moved.'
 ```
 
 **მხოლოდ macOS: შეტყობინება ამბობს, რომ `bb.app`-ს ახლავს დამატებითი მონაცემები.** გამოიყენეთ მხოლოდ ამ შეტყობინებისას. აპის გადატანამდე ბრძანება ამოწმებს ჩანაწერსა და გამომცემლის ხელმოწერას.
 
 <!-- D295:MACOS-APP -->
 ```bash
-[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app || echo 'Nothing was moved.'
+[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
 **დანარჩენი ყველაფერი რჩება.** თუ თავად BB-ის დადასტურება შეუძლებელია (შეცვლილი Linux AppImage, Windows-ზე განახლებული ან ჩანაცვლებული BB, სხვა ხელმოწერის მქონე აპი), Suliko-ს მისთვის უსაფრთხო ბრძანება არ აქვს. დატოვეთ, ან თავად წაშალეთ თქვენი სისტემის ჩვეული გზით, თუ დარწმუნებული ხართ, რომ აღარ გჭირდებათ. თუ დეინსტალაცია კვლავ უარს ამბობს, შეჩერდით და დარჩენილი ფაილები უცვლელად დატოვეთ. საჯარო დახმარების არხი ჯერ არ არსებობს.

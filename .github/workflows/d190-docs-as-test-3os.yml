@@ -40,6 +40,16 @@ jobs:
         run: node scripts/d190-doc-command-guard.mjs --self-test
       - name: Actually execute exact documented preview on this native OS
         run: node scripts/d190-doc-command-guard.mjs
+      - name: Install gio, which the documented Linux steps use, if the runner has none
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gio; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libglib2.0-bin
+          fi
+          gio version
       # macOS runs this in the shared D-300 job.
       - name: D-295 Run the documented manual uninstall steps in a synthetic HOME
         if: runner.os != 'macOS'
