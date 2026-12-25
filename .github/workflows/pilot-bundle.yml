@@ -8,6 +8,7 @@ on:
     paths:
       - 'scripts/**'
       - 'marketplace/rc/**'
+      - 'config/bb-compat/**'
       - 'docs/release/pilot-bundle-readme.md'
       - 'docs/release/PILOT-BUNDLE.md'
       - '.github/workflows/d293-windows-existing-bb-gate.yml'

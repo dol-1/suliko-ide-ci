@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import {execFileSync,spawnSync} from "node:child_process";
+import {execFileSync,spawn,spawnSync} from "node:child_process";
+import http from "node:http";
 import {fileURLToPath} from "node:url";
 import {closure,ENTRIES,NAME,readBundle,readTar,writeTar} from "./pilot-bundle.mjs";
 import {RC1_DIGEST} from "./d166-rc1-source.mjs";
@@ -26,7 +27,7 @@ function tarball(name,version){
 // A repository with the real scripts in which only the rc.1 digest is replaced by that of a stand-in archive.
 function repository(name){
  const root=path.join(base,name),git=(...a)=>execFileSync("git",["-c","user.name=t","-c","user.email=t@example.invalid","-c","commit.gpgsign=false",...a],{cwd:root,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
- for(const d of ["scripts","marketplace"])fs.cpSync(path.join(repo,d),path.join(root,d),{recursive:true});
+ for(const d of ["scripts","marketplace","config"])fs.cpSync(path.join(repo,d),path.join(root,d),{recursive:true});
  const readme="docs/release/pilot-bundle-readme.md";
  fs.mkdirSync(path.join(root,"docs/release"),{recursive:true});fs.copyFileSync(path.join(repo,readme),path.join(root,readme));
  const file=tarball(name+"-candidate","0.1.0-rc.1"),digest=sha(fs.readFileSync(file));
@@ -68,7 +69,7 @@ test("the manifest lists every other file with its real hash, and names commit a
  assert.equal(manifest.candidate.sha256,main.digest);
  for(const e of ENTRIES)assert.ok(members.get(e).equals(fs.readFileSync(path.join(main.root,e))),e);
  const readme=members.get("README.md").toString("utf8");
- assert.equal(readme.split(main.digest).length,3);assert.ok(readme.includes(manifest.source.commit)&&/[\u10D0-\u10FF]/.test(readme));
+ assert.equal(readme.split(main.digest).length,5);assert.ok(readme.includes(manifest.source.commit)&&/[\u10D0-\u10FF]/.test(readme));
  assert.ok(readme.includes('"$PWD/'+manifest.candidate.path+'"')&&readme.includes('"$PWD\\'+manifest.candidate.path.replaceAll("/","\\")+'"'));
 });
 test("a changed bundle is refused: one byte, a file, the manifest, an added or removed file, header, trailing data",()=>{
@@ -194,6 +195,66 @@ test("suliko-setup.ps1 from the bundle checks its arguments and the candidate",{
  assert.equal(fs.existsSync(path.join(b.home,"SulikoIDE")),false);
 });
 
+// Each mutation is a way to reach a file that the list cannot follow: the build must stop, not omit it.
+test("shell script-folder forms are followed to a literal file or stop the build",()=>{
+ const own='"$(cd -- "$(dirname -- "$0")" && pwd)"',def="here="+own+"\n";
+ assert.deepEqual(list({"s/a.sh":'script_dir='+own+'\nx "$script_dir/pins.json" "${script_dir}/../lib/x"\nbash "$0" --again\n',
+  "s/pins.json":"","lib/x":""},["s/a.sh"]),["lib/x","s/a.sh","s/pins.json"]);
+ assert.deepEqual(list({"s/a.sh":def+'. "$here"/b.sh',"s/b.sh":""},["s/a.sh"]),["s/a.sh","s/b.sh"]);
+ for(const code of ['bash "$script_dir/$name.sh"','bash "$script_dir/pre-$name.sh"','cd "$script_dir"',def+'bash "$here/$name"','bash "${0%/*}/b.sh"',
+  'bash "$PWD/b.sh"','bash "$(pwd)/b.sh"','cat "$(dirname -- "$0")/b.sh"','d="${BASH_SOURCE[0]}"','x "$(cd -- "$(dirname -- "$0")" && pwd)/$f"'])
+  assert.throws(()=>list({"s/a.sh":code,"s/b.sh":""},["s/a.sh"]),/unfollowed-script-folder/,code);
+ assert.throws(()=>list({"s/a.sh":'cat "$script_dir/pins.json"'},["s/a.sh"]),/missing-file/);
+});
+test("reads by the current folder or argv[1] stop the build; the known harmless forms do not",()=>{
+ const main='import.meta.url';
+ for(const code of ['if(process.argv[1]?.endsWith("a.mjs"))go(process.argv.slice(2))','if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath('+main+'))go()',
+  'spawn(x,[],{cwd:process.cwd()})','run(process.execPath,["-e",code],process.cwd(),64)',`const p="fetch('http://127.0.0.1:'+process.argv[1]+'/v')"`,'readFileSync("/etc/x")'])
+  assert.deepEqual(list({"scripts/a.mjs":code}),["scripts/a.mjs"],code);
+ for(const code of ['read(path.join(process.cwd(),"pins.json"))','const d=process.cwd();','read(process.cwd()+"/x")','read(path.dirname(process.argv[1]))',
+  'read(process.argv[1]+".json")','const [,self]=process.argv;','process.argv.slice(1)','const {argv}=process;','readFileSync("pins.json")','fs.openSync("x/y")','path.resolve("pins.json")'])
+  assert.throws(()=>list({"scripts/a.mjs":code}),/unfollowed-cwd-or-argv/,code);
+});
+test("the doctor's tested-version record is followed from its literal list",()=>{
+ const tree=f=>fs.readFileSync(path.join(repo,f),"utf8"),tracked=["scripts/d113-tested-bb.mjs","scripts/d197-bb-cli-lock/package.json","config/bb-compat/recorded-newer-bb.json"];
+ assert.deepEqual(closure([tracked[0]],tracked,tree),[...tracked].sort());
+ assert.throws(()=>closure([tracked[0]],tracked,f=>tree(f).replace("REPOSITORY_READS=[","OTHER=[")),/unfollowed-use-of-the-repository-folder/);
+ assert.throws(()=>closure([tracked[0]],tracked.slice(0,2),tree),/missing-file config/);
+});
+test("the README keeps dry run, install and uninstall in separate blocks, in both languages",()=>{
+ const blocks=[...text("docs/release/pilot-bundle-readme.md").matchAll(/^```\w+\n([\s\S]*?)^```$/gm)].map(m=>m[1]);
+ for(const step of [/--dry-run|-DryRun/,/--install|-Install /,/--uninstall|-Uninstall/]){
+  const holding=blocks.filter(b=>step.test(b));assert.equal(holding.length,4,String(step));
+  for(const b of holding)assert.equal(b.trim().split("\n").length,1,b);
+ }
+});
+
+// The doctor from the unpacked bundle, run by the README's own block against a stand-in for BB on its ports.
+test("the doctor of the unpacked bundle passes as the README says, with no repository",{skip:unsuitable||(process.platform==="darwin"&&"CI has no macOS run")},async t=>{
+ const b=unpack("doctor"),sub=win?path.join(b.home,"SulikoIDE"):path.join(b.home,".local","share","suliko-ide"),pkg=path.join(sub,"UserSetup","cli","node_modules","bb-app");
+ fs.mkdirSync(path.join(sub,"UserData"),{recursive:true});fs.mkdirSync(pkg,{recursive:true});
+ fs.writeFileSync(path.join(pkg,"package.json"),JSON.stringify({name:"bb-app",version:"0.49.0",bin:{bb:"bb.js"}}));
+ const rows=["suliko-hello"].map(id=>({id,enabled:true,status:"running"}));
+ fs.writeFileSync(path.join(pkg,"bb.js"),"console.log("+JSON.stringify(JSON.stringify({plugins:rows}))+")");
+ const readme=readBundle(subject).members.get("README.md").toString("utf8");
+ const block=[...readme.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)].find(m=>m[1]===(win?"powershell":"bash")&&m[2].includes("suliko-doctor.mjs"))[2];
+ for(const port of [...block.matchAll(/_PORT\W+(\d+)/g)].map(m=>+m[1])){
+  const server=http.createServer((q,r)=>r.end('{"currentVersion":"0.49.0"}'));
+  await new Promise((ok,no)=>server.once("error",no).listen(port,"127.0.0.1",ok));
+  t.after(()=>{server.closeAllConnections();server.close()});
+ }
+ const [command,args]=win?["pwsh",["-NoProfile","-NonInteractive","-Command",block]]:["bash",["-c",block]];
+ // Every BB_ setting comes from the README block, none from this process.
+ const clean=Object.fromEntries(Object.entries(env({HOME:b.home,LOCALAPPDATA:b.home,PATH:path.dirname(process.execPath)+path.delimiter+process.env.PATH})).filter(([k])=>!k.startsWith("BB_")));
+ const child=spawn(command,args,{cwd:b.dir,env:clean});
+ let out="",err="";child.stdout.on("data",d=>out+=d);child.stderr.on("data",d=>err+=d);
+ const status=await new Promise(ok=>child.on("close",ok));
+ assert.equal(status,0,err+out);
+ const report=JSON.parse(out);assert.equal(report.status,"live-owned-bb-pass");
+ // A doctor that knows tested versions must find its record in the bundle.
+ if(report.bbCompat)assert.equal(report.bbCompat.status,"tested",err);
+});
+
 // The workflow that builds and, on main, signs. That only main signs is checked in d110-candidate-statement.test.mjs.
 const text=f=>fs.readFileSync(path.join(repo,f),"utf8").replaceAll("\r\n","\n"),FLOW=".github/workflows/pilot-bundle.yml",flow=text(FLOW);
 const job=(s,name)=>(s.split("\n  "+name+":\n")[1]??"").split(/^ {0,2}[\w#-]/m)[0];
@@ -217,9 +278,9 @@ test("signing needs every check, signs the compared bytes, and verifies as the p
   "gh attestation verify "+NAME+".tar","--source-digest \"$GITHUB_SHA\"","d089-attestation-subject.mjs"].map(x=>sign.indexOf(x));
  assert.ok(order.every((x,i)=>x>0&&(!i||x>order[i-1])),String(order));
  const doc=text("docs/release/PILOT-BUNDLE.md");
- const command="gh attestation verify "+NAME+".tar --repo dol-1/suliko-ide-ci --signer-workflow dol-1/suliko-ide-ci/"+FLOW+" --source-ref refs/heads/main --deny-self-hosted-runners";
+ const command="gh attestation verify "+NAME+".tar --repo dol-1/suliko-ide-ci --signer-workflow dol-1/suliko-ide-ci/"+FLOW+" --source-ref refs/heads/main --deny-self-hosted-runners --source-digest COMMIT";
  assert.equal(doc.split(command).length,5,"owner, Linux, macOS and Windows");
- const flat=sign.replace(/\s*\\\n\s*/g," ").replaceAll('"',"").replaceAll("$GITHUB_REPOSITORY","dol-1/suliko-ide-ci").replaceAll("$GITHUB_REF","refs/heads/main");
+ const flat=sign.replace(/\s*\\\n\s*/g," ").replaceAll('"',"").replaceAll("$GITHUB_REPOSITORY","dol-1/suliko-ide-ci").replaceAll("$GITHUB_REF","refs/heads/main").replaceAll("$GITHUB_SHA","COMMIT");
  assert.ok(flat.includes(command),"the workflow runs the published command");
 });
 test("nothing in the workflows can create a release or tag, and every bundled file starts the workflow",()=>{

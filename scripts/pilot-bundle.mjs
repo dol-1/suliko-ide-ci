@@ -15,7 +15,7 @@ import {fileURLToPath} from "node:url";
 import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs";
 import {validateRcPins} from "./d215-rc-pin.mjs";
 export const NAME="suliko-pilot-bundle";
-export const ENTRIES=["scripts/suliko-setup.sh","scripts/suliko-setup.ps1"];
+export const ENTRIES=["scripts/suliko-setup.sh","scripts/suliko-setup.ps1","scripts/suliko-doctor.mjs"];
 const README="docs/release/pilot-bundle-readme.md",MANIFEST="MANIFEST.json";
 const fail=reason=>{throw new Error("PILOT_BUNDLE_FAIL_CLOSED: "+reason)};
 const sha256=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
@@ -52,16 +52,35 @@ export function closure(entries,tracked,read){
     each(/(\w+)\s*=\s*path\.resolve\(path\.dirname\(fileURLToPath\(import\.meta\.url\)\),\s*"\.\."\)/g,m=>roots.push(m[1]))+
     each(/===?\s*fileURLToPath\(import\.meta\.url\)|import\.meta\.url\s*===?/g,()=>{});
    same(uses,code.split("import.meta.url").length-1,"unfollowed-import.meta.url");
+   // The current folder and argv[1] can name any file. Only these forms, which read no file by it, are known.
+   const left=code.replace(/(?:(?:fs\.)?realpathSync\(|path\.resolve\()?process\.argv\[1\]\)?\s*===?\s*fileURLToPath\(import\.meta\.url\)/g,"")
+    .replace(/process\.argv\[1\](?:\s*&&|\?\.endsWith\(\s*["'][^"'\n]+["']\s*\))/g,"")
+    .replace(/(https?:\/\/[^"'`\s]*["']\s*\+\s*)process\.argv\[1\]/g,"$1")
+    .replace(/(?:\bcwd\s*:\s*|\b(?:run|spawn|spawnSync|execFile|execFileSync)\([^;\n]*\],\s*)process\.cwd\(\)(?=\s*[,)}])/g,"");
+   if(/process\.argv(?!\.slice\(2\)|\.length\b|\[(?:[2-9]|\d\d)\])|\bprocess\.cwd\b|\}\s*=\s*process\b(?!\.)/.test(left)||
+    /\b(?:readFileSync|readFile|openSync|readdirSync|opendirSync|createReadStream|readRegular|path\.resolve)\(\s*["'`](?!\/)/.test(left))
+    fail("unfollowed-cwd-or-argv in "+file);
+   // A script that passes the repository folder around names what it reads there in one literal list.
+   const declared=[...code.matchAll(/^export const REPOSITORY_READS=\[((?:\s*"[^"\n]+",?)+)\s*\];$/gm)];
+   for(const [,list] of declared)for(const [,name] of list.matchAll(/"([^"]+)"/g))add(posix.join(posix.dirname(dir),name),file);
    // One mention of the repository folder is its definition; every other one must be a join of literal names.
    let joins=0;
    each(/path\.(?:join|resolve)\(\s*(\w+)((?:\s*,\s*["'][^"'\n]+["'])+)\s*\)/g,([,name,parts])=>{
     if(!roots.includes(name))return;
     joins++;add(posix.join(posix.dirname(dir),...[...parts.matchAll(/["']([^"']+)["']/g)].map(x=>x[1])),file);
    });
-   same(joins+roots.length,code.match(/\w+/g)?.filter(word=>roots.includes(word)).length??0,"unfollowed-use-of-the-repository-folder");
-  }else if(kind===".sh")
-   each(/(?:&& pwd(?: -P)?\)|\$\{?(?:script_)?dir\}?)["']?\/([\w.-]+\.(?:mjs|sh|ps1))/g,m=>add(posix.join(dir,m[1]),file));
-  else same(each(/\$PSScriptRoot["']?\s*,?\s*["']?[\\/]?([\w.-]+\.(?:mjs|sh|ps1))\b/g,m=>add(posix.join(dir,m[1]),file)),
+   if(!declared.length)
+    same(joins+roots.length,code.match(/\w+/g)?.filter(word=>roots.includes(word)).length??0,"unfollowed-use-of-the-repository-folder");
+  }else if(kind===".sh"){
+   // Every way to the script's own or the current folder is either followed to a literal file or refused.
+   const own=String.raw`\$\(cd -- "\$\(dirname -- "\$0"\)" && pwd(?: -P)?\)`;
+   const definition=new RegExp(String.raw`\b(\w+)="?`+own+`"?(?=[\\s;]|$)`,"gm");
+   const names=["script_dir",...[...code.matchAll(definition)].map(m=>m[1])].join("|");
+   const left=code.replace(definition,"").replace(/\bbash "\$0"(?=[\s;]|$)/gm,"")
+    .replace(new RegExp(String.raw`(?:`+own+String.raw`|\$(?:(?:`+names+String.raw`)\b|\{(?:`+names+String.raw`)\}))["']?\/([\w./-]+)(?=["'\s;|&)<>]|$)`,"gm"),
+     (_,target)=>{add(posix.join(dir,target),file);return ""});
+   if(new RegExp(String.raw`\$\{?0\b|BASH_SOURCE|\bdirname\b|\bpwd\b|\bPWD\b|\$\{?(?:`+names+String.raw`)\b`).test(left))fail("unfollowed-script-folder in "+file);
+  }else same(each(/\$PSScriptRoot["']?\s*,?\s*["']?[\\/]?([\w.-]+\.(?:mjs|sh|ps1))\b/g,m=>add(posix.join(dir,m[1]),file)),
    code.split("PSScriptRoot").length-1,"unfollowed-PSScriptRoot");
   // Any other mention of a neighbouring script counts too: one file too many is harmless.
   each(/[\w.-]+\.(?:mjs|sh|ps1)\b/g,([name])=>{if(files.has(posix.join(dir,name)))add(posix.join(dir,name),file)});

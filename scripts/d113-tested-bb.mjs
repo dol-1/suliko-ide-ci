@@ -9,6 +9,8 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const fail=reason=>{throw new Error("D113_FAIL_CLOSED: "+reason)};
+// What readTested reads here, as one literal list: the pilot bundle takes these files for the doctor.
+export const REPOSITORY_READS=["config/bb-compat/recorded-newer-bb.json","scripts/d197-bb-cli-lock/package.json"];
 const read=(root,file)=>fs.readFileSync(path.join(root,file),"utf8");
 const newer=(a,b)=>{
  const [x,y]=[a,b].map(v=>v.split(".").map(Number)),i=x.findIndex((n,k)=>n!==y[k]);
@@ -26,8 +28,8 @@ export function testedVersions(record,pinned){
  return list;
 }
 export function readTested(root=repo){
- return testedVersions(JSON.parse(read(root,"config/bb-compat/recorded-newer-bb.json")),
-  JSON.parse(read(root,"scripts/d197-bb-cli-lock/package.json")).dependencies["bb-app"]);
+ const [record,lock]=REPOSITORY_READS.map(file=>JSON.parse(read(root,file)));
+ return testedVersions(record,lock.dependencies["bb-app"]);
 }
 export const testedRange=(root=repo)=>readTested(root).join(" || ");
 // The two lines of Hello that name BB versions. Each must exist exactly once.
