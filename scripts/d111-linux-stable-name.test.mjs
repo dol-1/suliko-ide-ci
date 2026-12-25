@@ -288,6 +288,26 @@ scenario("the plugin setup launcher uses the stable name, and only exact old tex
  refused(f,f.uninstall(),"D273 uninstall refused:");
  assert.deepEqual(f.tree(),before);
 });
+scenario("after a full setup suliko-bb-desktop is the setup's own launcher, and never opens BB's own data",f=>{
+ f.fillCache();ok(f.install());f.putSetup("new");
+ assert.equal(f.launch().stdout,"0.49.0|false|"+f.data+"|a b");
+ // A setup that stopped half way has no launcher yet: BB is not opened without the protection.
+ fs.unlinkSync(path.join(f.setup,"launch-suliko.sh"));
+ const r=f.launch();
+ assert.notEqual(r.status,0);assert.equal(r.stdout,"");assert.match(r.stderr,/launch-suliko\.sh/);
+ fs.rmSync(f.setup,{recursive:true});
+ assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
+});
+scenario("the D298 launcher of the stable name is replaced by an install and removed by an uninstall",f=>{
+ const before='#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/'+stable+'" "$@"\n';
+ f.fillCache();ok(f.install());
+ const now=fs.readFileSync(f.link,"utf8");
+ assert.notEqual(now,before);
+ f.put(f.link,before,0o700);ok(f.install());
+ assert.equal(fs.readFileSync(f.link,"utf8"),now);
+ f.put(f.link,before,0o700);ok(f.uninstall());
+ assert.equal(exists(f.link),false);assert.equal(exists(f.sub),false);
+});
 const {DatabaseSync}=await import("node:sqlite"),{PINNED_LAST_MIGRATION}=await import("./d112-bb-data-guard.mjs");
 // D112: BB's own data folder after a newer (1) or the same (0) BB used it.
 const bbData=(f,later)=>{

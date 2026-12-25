@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d063-dependabot-allowlist, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - .github/dependabot.yml
       - .github/workflows/d063-dependabot-lint.yml
@@ -26,8 +26,8 @@ jobs:
             p = Psych.safe_load(File.read(".github/dependabot.yml"))
             abort "version must be 2" unless p["version"] == 2
             entries = p["updates"]
-            abort "expected three sources" unless entries.is_a?(Array) && entries.size == 3
-            expected = [["github-actions", "/"], ["npm", "/plugins/suliko-hello"], ["npm", "/plugins/suliko-remote-panel"]]
+            abort "expected four sources" unless entries.is_a?(Array) && entries.size == 4
+            expected = [["github-actions", "/"], ["npm", "/plugins/suliko-hello"], ["npm", "/plugins/suliko-remote-panel"], ["pip", "/site"]]
             actual = entries.map { |e| [e["package-ecosystem"], e["directory"]] }
             abort "unexpected ecosystem or path" unless actual == expected
             entries.each do |e|

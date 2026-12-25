@@ -4,9 +4,13 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d059-synthetic-doctor, fix/d059-stock-bb-plugin-ids, main]
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/suliko-doctor.mjs'
+      - 'scripts/d198-doctor-live.mjs'
+      - 'scripts/d113-tested-bb.mjs'
+      - 'config/bb-compat/recorded-newer-bb.json'
+      - 'plugins/*/package.json'
       - 'tests/doctor/**'
       - '.github/workflows/d059-doctor.yml'
   workflow_dispatch:

@@ -35,8 +35,8 @@ function putOwnedSetup(sub,home,local,current=false){
  const data=path.join(sub,"UserData"),setup=path.join(sub,"UserSetup");
  const gui=win?path.join(local,"SulikoIDE","InstalledBB","bb.exe"):
   mac?path.join(home,"Applications","bb.app","Contents","MacOS","bb"):path.join(sub,current?"bb-x86_64.AppImage":"bb-0.49.0-x86_64.AppImage");
- const text=win?"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+data+"'\n"+(current?"$env:BB_TELEMETRY='false'\n":"")+"& '"+gui+"'\nexit $LASTEXITCODE\n":
-  "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\n"+(current?"export BB_TELEMETRY=false\n":"")+"exec '"+gui+"' \"$@\"\n";
+ const text=win?"$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+data+"'\n"+(current?"$env:BB_TELEMETRY='false'\n$env:BB_SERVER_BIND_HOST='127.0.0.1'\n$env:BB_SERVER_URL=$null\n":"")+"& '"+gui+"'\nexit $LASTEXITCODE\n":
+  "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+data+"'\n"+(current?"export BB_TELEMETRY=false\nexport BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\n":"")+"exec '"+gui+"' \"$@\"\n";
  const bytes=["owned cli","owned candidate",text,"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n"];
  setupNames.forEach((name,i)=>put(path.join(setup,...name.split("/")),bytes[i]));
  // D299: these stand-in names are what this setup made.

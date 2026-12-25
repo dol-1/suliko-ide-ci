@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [main, feat/pilot-signup, feat/d119-pilot-bilingual-form]
+    branches: [main, feat/pilot-signup, feat/d119-pilot-bilingual-form, 'fix/**']
     paths:
       - '.github/ISSUE_TEMPLATE/pilot-signup.yml'
       - '.github/workflows/pilot-signup-lint.yml'

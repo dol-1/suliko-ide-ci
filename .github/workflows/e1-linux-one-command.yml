@@ -18,6 +18,7 @@ on:
       - 'config/hardened/.env.hardened'
       - 'plugins/suliko-hello/**'
       - 'tests/parity/d134-linux-installed-appimage.mjs'
+      - 'tests/parity/package-lock.json'
   workflow_dispatch:
 permissions: read-all
 jobs:
@@ -65,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix tests/parity install --no-save --no-package-lock --no-audit --no-fund '@playwright/test@1.56.0'
+          npm --prefix tests/parity ci --ignore-scripts --no-audit --no-fund
       - name: Verify/install official AppImage, launch, live SEC02 and Hello, clean owned stage
         shell: bash
         run: |
@@ -113,7 +114,7 @@ jobs:
           test -f "$launcher"
           test ! -L "$launcher"
           test -x "$launcher"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'export BB_SERVER_BIND_HOST=127.0.0.1' 'unset BB_SERVER_URL' 'setup="$HOME/.local/share/suliko-ide/UserSetup"' '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           # Nonprivileged packaged GUI liveness. No provider key or remote host.
           # TEST-ONLY updater isolation as in D134: stock BB would replace this AppImage on quit.
