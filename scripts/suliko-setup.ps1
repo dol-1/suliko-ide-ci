@@ -758,6 +758,13 @@ if ($Uninstall) {
       $supportOnStop = $true
     }
   }
+  # What can stop the plugin setup is checked while nothing is downloaded or installed yet, so
+  # that the same command can simply be repeated. The helper prints the reason and the steps.
+  # Over a BB that is already in Suliko's folder nothing is installed: that has its own refusal below.
+  if (-not [string]::IsNullOrEmpty($PluginSha) -and -not (Test-Path -LiteralPath $installTarget)) {
+    & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-install | Out-Null
+    if ($LASTEXITCODE -ne 0) { $supportOnStop = $false; throw 'D165 plugin setup check refused the installation; nothing was changed' }
+  }
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
   if (-not (Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $marker)) {
@@ -800,7 +807,7 @@ if ($Uninstall) {
     if ($LASTEXITCODE -ne 0) { throw 'D165 end-user published CLI + verified candidate provisioning failed' }
     Write-Output 'D165 verified official GUI + published CLI SEC02 and Hello from explicit candidate digest; no released RC/SEC04/beta claim.'
   } else {
-    Write-Output 'D141 verified NotSigned official BB installed in current-user space; launcher only. No provider keys, marketplace RC, public beta or SEC02 claim.'
+    Write-Output 'D141 verified NotSigned official BB installed in current-user space; BB app only, without the Suliko plugin or a Suliko launcher. No provider keys, marketplace RC, public beta or SEC02 claim.'
     Write-Output "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting."
     Write-Output 'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
   }

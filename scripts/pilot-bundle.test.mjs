@@ -37,9 +37,10 @@ function repository(name){
  git("init","-q");git("config","core.autocrlf","false");commit();
  let n=0;
  const cli=(args,over={},umask)=>{
-  const line=[process.execPath,path.join(root,"scripts","pilot-bundle.mjs"),...args];
-  return umask?spawnSync("bash",["-c",'umask "$0"; exec "$@"',umask,...line],{encoding:"utf8",env:env(over),cwd:base})
-   :spawnSync(line[0],line.slice(1),{encoding:"utf8",env:env(over),cwd:base});
+  // The child inherits this process's umask: no shell is needed, so no path becomes shell text.
+  const before=umask&&process.umask(parseInt(umask,8));
+  try{return spawnSync(process.execPath,[path.join(root,"scripts","pilot-bundle.mjs"),...args],{encoding:"utf8",env:env(over),cwd:base})}
+  finally{if(umask)process.umask(before)}
  };
  const build=(candidate=file,over,umask)=>{
   const out=path.join(base,name+"-"+n+++".tar"),r=cli(["--build",candidate,out],over,umask);
@@ -220,6 +221,14 @@ test("the doctor's tested-version record is followed from its literal list",()=>
  assert.deepEqual(closure([tracked[0]],tracked,tree),[...tracked].sort());
  assert.throws(()=>closure([tracked[0]],tracked,f=>tree(f).replace("REPOSITORY_READS=[","OTHER=[")),/unfollowed-use-of-the-repository-folder/);
  assert.throws(()=>closure([tracked[0]],tracked.slice(0,2),tree),/missing-file config/);
+ // A read that the list does not name stops the build, by whichever way it reaches the file.
+ for(const [extra,why] of [['read(repo,"SECURITY.md");',/unreviewed-use-of-the-repository-folder/],
+  ['const more=root=>read(root,"SECURITY.md");',/unreviewed-read/],['const more=root=>fs.readFileSync(path.join(root,"SECURITY.md"));',/unreviewed-read/],
+  ['const more=root=>fs["readFileSync"](root+"/SECURITY.md");',/unreviewed-read/]])
+  assert.throws(()=>closure([tracked[0]],tracked,f=>f===tracked[0]?tree(f)+extra+"\n":tree(f)),why,extra);
+ // No other script may switch the count off with such a list.
+ assert.throws(()=>list({"scripts/a.mjs":'const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");\nexport const REPOSITORY_READS=["x.json"];\nread(repo,"y.json");',"x.json":""}),
+  /repository-reads-list-not-allowed/);
 });
 test("the README keeps dry run, install and uninstall in separate blocks, in both languages",()=>{
  const blocks=[...text("docs/release/pilot-bundle-readme.md").matchAll(/^```\w+\n([\s\S]*?)^```$/gm)].map(m=>m[1]);
@@ -243,16 +252,17 @@ test("the doctor of the unpacked bundle passes as the README says, with no repos
   await new Promise((ok,no)=>server.once("error",no).listen(port,"127.0.0.1",ok));
   t.after(()=>{server.closeAllConnections();server.close()});
  }
- const [command,args]=win?["pwsh",["-NoProfile","-NonInteractive","-Command",block]]:["bash",["-c",block]];
+ const [command,args]=win?["pwsh",["-NoProfile","-NonInteractive","-Command",block]]:["bash",[]];
  // Every BB_ setting comes from the README block, none from this process.
  const clean=Object.fromEntries(Object.entries(env({HOME:b.home,LOCALAPPDATA:b.home,PATH:path.dirname(process.execPath)+path.delimiter+process.env.PATH})).filter(([k])=>!k.startsWith("BB_")));
  const child=spawn(command,args,{cwd:b.dir,env:clean});
+ child.stdin.end(win?"":block); // bash reads the README block from stdin, not as a shell command line.
  let out="",err="";child.stdout.on("data",d=>out+=d);child.stderr.on("data",d=>err+=d);
  const status=await new Promise(ok=>child.on("close",ok));
  assert.equal(status,0,err+out);
  const report=JSON.parse(out);assert.equal(report.status,"live-owned-bb-pass");
- // A doctor that knows tested versions must find its record in the bundle.
- if(report.bbCompat)assert.equal(report.bbCompat.status,"tested",err);
+ // The doctor knows tested versions and must find its record in the bundle.
+ assert.equal(report.bbCompat.status,"tested",err);
 });
 
 // The workflow that builds and, on main, signs. That only main signs is checked in d110-candidate-statement.test.mjs.

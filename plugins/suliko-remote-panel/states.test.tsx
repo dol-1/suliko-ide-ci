@@ -31,6 +31,17 @@ describe("D088 Remote MOCK state matrix (no network, no token, no authority)", (
     expect(screen.getByRole("status").textContent).toMatch(/Loading mock data/);
     noWriteControls();
   });
+  it("keeps one live region from before the loading text until after it", async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    render(<RemotePanel readPort={port({ list_devices: async () => { await held; return []; } })} />);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toMatch(/Loading mock data/);
+    answer();
+    await screen.findByText("No pending approvals.");
+    expect(screen.getAllByRole("status")[0]).toBe(region);
+    expect(region.textContent).toBe("");
+  });
   it("redacts rejected mock diagnostics and renders an English error state", async () => {
     const marker="sk-SYNTH_D088_NOT_SECRET";
     render(<RemotePanel readPort={port({

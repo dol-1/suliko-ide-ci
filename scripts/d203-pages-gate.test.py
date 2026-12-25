@@ -44,4 +44,9 @@ for name in ("checks", "site"):
     # The whole step, ending where the next step or the job ends: nothing may be added to it.
     steps = ["      - " + part.rstrip() + "\n" for part in jobs[name].split("      - ")[1:]]
     assert steps.count(verify) == 1, name + " does not verify the built site's SHA-256"
+# Pages gets exactly the folder that was unpacked from those verified bytes.
+upload = "        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa\n"
+assert workflow.count("actions/upload-pages-artifact@") == 1 and upload in jobs["site"]
+step = jobs["site"].split(upload, 1)[1].split("      - ")[0]
+assert re.findall(r"(?m)^ +path: .*$", step) == ["          path: ${{ runner.temp }}/suliko-docs-built"], "Pages upload path changed"
 print("D203 API-only main-push Pages gate + explicit disabled-SKIP and owner one-step contract PASS")

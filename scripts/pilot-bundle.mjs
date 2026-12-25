@@ -20,6 +20,9 @@ const README="docs/release/pilot-bundle-readme.md",MANIFEST="MANIFEST.json";
 const fail=reason=>{throw new Error("PILOT_BUNDLE_FAIL_CLOSED: "+reason)};
 const sha256=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
 const posix=path.posix;
+// The one script that may pass the repository folder around. Its uses of that folder, and of fs and read,
+// are counted: any new one stops the build until the list and these numbers are reviewed together.
+const DECLARED_READS={file:"scripts/d113-tested-bb.mjs",folder:6,reads:7};
 
 // tracked: every path of the commit; read: its text. Returns all files that the entries can load.
 export function closure(entries,tracked,read){
@@ -62,6 +65,7 @@ export function closure(entries,tracked,read){
     fail("unfollowed-cwd-or-argv in "+file);
    // A script that passes the repository folder around names what it reads there in one literal list.
    const declared=[...code.matchAll(/^export const REPOSITORY_READS=\[((?:\s*"[^"\n]+",?)+)\s*\];$/gm)];
+   if(declared.length&&file!==DECLARED_READS.file)fail("repository-reads-list-not-allowed in "+file);
    for(const [,list] of declared)for(const [,name] of list.matchAll(/"([^"]+)"/g))add(posix.join(posix.dirname(dir),name),file);
    // One mention of the repository folder is its definition; every other one must be a join of literal names.
    let joins=0;
@@ -69,8 +73,11 @@ export function closure(entries,tracked,read){
     if(!roots.includes(name))return;
     joins++;add(posix.join(posix.dirname(dir),...[...parts.matchAll(/["']([^"']+)["']/g)].map(x=>x[1])),file);
    });
-   if(!declared.length)
-    same(joins+roots.length,code.match(/\w+/g)?.filter(word=>roots.includes(word)).length??0,"unfollowed-use-of-the-repository-folder");
+   const mentions=code.match(/\w+/g)?.filter(word=>roots.includes(word)).length??0;
+   if(declared.length){
+    same(mentions,DECLARED_READS.folder,"unreviewed-use-of-the-repository-folder");
+    same(code.match(/\b(?:fs|read)\b/g)?.length??0,DECLARED_READS.reads,"unreviewed-read");
+   }else same(joins+roots.length,mentions,"unfollowed-use-of-the-repository-folder");
   }else if(kind===".sh"){
    // Every way to the script's own or the current folder is either followed to a literal file or refused.
    const own=String.raw`\$\(cd -- "\$\(dirname -- "\$0"\)" && pwd(?: -P)?\)`;
