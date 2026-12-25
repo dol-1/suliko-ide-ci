@@ -21,7 +21,7 @@
 3. Setup and uninstall with rc.2 on all three systems (D-165, D-293, D-218), and the uninstall after BB has updated itself.
 4. Two independent builds with the same SHA-256 (D-166), and an independent review of that digest.
 5. Setup, D-166 and the marketplace files accept rc.2 beside rc.1. Today they name rc.1 only.
-6. QA-01 on BB 0.52.0. It failed there in D-283 and the cause is not known.
+6. QA-01 on BB 0.52.0: the job `parity-newest-tested-bb`. It failed in D-283 because the test could not get through BB 0.52.0's new first-run setup, not because of Suliko Hello.
 7. The SEC-02 allowlist for BB 0.52.0, including your separate decision on BB's new built-in plugins (`bb--harness`, `bb--mcp-gateway`, `bb--skills`, `bulk-reply`). It does not exist yet.
 
 ## ქართული
@@ -43,5 +43,5 @@
 3. rc.2-ის დაყენება და წაშლა სამივე სისტემაზე (D-165, D-293, D-218), და წაშლა მას შემდეგ, რაც BB-მ თავი განაახლა.
 4. ორი დამოუკიდებელი აწყობა ერთი და იმავე SHA-256-ით (D-166) და ამ SHA-256-ის დამოუკიდებელი შემოწმება.
 5. დაყენება, D-166 და marketplace-ის ფაილები rc.1-ის გვერდით rc.2-საც იღებს. დღეს ისინი მხოლოდ rc.1-ს ასახელებს.
-6. QA-01 BB 0.52.0-ზე. D-283-ში ის იქ ვერ გავიდა და მიზეზი უცნობია.
+6. QA-01 BB 0.52.0-ზე: შემოწმება `parity-newest-tested-bb`. D-283-ში ის იმიტომ ვერ გავიდა, რომ ტესტმა BB 0.52.0-ის პირველი გაშვების ახალი ნაბიჯები ვერ გაიარა; მიზეზი Suliko Hello არ იყო.
 7. SEC-02-ის ნებადართული სია BB 0.52.0-სთვის, მათ შორის თქვენი ცალკე გადაწყვეტილება BB-ის ახალ ჩაშენებულ პლაგინებზე (`bb--harness`, `bb--mcp-gateway`, `bb--skills`, `bulk-reply`). ეს სია ჯერ არ არსებობს.
