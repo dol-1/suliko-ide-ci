@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { OWNED_PLUGIN_IDS, runningBbVersion } from "../../scripts/d198-doctor-live.mjs";
+import { readTested } from "../../scripts/d113-tested-bb.mjs";
 
 const executable = new URL("../../scripts/suliko-doctor.mjs", import.meta.url);
 const fixture = {
@@ -19,7 +21,7 @@ const fixture = {
     "bb--connect-next": "absent",
     memory: "disabled",
     "suliko-hello": "enabled",
-    "suliko-remote-panel": "disabled",
+    "suliko-remote-mock": "disabled",
   },
 };
 const needles = [
@@ -52,6 +54,135 @@ test("schema allowlist makes synthetic secrets unrepresentable in stdout and bun
   }
   assert.equal(JSON.parse(result.bundle).status, "synthetic-fixture-pass");
   if (process.platform !== "win32") assert.equal(result.mode, 0o600);
+});
+test("the doctor's own plugin ids are exactly the ids of the shipped manifests", () => {
+  const plugins = new URL("../../plugins/", import.meta.url);
+  // BB derives a plugin id from the package name without its bb-plugin- prefix.
+  const ids = readdirSync(plugins).map(dir => JSON.parse(readFileSync(new URL(dir + "/package.json", plugins), "utf8")).name.replace(/^bb-plugin-/, "")).sort();
+  assert.deepEqual([...OWNED_PLUGIN_IDS].sort(), ids);
+  const reported = Object.keys(JSON.parse(run(fixture).stdout).plugins);
+  assert.deepEqual(reported.filter(id => id.startsWith("suliko-")).sort(), ids);
+});
+test("every tested BB version is silent; an untested one is named with the tested ones but still passes", () => {
+  const tested = readTested();
+  for (const version of tested) {
+    const ok = run({ ...fixture, bbVersion: version });
+    assert.equal(ok.status, 0, ok.output);
+    assert.equal(ok.stderr, "");
+    assert.deepEqual(JSON.parse(ok.stdout).bbCompat, { status: "tested", runningVersion: version, testedVersions: tested });
+  }
+  const newer = run({ ...fixture, bbVersion: "9999.0.0" }, { bundle: true });
+  assert.equal(newer.status, 0, newer.output);
+  assert.equal(newer.bundle, newer.stdout);
+  const report = JSON.parse(newer.stdout);
+  assert.equal(report.status, "synthetic-fixture-pass");
+  assert.deepEqual(report.bbCompat, { status: "untested", runningVersion: "9999.0.0", testedVersions: tested });
+  const list = tested.join(", ");
+  assert.ok(newer.stderr.includes("WARNING: BB 9999.0.0 is running. Suliko tested only BB " + list + "."), newer.stderr);
+  assert.ok(newer.stderr.includes("გაშვებულია BB 9999.0.0") && newer.stderr.includes("ვერსიებზე: " + list + "."), newer.stderr);
+  const odd = JSON.parse(run({ ...fixture, bbVersion: "9.9.9-sk-SYNTH" }).stdout);
+  assert.equal(odd.bbCompat.status, "unknown");
+  assert.equal(odd.bbCompat.runningVersion, "unknown");
+});
+test("running version probe keeps only a plain x.y.z from the loopback server", async () => {
+  // A separate server process: the probe blocks this one.
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>{if(q.url!=='/api/v1/system/version')return r.writeHead(404).end();r.end(JSON.stringify({currentVersion:process.argv[1]}))});s.listen(0,'127.0.0.1',()=>console.log(s.address().port))", "0.53.0"], { stdio: ["ignore", "pipe", "ignore"] });
+  const odd = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.end(JSON.stringify({currentVersion:'0.53.0-sk-SYNTH'})));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = child => new Promise(resolve => child.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const [good, bad] = await Promise.all([port(server), port(odd)]);
+    assert.equal(runningBbVersion(good), "0.53.0");
+    assert.equal(runningBbVersion(bad), "unknown");
+    server.kill();
+    await new Promise(resolve => server.once("exit", resolve));
+    assert.equal(runningBbVersion(good), "unknown");
+  } finally {
+    server.kill();
+    odd.kill();
+  }
+});
+import { chmodSync, mkdirSync } from "node:fs";
+import { createServer } from "node:net";
+test("a version answer whose body never ends is given up after its own limit", { timeout: 60000 }, async () => {
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.write('{'));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = await new Promise(resolve => server.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const started = Date.now();
+    assert.equal(runningBbVersion(port), "unknown");
+    const took = Date.now() - started;
+    assert.ok(took < 22000, "took " + took + " ms");
+  } finally {
+    server.kill();
+  }
+});
+// The real --live collector on a synthetic owned install: the CLI is 0.49.0, the running server is not.
+test("--live reports the RUNNING server's version, not the owned CLI's", { timeout: 60000,
+  skip: process.platform === "win32" && "the synthetic listener table is a POSIX script" }, async () => {
+  const home = mkdtempSync(join(tmpdir(), "suliko-doctor-live-"));
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.end(JSON.stringify({currentVersion:'9999.0.0'})));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = await new Promise(resolve => server.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const daemon = await new Promise(resolve => {
+      const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    const sub = join(home, ".local", "share", "suliko-ide");
+    const pkg = join(sub, "UserSetup", "cli", "node_modules", "bb-app");
+    const data = join(sub, "UserData"), tools = join(home, "tools");
+    for (const dir of [pkg, data, tools]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "bb-app", version: "0.49.0", bin: { bb: "bb.js" } }));
+    // Both record the BB_* variables that they were given.
+    const seen = "Object.fromEntries(Object.entries(process.env).filter(([k])=>/^BB_/i.test(k)).sort())";
+    writeFileSync(join(pkg, "bb.js"), "require('node:fs').writeFileSync(" + JSON.stringify(join(home, "cli-env.json")) + ",JSON.stringify(" + seen + "));console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}]}))");
+    const table = {
+      ss: [port, daemon].map(p => "LISTEN 0 511 127.0.0.1:" + p + " 0.0.0.0:*"),
+      lsof: [port, daemon].map(p => "node 1 ci 1u IPv4 1 0t0 TCP 127.0.0.1:" + p + " (LISTEN)"),
+    };
+    for (const [name, lines] of Object.entries(table)) {
+      writeFileSync(join(tools, name), "#!/bin/sh\nenv | grep -i '^BB_' >> '" + join(home, "tool-env.txt") + "'\n" + lines.map(l => "echo '" + l + "'\n").join(""));
+      chmodSync(join(tools, name), 0o755);
+    }
+    // The collector wants the pinned Node and a non-root user; only these two facts are faked.
+    const preload = join(home, "preload.mjs");
+    writeFileSync(preload, "Object.defineProperty(process.versions,'node',{value:'22.19.0'});process.getuid=()=>1000;\n");
+    const res = spawnSync(process.execPath, ["--import", preload, fileURLToPath(executable), "--live"], {
+      encoding: "utf8", timeout: 45000,
+      env: { PATH: tools + ":" + process.env.PATH, HOME: home, BB_DATA_DIR: data, BB_SERVER_BIND_HOST: "127.0.0.1",
+        BB_TELEMETRY: "false", BB_SERVER_PORT: String(port), BB_HOST_DAEMON_PORT: String(daemon),
+        // As a terminal inside the user's own BB would hand them down.
+        BB_SERVER_URL: "http://127.0.0.1:9", BB_CLI: "/foreign/bb", bb_token: "SYNTH" },
+    });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const report = JSON.parse(res.stdout);
+    assert.equal(report.bbVersion, "0.49.0");
+    assert.equal(report.bbCompat.runningVersion, "9999.0.0");
+    assert.equal(report.bbCompat.status, "untested");
+    // The BB command talks to Suliko's own server only, whatever the terminal handed down.
+    assert.deepEqual(JSON.parse(readFileSync(join(home, "cli-env.json"), "utf8")), {
+      BB_DATA_DIR: data, BB_HOST_DAEMON_PORT: String(daemon), BB_SERVER_BIND_HOST: "127.0.0.1",
+      BB_SERVER_PORT: String(port), BB_SERVER_URL: "http://127.0.0.1:" + port, BB_TELEMETRY: "false",
+    });
+    assert.equal(readFileSync(join(home, "tool-env.txt"), "utf8"), "");
+  } finally {
+    server.kill();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+import { pwshProgram } from "../../scripts/d198-doctor-live.mjs";
+test("Windows starts pwsh by an absolute path, never by its bare name or from a relative folder", () => {
+  const exists = (...files) => f => { if (!files.includes(f)) throw Error("ENOENT"); return { isDirectory: () => false }; };
+  const installed = "C:\\Program Files\\PowerShell\\7\\pwsh.exe", store = "D:\\Store Apps\\pwsh.exe";
+  const env = { ProgramFiles: "C:\\Program Files", PATH: '.;;tools;\\planted;"D:\\Store Apps"' };
+  assert.equal(pwshProgram(env, exists(installed, store)), installed);
+  assert.equal(pwshProgram(env, exists(store)), store);
+  assert.throws(() => pwshProgram(env, exists("pwsh.exe", "tools\\pwsh.exe", "\\planted\\pwsh.exe")), /D198_SAFE_LIVE_PROBE_NOT_VERIFIED/);
+  const source = readFileSync(new URL("../../scripts/d198-doctor-live.mjs", import.meta.url), "utf8");
+  assert.ok(source.includes("run(pwshProgram(),[") && !/run\(\s*['"]pwsh/.test(source));
+});
+test("the installed-product run requires proof that the running version was read", () => {
+  const runner = readFileSync(new URL("../../scripts/d165-native-one-command.mjs", import.meta.url), "utf8");
+  for (const need of ["safeReport.bbCompat?.status!=='tested'||", "safeReport.bbCompat?.runningVersion!=='0.49.0'||"]) {
+    assert.ok(runner.includes(need), need);
+  }
 });
 test("version-shaped secret suffix is never copied into output or support bundle", () => {
   const marker = "sk-SYNTH12";

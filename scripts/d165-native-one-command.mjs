@@ -311,6 +311,8 @@ try{
     safeReport.evidence!=='user-owned-cli-plus-native-os-readonly-not-remote'||
     safeReport.status!=='live-owned-bb-pass'||
     safeReport.bbVersion!=='0.49.0'||
+    safeReport.bbCompat?.status!=='tested'||
+    safeReport.bbCompat?.runningVersion!=='0.49.0'||
     safeReport.controls?.loopbackOnly!==true||
     safeReport.controls?.hardenedProfile!==true||
     safeReport.controls?.forbiddenPluginsSafe!==true||
