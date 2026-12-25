@@ -46,4 +46,14 @@ def pilot_unlabelled(root):
     page = root / "site/docs/pilot-metrics.en.md"
     page.write_text(page.read_text(encoding="utf-8").replace("SYNTHETIC EXAMPLE", "REAL RESULTS"), encoding="utf-8")
 assert fixture(pilot_unlabelled) != 0, "Pilot sample accepted without synthetic disclaimer"
-print("D147 public docs baseline and 6 negative URL/path/symlink/private-contact/synthetic-label regressions PASS.")
+def add(name, extra):
+    def mutate(root):
+        page = root / "site/docs" / name
+        old = page.read_text(encoding="utf-8") if page.exists() else "# Page\n"
+        page.write_text(old + "\n" + extra + "\n", encoding="utf-8")
+    return mutate
+assert fixture(add("changelog.en.md", "[gone](missing.en.md)")) != 0, "Broken link outside the fixed page set accepted"
+assert fixture(add("orphan.en.md", "No translation.")) != 0, "Page without its Georgian pair accepted"
+assert fixture(add("release.ka.md", "[plain](http://github.com/get-bb/bb)")) != 0, "Plain HTTP link accepted"
+assert fixture(add("release.en.md", "[other](https://example.invalid/x)")) != 0, "Unreviewed external host accepted"
+print("D147 public docs baseline and 10 negative URL/path/symlink/private-contact/synthetic-label regressions PASS.")

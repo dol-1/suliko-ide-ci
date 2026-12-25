@@ -59,3 +59,21 @@ export async function verifyHelloKeyboardPing(panel,key="Enter"){
   await panel.getByRole("status").filter({hasText:/Connected at|დაკავშირებულია/})
     .waitFor({state:"visible",timeout:15000});
 }
+
+// D270: the installed Remote MOCK panel shows its default offline/unknown state and no write control.
+export async function verifyRemoteMockState(panel,lang){
+  const texts=lang==="en"?[
+    "Some devices are offline; status is informational only.",
+    "Outcome unknown. Poll status later; never replay a write automatically.",
+    "Demo Laptop — online","Demo Test Host — offline"
+  ]:[
+    "ზოგი მოწყობილობა გამორთულია; სტატუსი მხოლოდ საინფორმაციოა.",
+    "შედეგი უცნობია. გადაამოწმეთ სტატუსი მოგვიანებით; ჩაწერის ოპერაცია ავტომატურად არ გაიმეოროთ.",
+    "Demo Laptop — ჩართულია","Demo Test Host — გამორთულია"
+  ];
+  for(const text of texts)await panel.getByText(text,{exact:true}).waitFor({state:"visible",timeout:15000});
+  if(await panel.getByRole("alert").count())throw Error("D270_REMOTE_MOCK_ERROR_SHOWN");
+  if(await panel.getByRole("link").count()!==1)throw Error("D270_REMOTE_MOCK_LINK_COUNT");
+  if(await panel.getByRole("button",{name:/approve|დამტკიც|execute|run command/i}).count())
+    throw Error("D270_REMOTE_MOCK_WRITE_CONTROL");
+}

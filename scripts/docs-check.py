@@ -2,7 +2,7 @@
 """Check public docs source set, private references, local Markdown links and KA text."""
 import re
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 root = Path("site/docs")
 assert root.is_dir() and not root.is_symlink(), "unsafe public docs directory"
@@ -48,4 +48,25 @@ for stem in expected:
             resolved = candidate.resolve()
             assert resolved.is_relative_to(root.resolve()), f"docs link escapes public source root: {name}"
             assert resolved.exists(), f"broken local link: {name}"
+# D255: every other public page is linted too, not only the fixed set above.
+hosts = {"github.com", "gitlab.com", "dol-1.github.io", "support.apple.com", "developer.apple.com"}
+for page in sorted(root.glob("*.md")):
+    name = page.name
+    assert not page.is_symlink(), f"linked public docs source refused: {name}"
+    other = {"index.md": "index.ka.md", "index.ka.md": "index.md"}.get(name)
+    if other is None:
+        match = re.fullmatch(r"(.+)\.(en|ka)\.md", name)
+        assert match, f"page without a language suffix: {name}"
+        other = f"{match[1]}.{'ka' if match[2] == 'en' else 'en'}.md"
+    assert (root / other).is_file(), f"KA/EN page parity missing: {name}"
+    for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|//", target):
+            url = urlsplit(target)
+            assert url.scheme == "https" and url.netloc in hosts, f"unreviewed external link: {name}"
+            continue
+        local = unquote(target.split("#", 1)[0])
+        if not local:
+            continue
+        resolved = (page.parent / local).resolve()
+        assert resolved.is_relative_to(root.resolve()) and resolved.is_file(), f"broken local link: {name}"
 print("Public docs pages present, local links valid, basic Georgian text and private-reference guards passed.")

@@ -8,7 +8,7 @@
 
 **Does Suliko ask for an API key?** No public signup or GitHub issue should ever contain API keys. BB's normal provider setup is independent; the unfinished Remote mock uses no live credentials.
 
-**Can I approve Remote actions inside the IDE?** No. The Remote panel is read-only; authorization stays on the separate authenticated Remote service. An unknown outcome is neither approval nor success.
+**Can I approve Remote actions inside the IDE?** No. The Remote panel is read-only; authorization stays on the separate authenticated Remote service. An unknown outcome is neither approval nor success. The mock panel cannot confirm the state of a real device.
 
 **What should I put in a support report?** Generic OS/CPU, release and a symptom only. See [troubleshooting](troubleshooting.en.md) and [privacy](privacy.en.md).
 
