@@ -24,6 +24,31 @@
       "id": "memory",
       "enabled": false,
       "status": "disabled"
+    },
+    {
+      "id": "bb--harness",
+      "enabled": false,
+      "status": "disabled"
+    },
+    {
+      "id": "bb--mcp-gateway",
+      "enabled": false,
+      "status": "disabled"
+    },
+    {
+      "id": "bb--skills",
+      "enabled": false,
+      "status": "disabled"
+    },
+    {
+      "id": "bulk-reply",
+      "enabled": false,
+      "status": "disabled"
+    },
+    {
+      "id": "bb--tailscale",
+      "enabled": false,
+      "status": "disabled"
     }
   ]
 }

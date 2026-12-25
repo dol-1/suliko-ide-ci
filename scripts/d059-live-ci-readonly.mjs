@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-const forbidden=["account-pool","bb--mcp","connect","bb--connect-next","memory"];
+import {FORBIDDEN_IDS} from "./d163-strict-native-plugin-state.mjs";
+const forbidden=FORBIDDEN_IDS;
 const owned=["suliko-hello","suliko-remote-panel"];
 
 // Commander --version on stock BB 0.49.0 emits a plain line. Only a boolean

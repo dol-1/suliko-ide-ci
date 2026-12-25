@@ -3,8 +3,9 @@
 // This preview never touches user credentials, BB runtime, local devices or home directories.
 import { readFileSync, writeFileSync } from "node:fs";
 import { collectOwnedLiveDoctor } from "./d198-doctor-live.mjs";
+import { FORBIDDEN_IDS } from "./d163-strict-native-plugin-state.mjs";
 
-const guarded = ["account-pool", "bb--mcp", "connect", "bb--connect-next", "memory"];
+const guarded = FORBIDDEN_IDS;
 const owned = ["suliko-hello", "suliko-remote-panel"];
 const allowedState = new Set(["enabled", "disabled", "absent"]);
 function inspect(source) {
@@ -55,7 +56,11 @@ function main(args) {
     }
     let report;
     try {
-      report = inspect(collectOwnedLiveDoctor());
+      const live = collectOwnedLiveDoctor();
+      report = inspect(live);
+      report.controls.unreviewedBuiltinPlugins = live.unreviewedBuiltins;
+      if (live.unreviewedBuiltins) process.stderr.write("WARNING: BB has " + live.unreviewedBuiltins +
+        " built-in plugin(s) turned on that Suliko has not reviewed. This check does not fail because of them.\n");
       report.schema = "suliko-doctor-live-v1";
       report.evidence = "user-owned-cli-plus-native-os-readonly-not-remote";
       report.controls.providerKeyPresenceSource = "environment-variable-name-only-not-bb-secret-store";

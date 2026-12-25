@@ -4,7 +4,7 @@ function Test-D246StockPluginSnapshot {
   param([AllowNull()]$Snapshot)
   if ($null -eq $Snapshot -or $null -eq $Snapshot.PSObject.Properties['plugins'] -or $null -eq $Snapshot.plugins) { return $false }
   $plugins = @($Snapshot.plugins)
-  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
+  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale')) {
     $found = @($plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq $id })
     if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
     if ($found.Count -eq 1) {
@@ -26,7 +26,7 @@ function Get-D246PublicStateCategory {
     return 'json-or-cli-unavailable'
   }
   $plugins = @($Snapshot.plugins)
-  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
+  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale')) {
     $found = @($plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq $id })
     if ($found.Count -gt 1) { return 'forbidden-duplicate' }
     if ($found.Count -eq 1) {
@@ -45,7 +45,7 @@ function Get-D246PublicSnapshotTrace {
   param([AllowNull()]$Snapshot)
   if ($null -eq $Snapshot -or $null -eq $Snapshot.PSObject.Properties['plugins'] -or $null -eq $Snapshot.plugins) { return 'json-unavailable' }
   $parts = @()
-  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','suliko-hello')) {
+  foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale','suliko-hello')) {
     $rows = @($Snapshot.plugins | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['id'] -and $_.id -ceq $id })
     if ($rows.Count -eq 0) { $parts += "${id}=absent"; continue }
     if ($rows.Count -ne 1) { $parts += "${id}=duplicate"; continue }

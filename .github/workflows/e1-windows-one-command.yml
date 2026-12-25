@@ -154,7 +154,7 @@ jobs:
               $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop
               . ./scripts/d246-stock-state-readiness.ps1
               Write-Host ('D246_PRE_DISABLE ' + (Get-D246PublicSnapshotTrace -Snapshot $parsed))
-              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
+              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
                 # Some stock plugins report enabled=false but a distinct

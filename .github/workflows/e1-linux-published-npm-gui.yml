@@ -140,7 +140,7 @@ jobs:
           node - "$RUNNER_TEMP/d091-before.json" <<'NODE' >"$RUNNER_TEMP/d091-forbidden"
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing BB plugin list');
-          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory']);
+          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']);
           for(const id of forbidden){
             const found=value.plugins.filter(p=>p.id===id);
             if(found.length>1)throw Error('Duplicate forbidden stock plugin ID');
@@ -156,7 +156,7 @@ jobs:
           node - "$RUNNER_TEMP/d091-after.json" <<'NODE'
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing installed plugins');
-          for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory']){
+          for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']){
             const found=value.plugins.filter(p=>p.id===id);
             if(found.length>1||found.length===1&&(found[0].enabled!==false||found[0].status!=='disabled'))
               throw Error('Published BB forbidden plugin not hardened');

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { inspectLive,writeCiSafeBundle,stockVersionMatchesPin,inspectManagedProviderKeys } from "./d059-live-ci-readonly.mjs";
+import {FORBIDDEN_IDS} from "./d163-strict-native-plugin-state.mjs";
 import { mkdtempSync,readFileSync,writeFileSync,symlinkSync,lstatSync,rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,8 +42,8 @@ test("forbidden enabled and unknown statuses reject acceptance",()=>{
 });
 test("duplicate plugin IDs fail closed instead of selecting a safe-looking first record",()=>{
   const base=plugins().plugins;
-  for(const id of ["account-pool","bb--mcp","connect","bb--connect-next","memory"]){
-    const duplicate={plugins:[...base,{id,enabled:true,secrets:"SENTINEL-NEVER-PRINT"}]};
+  for(const id of FORBIDDEN_IDS){
+    const duplicate={plugins:[...base.filter(x=>x.id!==id),{id,enabled:false},{id,enabled:true,secrets:"SENTINEL-NEVER-PRINT"}]};
     const r=inspectLive(config(),duplicate,"/ci/disposable",38884,"0.49.0\n","No bb-app env set.\n");
     assert.equal(r.pluginStates[id],"unknown");
     assert.equal(r.checks.forbiddenPluginsSafe,false);

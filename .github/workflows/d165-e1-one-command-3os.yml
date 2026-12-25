@@ -31,6 +31,7 @@ on:
       - '.gitattributes'
       - 'scripts/d197-bb-cli-lock/**'
       - 'scripts/d291-stock-startup-settled.mjs'
+      - 'scripts/d112-keep-plugins-off.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d198-doctor-live.mjs'
       - 'scripts/suliko-doctor.mjs'
@@ -463,7 +464,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/d165-native-one-command.mjs
-          echo 'D165 genuine same-run candidate, actual one user entry (native), strict five forbidden stock plugins disabled and own Hello enabled, GUI mounted, D170 data preserved. CI-only, NOT independently approved immutable release RC/SEC04 or beta.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D165 genuine same-run candidate, actual one user entry (native), strict forbidden stock plugins disabled and own Hello enabled, GUI mounted, D170 data preserved. CI-only, NOT independently approved immutable release RC/SEC04 or beta.' >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve synthetic 3OS D230 timings 1 day only
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

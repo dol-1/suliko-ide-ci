@@ -15,11 +15,12 @@ const win=process.platform==="win32";
 const required=process.env.D298_REQUIRE==="1";
 const probe='#!/usr/bin/env bash\nprintf "%s|%s" "${BB_TELEMETRY-unset}" "$*"\n';
 
-function launcherText(isWin,gui,data){
+function launcherText(isWin,gui,data,age=0){
  const src=read("d165-user-provision.mjs");
  const from=src.indexOf("function launcherText("),to=src.indexOf("function mainRecord(");
  assert.ok(from>=0&&to>from,"launcherText not found");
- return new Function("win","gui","data",src.slice(from,to)+"return launcherText();")(isWin,gui,data);
+ return new Function("win","gui","data","protection",src.slice(from,to)+"return launcherText("+age+");")(isWin,gui,data,
+  path.join(path.dirname(data),"UserSetup","cli","suliko-protection"));
 }
 
 test("D298 Windows user launcher sets telemetry off before starting bb.exe",()=>{
@@ -135,6 +136,9 @@ test("D298 uninstall accepts only the exact pre-D298 launcher of the same path",
    "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+d.replaceAll("'","''")+"'\n& '"+oldGui.replaceAll("'","''")+"'\nexit $LASTEXITCODE\n":
    "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+d.replaceAll("'","'\\''")+"'\nexec '"+oldGui.replaceAll("'","'\\''")+"' \"$@\"\n";
   const legacy=legacyFor(data);
+  // From D298 up to D112: with the telemetry line, without the plugin protection.
+  const beforeD112=launcherText(win,gui,data,1);
+  assert.equal(beforeD112.replace(win?"$env:BB_TELEMETRY='false'\n":"export BB_TELEMETRY=false\n","").replace(path.basename(gui),path.basename(oldGui)),legacy);
   const attempt=text=>{
    fs.rmSync(root,{recursive:true,force:true});
    for(const d of ["cli","candidate"])fs.mkdirSync(path.join(root,d),{recursive:true});
@@ -146,7 +150,7 @@ test("D298 uninstall accepts only the exact pre-D298 launcher of the same path",
    assert.equal(fs.readFileSync(path.join(data,"keep"),"utf8"),"user");
    return {status:out.status,err:out.stderr,left:fs.existsSync(root)};
   };
-  for(const [name,text] of [["current",now],["pre-D298",legacy]]){
+  for(const [name,text] of [["current",now],["pre-D112",beforeD112],["pre-D298",legacy]]){
    const r=attempt(text);
    assert.equal(r.status,0,name+": "+r.err);assert.equal(r.left,false,name);
   }

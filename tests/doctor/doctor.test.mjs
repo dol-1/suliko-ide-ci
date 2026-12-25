@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { FORBIDDEN_IDS } from "../../scripts/d163-strict-native-plugin-state.mjs";
 
 const executable = new URL("../../scripts/suliko-doctor.mjs", import.meta.url);
 const fixture = {
@@ -18,6 +19,11 @@ const fixture = {
     connect: "disabled",
     "bb--connect-next": "absent",
     memory: "disabled",
+    "bb--harness": "absent",
+    "bb--mcp-gateway": "absent",
+    "bb--skills": "disabled",
+    "bulk-reply": "absent",
+    "bb--tailscale": "absent",
     "suliko-hello": "enabled",
     "suliko-remote-panel": "disabled",
   },
@@ -71,6 +77,11 @@ test("malicious version and disabled plugin prevent synthetic pass without echoi
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).status, "review-required");
   for (const secret of needles) assert.ok(!result.output.includes(secret));
+});
+test("every forbidden plugin, also one that came with a newer BB, prevents a pass", () => {
+  for (const id of FORBIDDEN_IDS) {
+    assert.equal(run({ ...fixture, plugins: { ...fixture.plugins, [id]: "enabled" } }).status, 1, id);
+  }
 });
 test("unknown plugin status fails closed, no false success", () => {
   const result = run({ ...fixture, plugins: { ...fixture.plugins, "account-pool": "weird" } });

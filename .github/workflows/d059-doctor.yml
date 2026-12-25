@@ -4,9 +4,13 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [feat/d059-synthetic-doctor, fix/d059-stock-bb-plugin-ids, main]
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
     paths:
       - 'scripts/suliko-doctor.mjs'
+      - 'scripts/d198-doctor-live.mjs'
+      - 'scripts/d112-keep-plugins-off.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'tests/doctor/**'
       - '.github/workflows/d059-doctor.yml'
   workflow_dispatch:

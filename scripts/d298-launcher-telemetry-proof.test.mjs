@@ -48,9 +48,10 @@ test("D298 proof: the control is the real launcher minus exactly its telemetry l
  const src=fs.readFileSync(path.join(dir,"d165-user-provision.mjs"),"utf8");
  const from=src.indexOf("function launcherText("),to=src.indexOf("function userSetTelemetry(");
  assert.ok(from>=0&&to>from);
- const make=new Function("win","gui","data",src.slice(from,to)+"return launcherText;")(win,"/g","/d");
- assert.equal(withoutTelemetryLine(make()),make(true));
- assert.throws(()=>withoutTelemetryLine(make(true)),/telemetry-line-missing/);
+ const make=new Function("win","gui","data","protection",src.slice(from,to)+"return launcherText;")(win,"/g","/d","/p");
+ assert.equal(withoutTelemetryLine(make(1)),make(2));
+ assert.equal(withoutTelemetryLine(make()).includes("BB_TELEMETRY"),false);
+ assert.throws(()=>withoutTelemetryLine(make(2)),/telemetry-line-missing/);
 });
 test("D298 proof: only PostHog hosts count as the vendor",()=>{
  for(const h of ["posthog.com","us.i.posthog.com","eu.posthog.com",new URL(TELEMETRY_URL).hostname])assert.equal(isVendor(h),true,h);

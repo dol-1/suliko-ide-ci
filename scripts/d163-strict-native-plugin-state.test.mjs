@@ -5,8 +5,9 @@ import {FORBIDDEN_IDS,inspectStrictNativePluginState as inspect,waitForStrictSta
 const hello={id:"suliko-hello",enabled:true,status:"running"};
 const disabled=id=>({id,enabled:false,status:"disabled"});
 const checkError=(rows,category)=>assert.throws(()=>inspect(rows),error=>error?.category===category);
-test("exact reviewed five forbidden IDs are immutable",()=>{
- assert.deepEqual([...FORBIDDEN_IDS],["bb--mcp","account-pool","connect","bb--connect-next","memory"]);
+test("exact reviewed forbidden IDs are immutable",()=>{
+ assert.deepEqual([...FORBIDDEN_IDS],["bb--mcp","account-pool","connect","bb--connect-next","memory",
+  "bb--harness","bb--mcp-gateway","bb--skills","bulk-reply","bb--tailscale"]);
  assert.equal(Object.isFrozen(FORBIDDEN_IDS),true);
 });
 test("allow only own enabled Hello and absent or BOTH-fields disabled stock",()=>{
@@ -36,7 +37,7 @@ test("fail-closed if own Hello missing, disabled, duplicated or unrecognized",()
  checkError([hello,{id:"bb-plugin-suliko-hello",enabled:true}],"duplicate-own-plugin");
  checkError([hello,hello],"duplicate-own-plugin");
 });
-test("all five forbidden plugin IDs reject enabled, stale, missing or malformed live flags",()=>{
+test("all forbidden plugin IDs reject enabled, stale, missing or malformed live flags",()=>{
  for(const id of FORBIDDEN_IDS){
   for(const row of [
    {id,enabled:true,status:"running"},

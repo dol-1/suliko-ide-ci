@@ -67,9 +67,18 @@ if [[ ! -f "$plugins_json" ]]; then
   exit 1
 fi
 
-node - "$env_file" "$plugins_json" <<'NODE'
+# The list of forbidden plugins and the reviewed built-in ones: one source for all scripts.
+if ! policy="$(cd -- "$ROOT_DIR" && node --input-type=module -e '
+import {FORBIDDEN_IDS} from "./scripts/d163-strict-native-plugin-state.mjs";
+import {knownBuiltins} from "./scripts/d112-keep-plugins-off.mjs";
+console.log(JSON.stringify({forbidden:FORBIDDEN_IDS,known:knownBuiltins()}))')"; then
+  printf 'SEC-02 FAIL: cannot read the plugin policy\n' >&2
+  exit 1
+fi
+node - "$env_file" "$plugins_json" "$policy" <<'NODE'
 "use strict";
 const fs = require("node:fs");
+const { forbidden, known } = JSON.parse(process.argv[4]);
 const envPath = process.argv[2];
 const pluginsPath = process.argv[3];
 const fail = (why) => { console.error("SEC-02 FAIL: " + why); process.exit(1); };
@@ -104,9 +113,6 @@ try {
 if (!response || typeof response !== "object" || !Array.isArray(response.plugins)) {
   fail('expected "bb plugin list --json" shape: {plugins: []}');
 }
-const forbidden = [
-  "bb--mcp", "account-pool", "connect", "bb--connect-next", "memory",
-];
 const seen = new Set();
 for (const entry of response.plugins) {
   if (!entry || typeof entry !== "object" || typeof entry.id !== "string" ||
@@ -128,7 +134,14 @@ for (const id of forbidden) {
   }
   console.log("SEC-02: " + id + " disabled");
 }
-console.log("SEC-02 PASS: env/loopback values and five forbidden plugin states verified.");
+// D112: a BB update can bring a new built-in plugin at any time, so this warns and does not fail.
+for (const entry of response.plugins) {
+  if (entry.provenance === "builtin" && entry.enabled && !known.includes(entry.id)) {
+    console.error("SEC-02 WARNING: built-in plugin is on and was not reviewed: " +
+      (/^[a-z0-9-]{1,60}$/.test(entry.id) ? entry.id : "(unnamed)"));
+  }
+}
+console.log("SEC-02 PASS: env/loopback values and " + forbidden.length + " forbidden plugin states verified.");
 console.log("NOTE: process config checks do not replace a deployed listener/ACL reachability test.");
 NODE
 # D-046: Optional native-provider residual-risk verification. A clean fixture

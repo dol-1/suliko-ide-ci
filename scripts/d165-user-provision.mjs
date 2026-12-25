@@ -11,6 +11,7 @@ import {candidate,laterReviewedCandidate,RC1_VERSION} from "./rc-candidates.mjs"
 import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
+import {FILES as protectionFiles,knownBuiltins} from "./d112-keep-plugins-off.mjs";
 // Fail closed with fixed vocabulary only; no user paths, npm logs or stack traces.
 const safeProvisionCauses=new Set([
  "unsafe-user-parent","redirected-managed-root","redirected-user-data",
@@ -77,6 +78,8 @@ const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","sulik
 const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
 const marker=path.join(root,".suliko-owned-v1");
 const candidateRoot=path.join(root,"candidate"),prefix=path.join(root,"cli");
+// D112: inside cli, so that the file list below covers it and uninstall removes it with cli.
+const protection=path.join(prefix,"suliko-protection");
 const inventoryFile=path.join(root,".suliko-inventory-v1.json");
 const sha=crypto.createHash, repoRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const approvedFile=path.join(repoRoot,"marketplace","rc","EXPECTED_SHA");
@@ -158,15 +161,25 @@ const gui=win?path.join(base,"SulikoIDE","InstalledBB","bb.exe"):
  path.join(base,".local","share","suliko-ide","bb-x86_64.AppImage");
 // D111: the versioned name that Linux setups used before; BB's updater dropped it.
 const oldGui=linux?path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage"):gui;
-// D298: beforeD298=true gives the exact text written up to and including rc.1.
-// It only recognizes an owned older launcher for uninstall; it is never written.
-function launcherText(beforeD298=false,app=gui){
+// Written now: age 0. Uninstall also recognizes the exact older texts, which are never written:
+// age 1 is from D298 up to D112, without the plugin protection; age 2 (up to and including rc.1)
+// has no telemetry line either.
+function launcherText(age=0,app=gui){
+ // D112: the protection runs beside BB. BB starts also if it cannot; then the launcher says so.
+ const en="Suliko could not check BB for new plugins, because its Node.js was not found. BB starts anyway.";
+ const ka="Suliko-მ BB-ის ახალი პლაგინები ვერ შეამოწმა, რადგან მისი Node.js ვერ მოიძებნა. BB მაინც გაიხსნება.";
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(app)+"\nexit $LASTEXITCODE\n";
+  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(age>1?"":"$env:BB_TELEMETRY='false'\n")+
+   (age>0?"":"$keep="+quote(protection)+"\ntry{Start-Process -NoNewWindow -FilePath (Get-Content -Raw -Encoding utf8 -LiteralPath \"$keep\\node-path\") -ArgumentList ('\"'+$keep+'\\d112-keep-plugins-off.mjs\"')}\n"+
+    "catch{Write-Warning "+quote(en)+";Write-Warning "+quote(ka)+"}\n")+
+   "& "+quote(app)+"\nexit $LASTEXITCODE\n";
  }
  const quote=x=>"'"+x.replaceAll("'","'\\''")+"'";
- return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(app)+" \"$@\"\n";
+ return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(age>1?"":"export BB_TELEMETRY=false\n")+
+  (age>0?"":"keep="+quote(protection)+"\nif node=\"$(cat \"$keep/node-path\" 2>/dev/null)\" && [[ -x \"$node\" ]]; then\n"+
+   "  (\"$node\" \"$keep/d112-keep-plugins-off.mjs\" </dev/null >/dev/null &)\nelse\n  printf '%s\\n' "+quote(en)+" "+quote(ka)+" >&2\nfi\n")+
+  "exec "+quote(app)+" \"$@\"\n";
 }
 // D298: env.json in BB's data dir wins over the process environment. It is read
 // before anything is created, so a file BB would reject leaves setup retryable.
@@ -272,8 +285,8 @@ if(args.mode==="dry-run"){
    }
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
    // Byte comparison: decoding would map different invalid bytes to one text.
-   const launchBytes=readRegular(launch,2000);
-   if(![launcherText(),launcherText(false,oldGui),launcherText(true,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
+   const launchBytes=readRegular(launch,10000);
+   if(![launcherText(),launcherText(1),launcherText(1,oldGui),launcherText(2,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
     fail("modified-launcher-preserved");
    for(const f of [prefix,candidateRoot]){
     // cli is removed first, so a removal that stopped half way can have left none.
@@ -423,12 +436,13 @@ if(args.mode==="dry-run"){
    fail(["load-pass-not-started","forbidden-still-starting"].includes(err?.category)?"stock-startup-not-settled":
     err?.category==="json-or-cli-unavailable"?"stock-plugin-state-unreadable":"stock-plugin-state-unrecognized");
   }
+  const handled=[];
   for(const id of FORBIDDEN_IDS){
    const rows=plugins.filter(x=>x.id===id);
    if(rows.length>1)fail("duplicate-forbidden-stock-plugin");
    // D112: also when it is already off. BB then records the user's choice; without one the
    // plugin follows the default of whatever BB version runs next.
-   if(rows.length===1)runBB(["plugin","disable",id]);
+   if(rows.length===1){runBB(["plugin","disable",id]);handled.push(id)}
   }
   runBB(["plugin","install",plugin,"--yes"],90000);
   console.log("D165_STAGE=plugin-installed");
@@ -463,6 +477,11 @@ if(args.mode==="dry-run"){
   if(!loopback)fail("real-local-listeners-not-proved-loopback");
   console.log("D165_STAGE=loopback-verified");
   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
+  // D112: a newer BB brings plugins that this one does not know yet; the launcher starts this.
+  fs.mkdirSync(protection,{mode:0o700});
+  for(const f of protectionFiles)fs.copyFileSync(path.join(repoRoot,"scripts",f),path.join(protection,f),fs.constants.COPYFILE_EXCL);
+  fs.writeFileSync(path.join(protection,"node-path"),process.execPath,{flag:"wx",mode:0o600});
+  fs.writeFileSync(path.join(protection,"state.json"),JSON.stringify({known:knownBuiltins(repoRoot),handled}),{flag:"wx",mode:0o600});
   fs.writeFileSync(launch,launcherText(),{flag:"wx",mode:0o700});
   // D299: what this setup made, for uninstall to compare against.
   const inventory=[...listTree(prefix,"cli"),...listTree(candidateRoot,"candidate")];

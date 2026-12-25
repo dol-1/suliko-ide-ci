@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {verifyNativeLoopback} from './d164-native-listener-guard.mjs';
+import {FORBIDDEN_IDS,unreviewedBuiltins} from './d163-strict-native-plugin-state.mjs';
+import {knownBuiltins} from './d112-keep-plugins-off.mjs';
 
-const allowlist=['account-pool','bb--mcp','connect','bb--connect-next','memory',
- 'suliko-hello','suliko-remote-panel'];
+const allowlist=[...FORBIDDEN_IDS,'suliko-hello','suliko-remote-panel'];
 let safeStage='platform';
 const fail=()=>{throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage})};
 const nonlink=(p,dir=false)=>{
@@ -94,7 +95,9 @@ export function collectOwnedLiveDoctor() {
    .some(n=>Object.hasOwn(env,n));
  return {
   bbVersion:manifest.version,listenerHost:'127.0.0.1',profileHardened:true,
-  plugins,providerKeyPresent
+  plugins,providerKeyPresent,
+  // D112: only how many; a warning, not a reason to refuse.
+  unreviewedBuiltins:unreviewedBuiltins(status.plugins,knownBuiltins()).length
  };
  }catch(e){throw Object.assign(new Error('D198_SAFE_LIVE_PROBE_NOT_VERIFIED'),{safeStage})}
 }

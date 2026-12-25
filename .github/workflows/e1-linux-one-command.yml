@@ -137,7 +137,7 @@ jobs:
           node - "$RUNNER_TEMP/d091-before.json" <<'NODE' >"$RUNNER_TEMP/d091-forbidden"
           const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(value.plugins))throw Error('Missing BB plugin list');
-          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory']);
+          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']);
           for(const p of value.plugins)if(forbidden.has(p.id)&&p.enabled===true)console.log(p.id);
           NODE
           while IFS= read -r p; do

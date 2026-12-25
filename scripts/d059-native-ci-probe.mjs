@@ -4,6 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, openSync, closeSync, fstatSync, constants } from "node:fs";
 import { join, resolve } from "node:path";
 import { connect } from "node:net";
+import { FORBIDDEN_IDS } from "./d163-strict-native-plugin-state.mjs";
 import { waitStartupSettled } from "./d291-stock-startup-settled.mjs";
 const e=process.env, root=e.RUNNER_TEMP&&resolve(e.RUNNER_TEMP);
 if(e.CI!=="true"||e.GITHUB_ACTIONS!=="true"||!["macOS","Windows"].includes(e.RUNNER_OS)||
@@ -32,7 +33,7 @@ const socket=(port)=>new Promise(resolveResult=>{
  c.on("connect",()=>finish(true));c.on("error",()=>finish(false));
  c.on("timeout",()=>finish(false));
 });
-const forbidden=new Set(["account-pool","bb--mcp","connect","bb--connect-next","memory"]);
+const forbidden=new Set(FORBIDDEN_IDS);
 let server=null;
 try{
  server=spawn(process.execPath,[app,"start","--data-dir",data,

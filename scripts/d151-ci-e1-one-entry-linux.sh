@@ -105,7 +105,7 @@ node scripts/d291-stock-startup-settled.mjs "$pkg/node_modules/.bin/bb" >"$RUNNE
 node - "$RUNNER_TEMP/d151-before.json" <<'NODE' >"$RUNNER_TEMP/d151-forbidden"
 const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 if(!Array.isArray(v.plugins))throw Error('D151 real BB plugins unavailable');
-for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory']){
+for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']){
  const found=v.plugins.filter(p=>p.id===id);
  if(found.length>1)throw Error('D151 duplicate forbidden BB ID');
  if(found.length===1&&found[0].enabled===true)console.log(id);
@@ -120,7 +120,7 @@ bb plugin list --json >"$RUNNER_TEMP/d151-after.json"
 node - "$RUNNER_TEMP/d151-after.json" <<'NODE'
 const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 if(!Array.isArray(v.plugins))throw Error('D151 missing real plugin list');
-for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory']){
+for(const id of ['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']){
  const found=v.plugins.filter(p=>p.id===id);
  if(found.length>1||(found.length===1&&(found[0].enabled!==false||found[0].status!=='disabled')))
    throw Error('D151 real forbidden plugin not disabled');

@@ -114,7 +114,7 @@ jobs:
               ['stock-bb/packages/bb-app/dist/bb.js','plugin','list','--json'],
               {encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:15000}));
           } catch { throw Error('Sanitized disposable plugin query failed'); }
-          const ids=new Set(['account-pool','bb--mcp','connect','bb--connect-next','memory']);
+          const ids=new Set(['account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']);
           if(!Array.isArray(list.plugins))throw Error('Unexpected plugin state');
           for(const x of list.plugins)if(ids.has(x.id)&&x.enabled===true)console.log(x.id);
           NODE

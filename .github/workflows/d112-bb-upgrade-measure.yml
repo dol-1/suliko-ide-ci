@@ -24,6 +24,7 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/d165-user-provision.mjs'
       - 'scripts/rc-candidates.mjs'
+      - 'scripts/d112-keep-plugins-off.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d164-native-listener-guard.mjs'
       - 'scripts/d291-stock-startup-settled.mjs'

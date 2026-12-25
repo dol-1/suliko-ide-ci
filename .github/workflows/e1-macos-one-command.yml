@@ -135,7 +135,7 @@ jobs:
           node - "$RUNNER_TEMP/d091-macos-plugins.json" <<'NODE' >"$RUNNER_TEMP/d091-macos-forbidden.txt"
           const fs=require('node:fs'),v=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(!Array.isArray(v.plugins))throw Error('Invalid plugin list');
-          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory']);
+          const forbidden=new Set(['bb--mcp','account-pool','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale']);
           for(const x of v.plugins)if(forbidden.has(x.id)&&x.enabled===true)console.log(x.id);
           NODE
           while IFS= read -r plugin; do

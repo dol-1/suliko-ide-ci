@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
+import { FORBIDDEN_IDS } from "./d163-strict-native-plugin-state.mjs";
 import { waitStartupSettled } from "./d291-stock-startup-settled.mjs";
 
 // D153: actual *published* immutable-version upstream bb-app CLI on three native
@@ -141,7 +142,7 @@ try {
     read: () => JSON.parse(invokeBB(["plugin", "list", "--json"])).plugins,
     alive: () => server.exitCode === null && server.signalCode === null,
   });
-  const forbidden = ["bb--mcp", "account-pool", "connect", "bb--connect-next", "memory"];
+  const forbidden = FORBIDDEN_IDS;
   for (const id of forbidden) {
     const items = found.plugins.filter(x => x.id === id);
     if (items.length > 1) category("duplicate-forbidden-id");

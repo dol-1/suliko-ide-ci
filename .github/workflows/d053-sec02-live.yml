@@ -76,7 +76,7 @@ jobs:
           if [[ "$ready" != 1 ]]; then echo "Stock BB live plugin list unavailable" >&2; tail -60 "$RUNNER_TEMP/sec02-server.log" >&2; exit 1; fi
           node - "$RUNNER_TEMP/sec02-live-before.json" <<'NODE' >"$RUNNER_TEMP/sec02-ids"
           const s=require(process.argv[2]);
-          const forbidden=new Set(["bb--mcp","account-pool","connect","bb--connect-next","memory"]);
+          const forbidden=new Set(["bb--mcp","account-pool","connect","bb--connect-next","memory","bb--harness","bb--mcp-gateway","bb--skills","bulk-reply","bb--tailscale"]);
           if(!Array.isArray(s.plugins)) throw Error("Unexpected plugin list");
           for(const x of s.plugins) if(forbidden.has(x.id)&&x.enabled===true) console.log(x.id);
           NODE

@@ -350,7 +350,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = '1c7470934ab694ce69ac92e70de300d6f6c50743'
           node scripts/d165-native-one-command.mjs
-          echo 'D165 genuine same-run candidate, actual one user entry (native), strict five forbidden stock plugins disabled and own Hello enabled, GUI mounted, D170 data preserved. CI-only, NOT independently approved immutable release RC/SEC04 or beta.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D165 genuine same-run candidate, actual one user entry (native), strict forbidden stock plugins disabled and own Hello enabled, GUI mounted, D170 data preserved. CI-only, NOT independently approved immutable release RC/SEC04 or beta.' >> "$GITHUB_STEP_SUMMARY"
   strict_three_os_fan_in:
     if: always() && github.repository == 'dol-1/suliko-ide-ci'
     needs: [docs-parity,independent_builds,verify,native,attest]

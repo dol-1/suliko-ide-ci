@@ -129,7 +129,7 @@ jobs:
               $json = & node ./scripts/d291-stock-startup-settled.mjs $bbCli
               if ($LASTEXITCODE -ne 0) { throw 'D291 stock startup load not settled' }
               $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop
-              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
+              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1) { throw 'D126 ambiguous forbidden ID' }
                 if ($found.Count -eq 1 -and $found[0].enabled -eq $true) {
@@ -142,7 +142,7 @@ jobs:
               $json = & node $bbCli plugin list --json 2>$null
               if ($LASTEXITCODE -ne 0) { throw 'D126 live plugin state unavailable' }
               try { $parsed = ConvertFrom-Json -InputObject ($json -join "`n") -ErrorAction Stop } catch { throw 'D126 live status invalid' }
-              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory')) {
+              foreach ($id in @('account-pool','bb--mcp','connect','bb--connect-next','memory','bb--harness','bb--mcp-gateway','bb--skills','bulk-reply','bb--tailscale')) {
                 $found = @($parsed.plugins | Where-Object { $_.id -ceq $id })
                 if ($found.Count -gt 1 -or ($found.Count -eq 1 -and ($found[0].enabled -ne $false -or $found[0].status -cne 'disabled'))) { throw 'D126 unsafe stock plugin state' }
               }
