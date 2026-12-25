@@ -5,7 +5,7 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    paths: ['scripts/verify-hardened.sh', 'tests/test-verify-hardened.sh', 'tests/fixtures/hardened/**', '.github/workflows/sec02.yml']
+    paths: ['scripts/verify-hardened.sh', 'scripts/d163-strict-native-plugin-state.mjs', 'scripts/d113-tested-bb.mjs', 'config/bb-compat/**', 'tests/test-verify-hardened.sh', 'tests/fixtures/hardened/**', '.github/workflows/sec02.yml']
 permissions:
   contents: read
 jobs:

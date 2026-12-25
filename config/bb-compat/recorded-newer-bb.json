@@ -1,7 +1,8 @@
 {
  "tested": ["0.49.0", "0.52.0"],
- "open": [
-  "bb--harness, bb--mcp-gateway, bb--skills and bulk-reply are new and on by default; Suliko's policy does not cover them (suliko-ide #112, owner decision)"
+ "open": [],
+ "decided": [
+  "2026-12-25, the owner: of the plugins that are new and on by default in BB 0.52.0, Suliko turns off bb--mcp-gateway and bb--skills, once; bb--harness and bulk-reply stay as BB ships them; a plugin that the user turns on again stays on (suliko-ide #112)"
  ],
  "builtins": {
   "account-pool": "off",
@@ -14,11 +15,11 @@
   "bb--github-star": "running",
   "bb--harness": "running",
   "bb--mcp": "off",
-  "bb--mcp-gateway": "running",
+  "bb--mcp-gateway": "off",
   "bb--prompt-library": "off",
   "bb--provider-usage": "running",
   "bb--server-switcher": "off",
-  "bb--skills": "running",
+  "bb--skills": "off",
   "bb--storage-retention": "off",
   "bb-account": "running",
   "bb-ai": "running",

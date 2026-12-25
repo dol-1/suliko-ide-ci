@@ -9,6 +9,7 @@ on:
       - 'scripts/suliko-doctor.mjs'
       - 'scripts/d198-doctor-live.mjs'
       - 'scripts/d113-tested-bb.mjs'
+      - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'config/bb-compat/recorded-newer-bb.json'
       - 'plugins/*/package.json'
       - 'tests/doctor/**'

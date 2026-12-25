@@ -1,4 +1,4 @@
-name: D-300 small macOS gates of D-058 D-059 D-084 D-089 D-102 D-112 D-141 D-169 D-190 D-273 on one runner (NO release)
+name: D-300 small macOS gates of D-058 D-059 D-084 D-089 D-102 D-112 D-141 D-169 D-190 D-258 D-273 on one runner (NO release)
 # GitHub's macOS pool is short: jobs without a runner were cancelled after 30-45 minutes.
 # These gates need seconds to two minutes each, so they share one runner instead of queueing one by one.
 # Every gate runs even if an earlier one failed; any failure fails the job.
@@ -23,6 +23,8 @@ on:
       - 'scripts/d112-bb-data-check.sh'
       - 'scripts/d112-bb-data-guard.mjs'
       - 'scripts/d112-newer-bb-refusal.test.mjs'
+      - 'scripts/d112-keep-plugins-off.mjs'
+      - 'scripts/d112-plugin-policy.test.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'scripts/d163-strict-native-plugin-state.test.mjs'
       - 'scripts/d164-native-listener-guard.mjs'
@@ -35,6 +37,8 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d246-stock-state-readiness.ps1'
       - 'scripts/d246-stock-state-readiness.test.ps1'
+      - 'scripts/d258-plugin-upgrade.mjs'
+      - 'scripts/d258-plugin-upgrade.test.mjs'
       - 'scripts/d273-uninstall-refusal.test.mjs'
       - 'scripts/d291-stock-startup-settled.mjs'
       - 'scripts/d295-manual-uninstall.test.mjs'
@@ -60,7 +64,7 @@ jobs:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: macos-15
     # The sum of the step limits below, plus 10 for checkout and setup-node: no gate can starve another.
-    timeout-minutes: 270
+    timeout-minutes: 280
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -277,7 +281,7 @@ jobs:
         timeout-minutes: 10
         env:
           D112_REQUIRE: '1'
-        run: node --test scripts/d112-newer-bb-refusal.test.mjs
+        run: node --test scripts/d112-newer-bb-refusal.test.mjs scripts/d112-plugin-policy.test.mjs
       - name: D-058 Download official Mac arm64 DMG with existing pinned digest, no execution
         if: ${{ !cancelled() }}
         timeout-minutes: 25
@@ -332,6 +336,10 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node --test scripts/d299-uninstall-foreign-files.test.mjs
+      - name: D-258 Replace the plugin with a synthetic reviewed candidate, or keep the old one after any failure
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: node --test scripts/d258-plugin-upgrade.test.mjs
       - name: D-169 Install exact pinned MIT property-test engine in isolated ephemeral path
         if: ${{ !cancelled() }}
         timeout-minutes: 10

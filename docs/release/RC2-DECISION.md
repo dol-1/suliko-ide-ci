@@ -22,7 +22,7 @@
 4. Two independent builds with the same SHA-256 (D-166), and an independent review of that digest.
 5. Setup, D-166 and the marketplace files accept rc.2 beside rc.1. Today they name rc.1 only.
 6. QA-01 on BB 0.52.0. It failed there in D-283 and the cause is not known.
-7. The SEC-02 allowlist for BB 0.52.0, including your separate decision on BB's new built-in plugins (`bb--harness`, `bb--mcp-gateway`, `bb--skills`, `bulk-reply`). It does not exist yet.
+7. The SEC-02 allowlist for BB 0.52.0. You decided on BB's new built-in plugins on 2026-12-25: Suliko turns off `bb--mcp-gateway` and `bb--skills` once, `bb--harness` and `bulk-reply` stay on as BB ships them, and a plugin that the user turns on again stays on. The source does this. `bb--tailscale`, which only a user can install, was not decided, and Suliko does not touch it.
 
 ## ქართული
 
@@ -44,4 +44,4 @@
 4. ორი დამოუკიდებელი აწყობა ერთი და იმავე SHA-256-ით (D-166) და ამ SHA-256-ის დამოუკიდებელი შემოწმება.
 5. დაყენება, D-166 და marketplace-ის ფაილები rc.1-ის გვერდით rc.2-საც იღებს. დღეს ისინი მხოლოდ rc.1-ს ასახელებს.
 6. QA-01 BB 0.52.0-ზე. D-283-ში ის იქ ვერ გავიდა და მიზეზი უცნობია.
-7. SEC-02-ის ნებადართული სია BB 0.52.0-სთვის, მათ შორის თქვენი ცალკე გადაწყვეტილება BB-ის ახალ ჩაშენებულ პლაგინებზე (`bb--harness`, `bb--mcp-gateway`, `bb--skills`, `bulk-reply`). ეს სია ჯერ არ არსებობს.
+7. SEC-02-ის ნებადართული სია BB 0.52.0-სთვის. BB-ის ახალ ჩაშენებულ პლაგინებზე გადაწყვეტილება 2026-12-25-ს მიიღეთ: Suliko `bb--mcp-gateway`-სა და `bb--skills`-ს ერთხელ გამორთავს, `bb--harness` და `bulk-reply` ჩართული რჩება, როგორც BB-ს მოჰყვება, და პლაგინი, რომელსაც მომხმარებელი ისევ ჩართავს, ჩართული დარჩება. კოდი ასე მუშაობს. `bb--tailscale`-ზე, რომელსაც მხოლოდ მომხმარებელი აყენებს, გადაწყვეტილება არ მიღებულა და Suliko მას არ ეხება.
