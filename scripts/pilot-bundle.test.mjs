@@ -164,7 +164,7 @@ test("the plugin part of setup verifies the candidate and the npm lock with the 
  assert.equal(cause(attempt()),"unreviewed-npm-lock-source");
  fs.appendFileSync(b.candidate,"x");
  assert.equal(cause(b.provision()),"candidate-digest-mismatch");
- assert.equal(cause(b.provision(b.candidate,sha(fs.readFileSync(b.candidate)))),"unclassified","its own digest, but no reviewed one");
+ assert.equal(cause(b.provision(b.candidate,sha(fs.readFileSync(b.candidate)))),"candidate-source-not-reviewed","its own digest, but no reviewed one");
 });
 test("suliko-setup.sh from the bundle checks its arguments and data, and reaches the BB download",{skip:win?"Windows uses suliko-setup.ps1":unsuitable},()=>{
  const b=unpack("posix"),log=path.join(b.at,"curl.log"),bin=path.join(b.at,"bin"),setup=(...a)=>b.run("bash",["scripts/suliko-setup.sh",...a],
