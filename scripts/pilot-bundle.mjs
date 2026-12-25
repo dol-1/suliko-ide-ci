@@ -22,7 +22,7 @@ const sha256=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
 const posix=path.posix;
 // The one script that may pass the repository folder around. Its uses of that folder, and of fs and read,
 // are counted: any new one stops the build until the list and these numbers are reviewed together.
-const DECLARED_READS={file:"scripts/d113-tested-bb.mjs",folder:6,reads:7};
+const DECLARED_READS={file:"scripts/d113-tested-bb.mjs",folder:7,reads:8};
 
 // tracked: every path of the commit; read: its text. Returns all files that the entries can load.
 export function closure(entries,tracked,read){

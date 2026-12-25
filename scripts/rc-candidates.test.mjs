@@ -47,6 +47,7 @@ function copy(t){
  const tmp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"rc-candidates-"))),scripts=path.join(tmp,"repo","scripts");
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
  fs.cpSync(dir,scripts,{recursive:true});
+ fs.cpSync(path.join(repo,"config","bb-compat"),path.join(tmp,"repo","config","bb-compat"),{recursive:true});
  const pristine=fs.readFileSync(path.join(dir,"rc-candidates.mjs"),"utf8"),line=/ \{version:"0\.1\.0-rc\.2"[\s\S]*?\},\n/;
  assert.match(pristine,line);
  return {tmp,scripts,record:over=>fs.writeFileSync(path.join(scripts,"rc-candidates.mjs"),
@@ -126,8 +127,8 @@ function setup(t){
  };
  return {f,one,two,mixed,oneAs2,pin,run,install,archive};
 }
-// What setup prints when a digest matches no pin (unchanged from before rc.2).
-const unpinned="refused: unclassified";
+// What setup prints when a digest matches no pin.
+const unpinned="refused: candidate-source-not-reviewed";
 test("setup: rc.2 refused without its reviewed digest, a wrong digest refused, rc.1 unchanged",{skip},t=>{
  const {f,one,two,mixed,oneAs2,pin,install}=setup(t);
  pin(one.sha);

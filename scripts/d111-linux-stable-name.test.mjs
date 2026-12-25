@@ -303,6 +303,27 @@ scenario("after a full setup suliko-bb-desktop is the setup's own launcher, and 
  fs.renameSync(f.setup,path.join(f.home,"trash"));ok(f.uninstall());f.fillCache();ok(f.install());
  assert.equal(f.launch().stdout,"0.49.0|false|unset|a b");
 });
+scenario("the upgrade of a plugin setup replaces an older suliko-bb-desktop, and only Suliko's own",f=>{
+ const refresh=()=>ok(f.script("suliko-stage-linux.sh","--refresh-launcher")).stdout;
+ const text=`#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/${stable}" "$@"\n`;
+ f.fillCache();ok(f.install());const now=fs.readFileSync(f.link,"utf8");ok(f.uninstall());
+ // The bare link of rc.1 and the wrappers since D298: afterwards the setup's own launcher starts BB.
+ for(const [name,make] of [["rc.1",()=>f.old("rc.1")],["D298",()=>f.old("D298")],["D111",()=>{f.fillCache();ok(f.install());f.put(f.link,text,0o700)}]]){
+  make();f.putSetup(name==="D111"?"new":name);
+  assert.equal(f.launch().stdout,"0.49.0|"+(name==="rc.1"?"true":"false")+"|unset|a b",name+": this is the defect");
+  assert.match(refresh(),/refreshed/,name);assert.equal(fs.readFileSync(f.link,"utf8"),now);assert.equal(fs.lstatSync(f.link).mode&0o777,0o700);
+  assert.equal(f.launch().stdout,"0.49.0|false|"+f.data+"|a b",name);
+  const before=f.tree();assert.equal(refresh(),"",name+" twice");assert.deepEqual(f.tree(),before);
+  // The uninstall accepts the new text beside the old file name too.
+  ok(f.uninstall(),name);assert.equal(exists(f.link),false);assert.deepEqual(fs.readdirSync(f.sub),["UserData"]);
+ }
+ for(const [name,make] of [["no launcher",()=>{f.old("rc.1");fs.unlinkSync(f.link)}],["someone else's",()=>{f.old("rc.1");fs.unlinkSync(f.link);f.put(f.link,"mine",0o700)}],
+  ["without Suliko's marker",()=>{f.old("rc.1");fs.unlinkSync(f.oldOwner)}],["changed",()=>{f.old("D298");fs.appendFileSync(f.link,"# mine\n")}],
+  ["a redirected folder",()=>{f.old("rc.1");const bin=path.dirname(f.link);fs.renameSync(bin,bin+"2");fs.symlinkSync(bin+"2",bin)}]]){
+  fs.rmSync(f.home,{recursive:true});fs.mkdirSync(f.home,{mode:0o700});make();
+  const before=f.tree();assert.equal(refresh(),"",name);assert.deepEqual(f.tree(),before,name);
+ }
+});
 scenario("the D298 launcher of the stable name is replaced by an install and removed by an uninstall",f=>{
  const before='#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/'+stable+'" "$@"\n';
  f.fillCache();ok(f.install());

@@ -6,6 +6,7 @@ param(
   [switch]$DryRun,
   [switch]$DownloadVerified,
   [switch]$Install,
+  [switch]$Upgrade,
   [switch]$AllowUnsignedVerified,
   [switch]$Uninstall,
   [string]$PluginSha,
@@ -21,20 +22,21 @@ $ErrorActionPreference = 'Stop'
 $supportOnStop = $false; $deleting = $false
 trap { if ($supportOnStop) { Write-GeneralStop }; break }
 if ($Help) {
-  if ($DryRun -or $DownloadVerified -or $Install -or $Uninstall -or $AllowUnsignedVerified -or
+  if ($DryRun -or $DownloadVerified -or $Install -or $Upgrade -or $Uninstall -or $AllowUnsignedVerified -or
     -not [string]::IsNullOrEmpty($PluginSha) -or -not [string]::IsNullOrEmpty($CandidateFile) -or
     -not [string]::IsNullOrEmpty($VerifyFile)) { throw 'D178 help must be standalone' }
   Write-Output 'Suliko E1 Windows setup (experimental CI-only, no released beta).'
   Write-Output 'Official BB CLI on Windows: ONLY inside Ubuntu WSL2 (Linux paths); native PowerShell BB project-create is not supported.'
   Write-Output 'Official BB Desktop GUI: native Windows x64; official 0.49.0 installer is NotSigned, SHA-256 is not publisher signature.'
   Write-Output 'Modes: -DryRun, -DownloadVerified, -Install -AllowUnsignedVerified -PluginSha <SHA256> -CandidateFile <absolute path>, -Uninstall.'
+  Write-Output 'Replace the installed Suliko Hello with another reviewed candidate, or go back: quit BB, then -Upgrade -PluginSha <SHA256> -CandidateFile <absolute path>. A candidate that is not reviewed is refused.'
   Write-Output 'CLI upstream: https://github.com/get-bb/bb/blob/desktop-v0.49.0/packages/bb-app/README.md'
   Write-Output 'No release, remote deployment, SEC04 signed review or beta approval is implied.'
   return
 }
-if (-not [string]::IsNullOrEmpty($PluginSha) -or -not [string]::IsNullOrEmpty($CandidateFile)) {
-  if (-not $Install -or $PluginSha -cnotmatch '^[a-f0-9]{64}$' -or -not [IO.Path]::IsPathRooted($CandidateFile)) {
-    throw 'D165 explicit candidate requires -Install, lowercase SHA256 and absolute local file'
+if ($Upgrade -or -not [string]::IsNullOrEmpty($PluginSha) -or -not [string]::IsNullOrEmpty($CandidateFile)) {
+  if (-not ($Install -or $Upgrade) -or $PluginSha -cnotmatch '^[a-f0-9]{64}$' -or -not [IO.Path]::IsPathRooted($CandidateFile)) {
+    throw 'D165 explicit candidate requires -Install or -Upgrade, lowercase SHA256 and absolute local file'
   }
   $item = Get-Item -LiteralPath $CandidateFile -Force -ErrorAction Stop
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'D165 candidate symlink/nonregular refused' }
@@ -42,7 +44,7 @@ if (-not [string]::IsNullOrEmpty($PluginSha) -or -not [string]::IsNullOrEmpty($C
   if ($got -cne $PluginSha) { throw 'D165 candidate digest mismatch: fail closed' }
   if ((& node --version) -cne 'v22.19.0') { throw 'D165 requires reviewed Node 22.19.0' }
 }
-$modes = [int]$DryRun.IsPresent + [int]$DownloadVerified.IsPresent + [int]$Install.IsPresent + [int]$Uninstall.IsPresent + [int](-not [string]::IsNullOrEmpty($VerifyFile))
+$modes = [int]$DryRun.IsPresent + [int]$DownloadVerified.IsPresent + [int]$Install.IsPresent + [int]$Upgrade.IsPresent + [int]$Uninstall.IsPresent + [int](-not [string]::IsNullOrEmpty($VerifyFile))
 if ($modes -gt 1) { throw 'Choose only one mode' }
 if ($AllowUnsignedVerified -and -not $Install) { throw 'Unsigned opt-in is valid only with -Install' }
 if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
@@ -731,6 +733,11 @@ if ($Uninstall) {
     if (@(Get-ChildItem -LiteralPath $cache -Force).Count -eq 0) { Remove-Item -LiteralPath $cache }
   }
   Write-Output 'Suliko tracked cache cleanup finished; untracked files and BB user data untouched.'
+} elseif ($Upgrade) {
+  # D258: replaces only the plugin; BB itself is not touched. The helper makes every check and
+  # prints every outcome.
+  & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --upgrade --plugin-sha $PluginSha --candidate-file $CandidateFile
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } elseif ($Install) {
   if (-not $AllowUnsignedVerified) {
     throw 'Official BB 0.49.0 Windows binary is Authenticode NotSigned. Explicit -AllowUnsignedVerified required; no publisher-signature assurance.'

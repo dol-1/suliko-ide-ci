@@ -69,8 +69,9 @@ test('D297 an all-disabled profile settles only on a named disabled builtin',()=
 test('D297 every wait that owns a server process ends when that process dies',()=>{
  for(const f of ['d165-user-provision','d165-native-one-command','d159-installed-gui-published-native','d059-native-ci-probe','d153-published-npm-sec02-native']){
   const calls=[...source('scripts/'+f+'.mjs').matchAll(/await waitStartupSettled\(\{([\s\S]*?)\}\)[);]/g)];
-  assert.equal(calls.length,1,f);
-  assert.match(calls[0][1],/(^|,)\s*alive\s*(:|,|$)/,f);
+  // D258: the user setup waits twice, in a first setup and when it proves a replaced plugin.
+  assert.equal(calls.length,f==='d165-user-provision'?2:1,f);
+  for(const call of calls)assert.match(call[1],/(^|,)\s*alive\s*(:|,|$)/,f);
  }
 });
 test('D165 after the restart: startup load first, then the strict state, and an unsafe one fails',()=>{

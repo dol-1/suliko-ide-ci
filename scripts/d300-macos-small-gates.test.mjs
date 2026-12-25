@@ -103,7 +103,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
    '--proxy-server=http://127.0.0.1:9','sleep 15\n          kill -0 "$pid"','test ! -e "$app"\n          test ! -e "$dmg"','test "$elapsed" -lt 900']],
   ['D-059 Fixed schema',['run: node --test scripts/d059-live-ci-readonly.test.mjs']],
   ['D-059 Zero leak',['run: node --test tests/doctor/doctor.test.mjs\n']],
-  ['D-112 Real setup scripts',["D112_REQUIRE: '1'",'run: node --test scripts/d112-newer-bb-refusal.test.mjs']],
+  ['D-112 Real setup scripts',["D112_REQUIRE: '1'",'run: node --test scripts/d112-newer-bb-refusal.test.mjs scripts/d112-plugin-policy.test.mjs\n']],
   ['D-058 Download official Mac',['d058-test-home','--download-verified','node scripts/d058-stage-portable.test.mjs']],
   ['D-084 Isolated macOS',['d084-fresh-mac-home','--stage\n','--remove-stage','--uninstall','test "$elapsed" -lt 900']],
   ['D-295 Run the documented',['run: node --test scripts/d295-manual-uninstall.test.mjs']],
@@ -111,6 +111,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
   ['D-190 Actually execute',['run: node scripts/d190-doc-command-guard.mjs\n']],
   ['D-273 Verify',['run: node scripts/d273-uninstall-refusal.test.mjs\n']],
   ['D-299 Refuse',['run: node --test scripts/d299-uninstall-foreign-files.test.mjs\n']],
+  ['D-258 Replace',['run: node --test scripts/d258-plugin-upgrade.test.mjs\n']],
   ['D-169 Install exact',['--prefix "$RUNNER_TEMP/d169-fuzz"',"--ignore-scripts --no-audit --no-fund --save-exact 'fast-check@4.10.2'"]],
   ['D-169 Real 300-run',["CI: 'true'",'node --test scripts/d169-pure-fuzz.mjs\n']],
   ['D-089 Synthetic no-drift',['node --test scripts/d089-os-lock-subset.test.mjs']],
@@ -127,7 +128,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
 test('D300 the job, its checkout, its Node and every gate HOME and env are exactly as reviewed',()=>{
  const bare=s=>s.replace(/^ *#.*\n/gm,'');
  assert.equal(bare(shared.split(/^jobs:\n/m)[1].split(/^    steps:\n/m)[0]),
-  "  macos-small-gates:\n    if: github.repository == 'dol-1/suliko-ide-ci'\n    runs-on: macos-15\n    timeout-minutes: 270\n");
+  "  macos-small-gates:\n    if: github.repository == 'dol-1/suliko-ide-ci'\n    runs-on: macos-15\n    timeout-minutes: 280\n");
  assert.doesNotMatch(shared,/^(?:env|defaults):/m);
  assert.equal(bare(steps[0]),'      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          persist-credentials: false\n');
  assert.equal(bare(steps.find(s=>s.includes('uses: actions/setup-node@'))),

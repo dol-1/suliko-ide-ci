@@ -6,16 +6,18 @@
 // enabled=false/status=running for good. Disabling after it left `starting` cannot hit this.
 // This never disables, retries or accepts anything: callers keep their strict final checks.
 import {spawnSync} from 'node:child_process';
-import {FORBIDDEN_IDS} from './d163-strict-native-plugin-state.mjs';
+import {FORBIDDEN_IDS,OFF_ONCE_IDS} from './d163-strict-native-plugin-state.mjs';
+// Every plugin that Suliko turns off, whoever waits here.
+const TURNED_OFF=[...FORBIDDEN_IDS,...OFF_ONCE_IDS];
 // Closed status list of BB 0.49.0 (packages/server-contract/src/api/plugins.ts:10-19) without `starting`.
 const LEFT_STARTING=new Set(['running','error','incompatible','missing','disabled','degraded','needs-configuration']);
 const refuse=category=>{throw Object.assign(new Error('D291 startup load not settled reason='+category),{category})};
 // Returns one fixed public category; never plugin JSON, details or paths.
 export function startupLoadCategory(plugins){
  if(!Array.isArray(plugins))return 'json-or-cli-unavailable';
- for(const id of FORBIDDEN_IDS)
+ for(const id of TURNED_OFF)
   if(plugins.filter(x=>x?.id===id).length>1)return 'forbidden-duplicate';
- if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&typeof x.status==='string'&&x.status!=='starting'&&!LEFT_STARTING.has(x.status)))
+ if(plugins.some(x=>TURNED_OFF.includes(x?.id)&&typeof x.status==='string'&&x.status!=='starting'&&!LEFT_STARTING.has(x.status)))
   return 'forbidden-unknown-status';
  // Rows are registered before the pass starts, so one enabled plugin that has left
  // `starting` proves the list is complete; until then a forbidden row may be missing.
@@ -24,7 +26,7 @@ export function startupLoadCategory(plugins){
  if(!plugins.some(x=>LEFT_STARTING.has(x?.status)&&(x.enabled===true||
     x.enabled===false&&x.provenance==='builtin'&&typeof x.name==='string'&&x.name!=='')))
   return 'load-pass-not-started';
- if(plugins.some(x=>FORBIDDEN_IDS.includes(x?.id)&&!LEFT_STARTING.has(x.status)))
+ if(plugins.some(x=>TURNED_OFF.includes(x?.id)&&!LEFT_STARTING.has(x.status)))
   return 'forbidden-still-starting';
  return 'settled';
 }

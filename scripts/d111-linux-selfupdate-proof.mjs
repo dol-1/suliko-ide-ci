@@ -12,6 +12,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {FORBIDDEN_IDS,OFF_ONCE_IDS} from "./d163-strict-native-plugin-state.mjs";
 import {TELEMETRY_URL,ownedRecord,proveLauncherTelemetryOff} from "./d298-launcher-telemetry-proof.mjs";
 export const PINNED="0.49.0";
 const FEED="https://github.com/get-bb/bb/releases/download/desktop-latest/latest-linux.yml";
@@ -171,6 +172,18 @@ async function main(){
   await proveLauncherTelemetryOff({settleMs:75000,launcher:user,official:c.stage,data:c.data,ports,scratch:tmp,version:feed.version,
    env:{...c.env,APPIMAGE_EXTRACT_AND_RUN:"1",BB_TELEMETRY_URL:TELEMETRY_URL}});
   say("plugin setup launcher starts BB "+feed.version+" with telemetry off; the control without the setting was detected");
+  // D112: the plugins that came with the newer BB, as BB itself lists them. The same launcher turned them off.
+  await withBb(c,user,c.stage,feed.version,{data:c.data,updates:false,work:async()=>{
+   const bb=path.join(c.setup,"cli","node_modules","bb-app"),bin=JSON.parse(fs.readFileSync(path.join(bb,"package.json"),"utf8")).bin.bb;
+   let on=null;
+   for(let i=0;i<60&&(on===null||on.length);i++){
+    await sleep(2000);
+    const r=spawnSync(process.execPath,[path.join(bb,bin),"plugin","list","--json"],{env:{...c.env,BB_DATA_DIR:c.data,BB_SERVER_URL:"http://127.0.0.1:"+ports[0]},encoding:"utf8",timeout:45000,maxBuffer:20000000});
+    try{const rows=JSON.parse(r.stdout).plugins;if(rows.length)on=rows.filter(p=>[...FORBIDDEN_IDS,...OFF_ONCE_IDS].includes(p.id)&&(p.enabled!==false||p.status!=="disabled")).map(p=>p.id)}catch{}
+   }
+   if(on===null||on.length){console.log("D111 plugins still on: "+(on??["not measured"]).join(" "));fail("current-plugins-on-after-update")}
+  }});
+  say("every plugin that Suliko turns off and BB "+feed.version+" has is off when it is started through the plugin setup launcher");
   await withBb(c,c.link,c.stage,feed.version,{data:c.data,work:async p=>{telemetryOff(c,p);await sleep(20000)}});
   say("suliko-bb-desktop starts the updated BB with BB_TELEMETRY=false; its server answers as "+feed.version);
   expect(bash(c,[path.join(workspace,"scripts","suliko-stage-linux.sh"),"--stage"]).includes("could not verify"),"current-restage-text");

@@ -17,11 +17,12 @@ const probe='#!/usr/bin/env bash\nprintf "%s|%s" "${BB_TELEMETRY-unset}" "$*"\np
 // What a terminal inside the user's own BB could hand down, and what a launcher makes of it.
 const foreign={BB_TELEMETRY:"true",BB_SERVER_BIND_HOST:"0.0.0.0",BB_SERVER_URL:"http://127.0.0.1:1"},pinnedEnv="127.0.0.1|unset";
 
-function launcherText(isWin,gui,data){
+function launcherText(isWin,gui,data,age=0){
  const src=read("d165-user-provision.mjs");
  const from=src.indexOf("function launcherText("),to=src.indexOf("function mainRecord(");
  assert.ok(from>=0&&to>from,"launcherText not found");
- return new Function("win","gui","data",src.slice(from,to)+"return launcherText();")(isWin,gui,data);
+ return new Function("win","gui","data","protection",src.slice(from,to)+"return launcherText("+age+");")(isWin,gui,data,
+  path.join(path.dirname(data),"UserSetup","cli","suliko-protection"));
 }
 
 test("D298 Windows user launcher sets telemetry off before starting bb.exe",()=>{
@@ -54,6 +55,9 @@ test("D298 macOS/Linux user launcher overrides an inherited opt-in",{skip:win},(
   const gui=path.join(tmp,"gui"),launch=path.join(tmp,"launch-suliko.sh");
   fs.writeFileSync(gui,probe,{mode:0o700});
   fs.writeFileSync(launch,launcherText(false,gui,path.join(tmp,"data")),{mode:0o700});
+  // A stand-in for the plugin protection: without one the launcher prints that it is missing.
+  const keep=path.join(tmp,"UserSetup","cli","suliko-protection");fs.mkdirSync(keep,{recursive:true});
+  fs.writeFileSync(path.join(keep,"node-path"),"/bin/true");
   const out=spawnSync("bash",[launch,"a"],{encoding:"utf8",env:{...process.env,...foreign}});
   assert.equal(out.stdout,"false|a");assert.equal(out.stderr,pinnedEnv);
  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
@@ -155,9 +159,11 @@ test("D298 uninstall accepts only the exact pre-D298 launcher of the same path",
    "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR='"+d.replaceAll("'","''")+"'\n& '"+oldGui.replaceAll("'","''")+"'\nexit $LASTEXITCODE\n":
    "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR='"+d.replaceAll("'","'\\''")+"'\nexec '"+oldGui.replaceAll("'","'\\''")+"' \"$@\"\n";
   const legacy=legacyFor(data);
-  const before=win?now.replace("$env:BB_SERVER_BIND_HOST='127.0.0.1'\n$env:BB_SERVER_URL=$null\n",""):
-   now.replace("export BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\n","");
-  assert.notEqual(before,now);
+  // Each older text is today's without exactly the lines that came later; the oldest is spelled out above.
+  const beforeD112=launcherText(win,gui,data,1),before=beforeD112.replace(win?"$env:BB_SERVER_BIND_HOST='127.0.0.1'\n$env:BB_SERVER_URL=$null\n":
+   "export BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\n","");
+  assert.equal(before.replace(win?"$env:BB_TELEMETRY='false'\n":"export BB_TELEMETRY=false\n","").replace(path.basename(gui),path.basename(oldGui)),legacy);
+  assert.ok(new Set([now,beforeD112,before,legacy]).size===4);
   const attempt=text=>{
    fs.rmSync(root,{recursive:true,force:true});
    for(const d of ["cli","candidate"])fs.mkdirSync(path.join(root,d),{recursive:true});
@@ -169,7 +175,7 @@ test("D298 uninstall accepts only the exact pre-D298 launcher of the same path",
    assert.equal(fs.readFileSync(path.join(data,"keep"),"utf8"),"user");
    return {status:out.status,err:out.stderr,left:fs.existsSync(root)};
   };
-  for(const [name,text] of [["current",now],["D298, before the loopback address",before],["pre-D298",legacy]]){
+  for(const [name,text] of [["current",now],["before the plugin protection",beforeD112],["D298, before the loopback address",before],["pre-D298",legacy]]){
    const r=attempt(text);
    assert.equal(r.status,0,name+": "+r.err);assert.equal(r.left,false,name);
   }
@@ -220,6 +226,7 @@ test("D298 setup refuses an unusable env.json before creating UserSetup",
  try{
   const repo=path.join(tmp,"repo"),rc=path.join(repo,"marketplace","rc"),src=path.join(tmp,"suliko-hello");
   fs.cpSync(dir,path.join(repo,"scripts"),{recursive:true});
+  fs.cpSync(path.join(dir,"..","config","bb-compat"),path.join(repo,"config","bb-compat"),{recursive:true});
   fs.mkdirSync(rc,{recursive:true});fs.mkdirSync(src);
   fs.writeFileSync(path.join(src,"package.json"),"{}");
   for(let i=0;i<10;i++)fs.writeFileSync(path.join(src,"f"+i),"x");

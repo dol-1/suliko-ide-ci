@@ -8,7 +8,8 @@
 //    long that takes says how long silence must last in step 3 to mean anything;
 //  D113: this commit's Hello replaces rc.1 on the pinned BB and must run, answer, and go off and on;
 //  3 the newer bb-app is started on the same data; its state is read first, then the same Hello,
-//    not installed again, must pass the same check there;
+//    not installed again, must pass the same check there; beside it runs the plugin protection
+//    that Suliko's launcher starts, and every plugin that Suliko turns off must be off;
 //  4 setup is run again on the data the newer BB has used, and must refuse to touch it.
 // Results: SAFE_AND_RECORDED (exit 0), NEW_BB_NEEDS_REVIEW (exit 3), UNSAFE_OR_NOT_MEASURED (exit 1).
 // Usage: node d112-bb-upgrade-measure.mjs recorded|latest|X.Y.Z   (env D112_ARCHIVE: Hello rc.1,
@@ -22,7 +23,7 @@ import crypto from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {DatabaseSync} from "node:sqlite";
-import {FORBIDDEN_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
+import {FORBIDDEN_IDS,OFF_ONCE_IDS,inspectStrictNativePluginState} from "./d163-strict-native-plugin-state.mjs";
 import {waitStartupSettled} from "./d291-stock-startup-settled.mjs";
 import {verifyNativeLoopback} from "./d164-native-listener-guard.mjs";
 import {PINNED_LAST_MIGRATION,inspectBbData} from "./d112-bb-data-guard.mjs";
@@ -45,6 +46,8 @@ export function describe(plugins){
 export function judge(record,version,plugins){
  const seen=describe(plugins),unsafe=[],review=[],notes=[];
  for(const o of inspectStrictNativePluginState(plugins).forbiddenOffenders)unsafe.push("forbidden plugin is not off: "+o.id);
+ // There is no user in this gate, so one that is on was not turned off by Suliko's launcher.
+ for(const p of plugins)if(OFF_ONCE_IDS.includes(p.id)&&mode(p)!=="off")unsafe.push("plugin that Suliko turns off once is on: "+p.id);
  if(!Object.keys(seen.builtins).length)unsafe.push("no built-in plugins were listed");
  // The record describes the built-in plugins of the newest tested release, not of earlier ones.
  const compared=!record.tested.slice(0,-1).includes(version);
@@ -94,7 +97,7 @@ export function treeHash(dir){
 // What a person puts into the record: the state, and every question that is still open.
 export function template(record,version,{seen,open,review}){
  const added=review.filter(x=>/^(new )?built-in plugin /.test(x)).map(x=>x+" since "+version);
- return {tested:[...new Set([...record.tested,version])],open:[...open,...added],builtins:seen.builtins};
+ return {tested:[...new Set([...record.tested,version])],open:[...open,...added],decided:record.decided,builtins:seen.builtins};
 }
 export const versionsToMeasure=(record,wanted)=>wanted==="recorded"?record.tested.slice(1):[wanted];
 // Unsafe (1) outweighs review (3), and both outweigh green (0), whatever the order.
@@ -183,7 +186,7 @@ export async function withServer({pkg,data,home,sink,telemetry,track=processTrac
  try{
   const bb=args=>spawnSync(process.execPath,[bin("bb"),...args],{cwd:home,env,encoding:"utf8",timeout:90000,maxBuffer:20e6});
   const list=()=>JSON.parse(bb(["plugin","list","--json"]).stdout).plugins;
-  const result=await use({list,bb,processes,alive:()=>server.exitCode===null&&server.signalCode===null});
+  const result=await use({list,bb,env,processes,alive:()=>server.exitCode===null&&server.signalCode===null});
   failed=false;
   return result;
  }finally{
@@ -225,6 +228,16 @@ function rows(data,sql){
   const db=new DatabaseSync(path.join(dir,"bb.db"));try{return db.prepare(sql).all()}finally{db.close()}
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
+// The installed copy, with the Node that setup recorded. The verdict comes from BB's own list.
+export function runProtection(dir,env){
+ return new Promise((ok,no)=>{
+  let said="";
+  const child=spawn(fs.readFileSync(path.join(dir,"node-path"),"utf8"),[path.join(dir,"d112-keep-plugins-off.mjs"),dir],
+   {env,stdio:["ignore","ignore","pipe"],windowsHide:true,timeout:400000});
+  child.stderr.on("data",x=>{said+=x});child.once("error",no);
+  child.once("close",code=>code===0?ok(said.split("\n")[0]):no(Object.assign(new Error("plugin-protection-failed"),{reason:"plugin-protection-failed"})));
+ });
+}
 // Steps 2 and 3, already with the outbound network refused.
 async function observe({version,record,target,pinned,hello,data,home,work},facts){
  await assertIsolated();
@@ -254,8 +267,10 @@ async function observe({version,record,target,pinned,hello,data,home,work},facts
    return problems;
   });
   // 3. The newer BB on the same data. Telemetry is off only by what setup saved (env.json).
-  verdict=await withServer({pkg:target,data,home,sink},async({list,bb,alive,processes})=>{
+  // Beside it runs what Suliko's launcher starts there: the installed plugin protection.
+  verdict=await withServer({pkg:target,data,home,sink},async({list,bb,env,alive,processes})=>{
    const start=Date.now();
+   const protectedBy=await runProtection(path.join(layout(home).setupRoot,"cli","suliko-protection"),env);
    await waitStartupSettled({read:list,alive,timeoutMs:180000});
    await sleep(Math.max(20000,start+(seenAfter??0)+30000-Date.now()));
    const plugins=list(),pids=processes(),open=listeners();
@@ -264,6 +279,7 @@ async function observe({version,record,target,pinned,hello,data,home,work},facts
    if(addresses.length<PORTS.length||!addresses.every(isLoopback))fail("listener-not-loopback");
    facts.push("TCP listeners of this BB, loopback only: "+addresses.length);
    if(!alive())fail("newer-bb-exited");
+   facts.push("Suliko's plugin protection on this BB: "+(protectedBy||"nothing new to turn off"));
    const seen=judge(record,version,plugins);
    // A Hello that is refused is already in the verdict.
    if(seen.seen.hello==="running")helloProblems.push(...await checkHello({list,bb},version,hello,work));

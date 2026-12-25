@@ -104,6 +104,7 @@ function fixture(waitMs=5000){
  const rc=path.join(repo,"marketplace","rc"),src=path.join(tmp,"suliko-hello"),sub=path.join(home,".local","share","suliko-ide");
  for(const d of [rc,src,path.join(sub,"UserData"),path.join(tmp,"temp"),path.join(tmp,"bin"),path.join(tmp,"lib","node_modules","npm","bin")])fs.mkdirSync(d,{recursive:true});
  fs.cpSync(dir,path.join(repo,"scripts"),{recursive:true});
+ fs.cpSync(path.join(dir,"..","config","bb-compat"),path.join(repo,"config","bb-compat"),{recursive:true});
  // The only changes to the scripts under test: the Node pin, the ports, and a shorter wait limit.
  const patch=(name,from,to)=>{
   const f=path.join(repo,"scripts",name),text=fs.readFileSync(f,"utf8");
@@ -187,6 +188,10 @@ test("D297 user setup passes for a user who had turned every plugin off",{skip},
   // D112: "off" is stored as the user's choice also when it was off already. The four other
   // forbidden plugins are unknown to this BB: no command and no error.
   assert.equal(s.log.length,2);assert.equal(s.log[0],"disable connect");assert.match(s.log[1],/^install /);
+  // D112: what the launcher's plugin protection needs is there, and uninstall knows it.
+  const keep=path.join(f.setup,"cli","suliko-protection");
+  assert.deepEqual(fs.readdirSync(keep).sort(),["d112-keep-plugins-off.mjs","d163-strict-native-plugin-state.mjs","d291-stock-startup-settled.mjs","node-path","recorded-newer-bb.json"]);
+  const u=f.install("all-off",["--uninstall"]);assert.equal(u.status,0,u.stderr);assert.equal(fs.existsSync(f.setup),false);
  }finally{f.remove()}
 });
 test("D299 the setup records what it made, and its uninstall refuses anything added later",{skip},()=>{

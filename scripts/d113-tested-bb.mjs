@@ -31,6 +31,8 @@ export function readTested(root=repo){
  const [record,lock]=REPOSITORY_READS.map(file=>JSON.parse(read(root,file)));
  return testedVersions(record,lock.dependencies["bb-app"]);
 }
+// The built-in plugins of the newest tested BB: each one was reviewed, whether it stays on or not.
+export const reviewedBuiltins=(root=repo)=>Object.keys(JSON.parse(read(root,REPOSITORY_READS[0])).builtins);
 export const testedRange=(root=repo)=>readTested(root).join(" || ");
 // The two lines of Hello that name BB versions. Each must exist exactly once.
 const places=[

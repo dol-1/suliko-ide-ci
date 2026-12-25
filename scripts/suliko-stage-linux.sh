@@ -3,7 +3,7 @@
 # Does not run the installer, configure plugins/providers, or change BB data.
 set -euo pipefail
 umask 077
-if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" && "$1" != "--check-remove-stage" ) ]]; then
+if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" && "$1" != "--check-remove-stage" && "$1" != "--refresh-launcher" ) ]]; then
   echo 'Usage: suliko-stage-linux.sh --stage|--remove-stage (PREVIEW ONLY)' >&2
   exit 2
 fi
@@ -85,7 +85,8 @@ check_layout() {
     ! occupied "$stage" || plain "$stage" || refuse 'Refusing a staged AppImage that is not a regular file'
   fi
   if occupied "$link"; then
-    { occupied "$owner" && { holds "$link" "$launcher" || previous_link; }; } || { occupied "$old_owner" && old_link; } ||
+    { occupied "$owner" && { holds "$link" "$launcher" || previous_link; }; } ||
+      { occupied "$old_owner" && { old_link || holds "$link" "$launcher"; }; } ||
       refuse 'Refusing unrelated launcher'
   fi
   ! occupied "$old_stage" || check_sha "$old_stage" || refuse 'Refusing modified/unowned AppImage'
@@ -123,6 +124,23 @@ find_newer_bb() {
     if [[ "$(printf '%s\n' "$name" "$highest" | sort -V | tail -n 1)" = "$name" ]]; then highest="$name" newer_bb="$other"; fi
   done
 }
+write_launcher() {
+  mkdir -p -- "$link_dir"
+  temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"
+  trap 'rm -f -- "$temp"' EXIT
+  printf '%s\n' "$launcher" > "$temp"
+  chmod 700 "$temp"
+}
+# D258: an upgrade leaves the BB file alone, but an older suliko-bb-desktop starts it without
+# Suliko's data folder. Only a text that Suliko wrote, beside the marker of its layout, is replaced.
+if [[ "$1" = "--refresh-launcher" ]]; then
+  if safe_dirs 2>/dev/null && { { holds "$old_owner" "$old_record" && old_link; } || { holds "$owner" "$owner_record" && previous_link; }; }; then
+    write_launcher
+    mv -fT -- "$temp" "$link" || refuse 'Launcher could not be replaced'
+    echo 'suliko-bb-desktop was refreshed.'
+  fi
+  exit 0
+fi
 safe_dirs
 check_layout
 if [[ "$1" = "--check-remove-stage" ]]; then exit 0; fi
@@ -216,11 +234,7 @@ else
 fi
 if { occupied "$old_owner" && old_link; } || previous_link; then rm -- "$link"; fi
 if ! occupied "$link"; then
-  mkdir -p -- "$link_dir"
-  temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"
-  trap 'rm -f -- "$temp"' EXIT
-  printf '%s\n' "$launcher" > "$temp"
-  chmod 700 "$temp"
+  write_launcher
   # Hardlink is no-clobber: never replace a file that appeared meanwhile.
   ln -T -- "$temp" "$link" || refuse 'Launcher path appeared; refusing overwrite'
   rm -- "$temp"

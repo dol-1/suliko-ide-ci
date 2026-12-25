@@ -4,8 +4,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { collectOwnedLiveDoctor, OWNED_PLUGIN_IDS } from "./d198-doctor-live.mjs";
 import { readTested } from "./d113-tested-bb.mjs";
+import { FORBIDDEN_IDS, OFF_ONCE_IDS } from "./d163-strict-native-plugin-state.mjs";
 
-const guarded = ["account-pool", "bb--mcp", "connect", "bb--connect-next", "memory"];
+const guarded = FORBIDDEN_IDS;
 const owned = OWNED_PLUGIN_IDS;
 const allowedState = new Set(["enabled", "disabled", "absent"]);
 // Only canonical numeric version components. Arbitrary pre-release strings are
@@ -29,6 +30,17 @@ function warnBbCompat({ status, runningVersion, testedVersions }) {
     "WARNING: Suliko could not compare the running BB version with the tested ones" + (list ? " (" + list + ")" : "") + ".\n" +
     "გაფრთხილება: Suliko-მ ვერ შეადარა BB-ის გაშვებული ვერსია შემოწმებულ ვერსიებს" + (list ? " (" + list + ")" : "") + ".\n");
 }
+// D112: plugins that Suliko turns off once and that a user may turn on again, and built-in plugins
+// that nobody reviewed. Both are only said: they never change status or exit code.
+function notePlugins(plugins, unreviewed) {
+  const on = OFF_ONCE_IDS.filter(id => plugins[id] === "enabled").join(", ");
+  if (on) process.stderr.write(
+    "NOTE: on in BB: " + on + ". Suliko's launcher turns a new one off once; if you turn it on again, it stays on. This note blocks nothing.\n" +
+    "შენიშვნა: BB-ში ჩართულია " + on + ". Suliko-ს გამშვები ახალ პლაგინს ერთხელ გამორთავს; თუ მას ისევ ჩართავთ, ჩართული დარჩება. ეს შენიშვნა არაფერს ბლოკავს.\n");
+  if (unreviewed) process.stderr.write(
+    "WARNING: built-in BB plugins that are on and that Suliko has not reviewed: " + unreviewed + ". This warning blocks nothing.\n" +
+    "გაფრთხილება: ჩართულია BB-ის ჩაშენებული პლაგინები, რომლებიც Suliko-ს არ შეუმოწმებია, რაოდენობა: " + unreviewed + ". ეს გაფრთხილება არაფერს ბლოკავს.\n");
+}
 function inspect(source, running) {
   // Construct ALL output from a constant-key allowlist. Never serialize source or errors.
   const valid = source !== null && typeof source === "object" && !Array.isArray(source) ? source : {};
@@ -36,7 +48,7 @@ function inspect(source, running) {
   const listener = valid.listenerHost === "127.0.0.1" || valid.listenerHost === "::1" || valid.listenerHost === "localhost";
   const hardened = valid.profileHardened === true;
   const plugins = {};
-  for (const id of [...guarded, ...owned]) {
+  for (const id of [...guarded, ...OFF_ONCE_IDS, ...owned]) {
     const state = valid.plugins && typeof valid.plugins === "object" ? valid.plugins[id] : undefined;
     plugins[id] = allowedState.has(state) ? state : "unknown";
   }
@@ -80,6 +92,8 @@ function main(args) {
       // Never fall back to the CLI version: no running version means "unknown".
       report = inspect(live, live.runningBbVersion ?? "unknown");
       warnBbCompat(report.bbCompat);
+      report.controls.unreviewedBuiltinPlugins = live.unreviewedBuiltins;
+      notePlugins(report.plugins, live.unreviewedBuiltins);
       report.schema = "suliko-doctor-live-v1";
       report.evidence = "user-owned-cli-plus-native-os-readonly-not-remote";
       report.controls.providerKeyPresenceSource = "environment-variable-name-only-not-bb-secret-store";
@@ -123,6 +137,7 @@ function main(args) {
   }
   const report = inspect(source);
   if (report.bbCompat.status === "untested") warnBbCompat(report.bbCompat);
+  notePlugins(report.plugins, 0);
   const serialized = JSON.stringify(report, null, 2) + "\n";
   if (args.length === 4) {
     try {

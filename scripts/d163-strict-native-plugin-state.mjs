@@ -1,6 +1,19 @@
 // D163: pure deterministic strict live-state classifier for CI-only stock BB.
 // No BB process, imports, IO, environment, data logs, network or native GUI.
+// SEC-02: the plugins that must stay off; a check fails when one is on. Every copy that cannot import
+// this list (shell, PowerShell, workflows, fixtures) must agree: d112-plugin-policy.test.mjs.
 export const FORBIDDEN_IDS=Object.freeze(["bb--mcp","account-pool","connect","bb--connect-next","memory"]);
+// D112, the owner's decision of 2026-12-25: of the plugins that are new in BB 0.52.0, Suliko turns off
+// these two, once. A user who turns one on again keeps it on, so no check may fail because of them.
+// bb--harness and bulk-reply stay as BB ships them. bb--tailscale was not decided and is never touched.
+// The pinned BB 0.49.0 has none of them.
+export const OFF_ONCE_IDS=Object.freeze(["bb--mcp-gateway","bb--skills"]);
+// Built-in plugins that are on and that nobody reviewed yet. A warning, never a reason to refuse:
+// BB can bring a new one with any update. An id of an unexpected form is not repeated.
+export function unreviewedBuiltins(plugins,known){
+ return plugins.filter(p=>p?.provenance==="builtin"&&p.enabled!==false&&!known.includes(p.id))
+  .map(p=>typeof p.id==="string"&&/^[a-z0-9-]{1,60}$/.test(p.id)?p.id:"(unnamed)").sort();
+}
 const reject=category=>{throw Object.assign(new Error("D163"),{category})};
 export function inspectStrictNativePluginState(plugins){
  if(!Array.isArray(plugins))reject("invalid-live-plugins");

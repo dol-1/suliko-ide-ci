@@ -81,6 +81,13 @@ test("D112 a forbidden plugin that is on is unsafe, also in the recorded release
  assert.equal(result(newest,[...known(),row("memory","running")])[0],"UNSAFE_OR_NOT_MEASURED");
  assert.equal(result(newest,known().filter(p=>p.provenance!=="builtin"))[0],"UNSAFE_OR_NOT_MEASURED");
 });
+test("D112 a plugin that Suliko turns off once must be off in this gate, also in an older recorded release",()=>{
+ const older={...record,tested:[...record.tested,"9.9.9"]};
+ for(const id of ["bb--mcp-gateway","bb--skills"])for(const v of [judge(record,newest,change(id,"running")),judge(older,newest,change(id,"running"))]){
+  assert.equal(resultOf(v),"UNSAFE_OR_NOT_MEASURED",id);assert.match(v.unsafe.join(),new RegExp("turns off once is on: "+id));
+ }
+ for(const id of ["bb--harness","bulk-reply"])assert.equal(record.builtins[id],"running",id);
+});
 test("D112 the state to record keeps every open question and adds the new ones",()=>{
  const v=judge(record,"9.9.9",[...known(),row("shiny","running")]),t=template(record,"9.9.9",v);
  assert.deepEqual(v.open,record.open,"still said for a later release");

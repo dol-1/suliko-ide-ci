@@ -10,8 +10,9 @@ verify_path=""
 plugin_sha=""
 candidate_file=""
 usage() {
-  printf '%s\n' 'Usage: suliko-setup.sh [--dry-run|--download-verified|--install|--verify-file PATH|--uninstall]'
+  printf '%s\n' 'Usage: suliko-setup.sh [--dry-run|--download-verified|--install|--upgrade|--verify-file PATH|--uninstall]'
   printf '%s\n' 'Complete E1 candidate setup: --install --plugin-sha <64hex> --candidate-file /absolute/path/to/suliko-hello-v0.1.0-rc.1.tar.gz (Node 22.19.0 required).'
+  printf '%s\n' 'Replace the installed Suliko Hello with another reviewed candidate, or go back: quit BB, then --upgrade --plugin-sha <64hex> --candidate-file /absolute/path. A candidate that is not reviewed is refused.'
   printf '%s\n' 'Without candidate flags, --install is legacy official-GUI-only PREVIEW; no beta/release claim.'
 }
 if [[ $# -gt 0 ]]; then
@@ -19,13 +20,14 @@ if [[ $# -gt 0 ]]; then
     --dry-run) mode="dry-run"; shift ;;
     --download-verified) mode="download-verified"; shift ;;
     --install) mode="install"; shift ;;
+    --upgrade) mode="upgrade"; shift ;;
     --uninstall) mode="uninstall"; shift ;;
     --verify-file) mode="verify-file"; shift; [[ $# -gt 0 ]] || { usage; exit 2; }; verify_path="$1"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
 fi
-if [[ "$mode" = install ]]; then
+if [[ "$mode" = install || "$mode" = upgrade ]]; then
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --plugin-sha) [[ -z "$plugin_sha" && $# -ge 2 ]] || { usage; exit 2; }; plugin_sha="$2"; shift 2 ;;
@@ -35,8 +37,8 @@ if [[ "$mode" = install ]]; then
   done
 fi
 [[ $# -eq 0 ]] || { usage; exit 2; }
-if [[ -n "$plugin_sha" || -n "$candidate_file" ]]; then
-  [[ "$mode" = install && "$plugin_sha" =~ ^[a-f0-9]{64}$ && "$candidate_file" = /* ]] ||
+if [[ "$mode" = upgrade || -n "$plugin_sha" || -n "$candidate_file" ]]; then
+  [[ ( "$mode" = install || "$mode" = upgrade ) && "$plugin_sha" =~ ^[a-f0-9]{64}$ && "$candidate_file" = /* ]] ||
     { printf '%s\n' 'D165 fail closed: explicit SHA256 and absolute candidate path required' >&2; exit 2; }
   [[ -f "$candidate_file" && ! -L "$candidate_file" ]] ||
     { printf '%s\n' 'D165 fail closed: candidate file must be regular' >&2; exit 2; }
@@ -360,6 +362,11 @@ linux_check() {
 }
 
 case "$mode" in
+  upgrade)
+    # D258: replaces only the plugin; BB itself is not touched. The helper makes every check and
+    # prints every outcome.
+    exec node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --upgrade --plugin-sha "$plugin_sha" --candidate-file "$candidate_file"
+    ;;
   install)
     # D112: before any change, refuse BB data that a newer BB has used. A BB-only run on Linux
     # leaves this to the stage script: it asks only when it would put 0.49.0 in place, also

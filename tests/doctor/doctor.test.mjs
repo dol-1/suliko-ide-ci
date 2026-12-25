@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { OWNED_PLUGIN_IDS, runningBbVersion } from "../../scripts/d198-doctor-live.mjs";
+import { FORBIDDEN_IDS, OFF_ONCE_IDS } from "../../scripts/d163-strict-native-plugin-state.mjs";
 import { readTested } from "../../scripts/d113-tested-bb.mjs";
 
 const executable = new URL("../../scripts/suliko-doctor.mjs", import.meta.url);
@@ -132,7 +133,9 @@ test("--live reports the RUNNING server's version, not the owned CLI's", { timeo
     writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "bb-app", version: "0.49.0", bin: { bb: "bb.js" } }));
     // Both record the BB_* variables that they were given.
     const seen = "Object.fromEntries(Object.entries(process.env).filter(([k])=>/^BB_/i.test(k)).sort())";
-    writeFileSync(join(pkg, "bb.js"), "require('node:fs').writeFileSync(" + JSON.stringify(join(home, "cli-env.json")) + ",JSON.stringify(" + seen + "));console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}]}))");
+    writeFileSync(join(pkg, "bb.js"), "require('node:fs').writeFileSync(" + JSON.stringify(join(home, "cli-env.json")) + ",JSON.stringify(" + seen + "));console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}," +
+      // D112: turned on again by the user; reviewed and left on; not reviewed.
+      "...['bb--skills','bb--harness','bulk-reply','bb--tailscale'].map(id=>({id,provenance:'builtin',enabled:true,status:'running'}))]}))");
     const table = {
       ss: [port, daemon].map(p => "LISTEN 0 511 127.0.0.1:" + p + " 0.0.0.0:*"),
       lsof: [port, daemon].map(p => "node 1 ci 1u IPv4 1 0t0 TCP 127.0.0.1:" + p + " (LISTEN)"),
@@ -156,6 +159,12 @@ test("--live reports the RUNNING server's version, not the owned CLI's", { timeo
     assert.equal(report.bbVersion, "0.49.0");
     assert.equal(report.bbCompat.runningVersion, "9999.0.0");
     assert.equal(report.bbCompat.status, "untested");
+    assert.equal(report.status, "live-owned-bb-pass");
+    assert.deepEqual([report.plugins["bb--skills"], report.plugins["bb--mcp-gateway"]], ["enabled", "absent"]);
+    assert.match(res.stderr, /^NOTE: on in BB: bb--skills\. /m);
+    assert.equal(report.controls.unreviewedBuiltinPlugins, 1);
+    assert.match(res.stderr, /^WARNING: built-in BB plugins that are on and that Suliko has not reviewed: 1\. /m);
+    assert.doesNotMatch(res.stderr, /bulk-reply|harness/);
     // The BB command talks to Suliko's own server only, whatever the terminal handed down.
     assert.deepEqual(JSON.parse(readFileSync(join(home, "cli-env.json"), "utf8")), {
       BB_DATA_DIR: data, BB_HOST_DAEMON_PORT: String(daemon), BB_SERVER_BIND_HOST: "127.0.0.1",
@@ -202,6 +211,17 @@ test("malicious version and disabled plugin prevent synthetic pass without echoi
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).status, "review-required");
   for (const secret of needles) assert.ok(!result.output.includes(secret));
+});
+test("a plugin that Suliko turns off once is noted when it is on and passes; a forbidden one does not", () => {
+  const on = id => run({ ...fixture, plugins: { ...fixture.plugins, [id]: "enabled" } });
+  for (const id of OFF_ONCE_IDS) {
+    const result = on(id);
+    assert.equal(result.status, 0, id);
+    assert.equal(JSON.parse(result.stdout).plugins[id], "enabled");
+    assert.match(result.stderr, new RegExp("^NOTE: on in BB: " + id + "\\. [^]*^შენიშვნა: BB-ში ჩართულია " + id + "\\. ", "m"));
+  }
+  for (const id of FORBIDDEN_IDS) assert.equal(on(id).status, 1, id);
+  assert.doesNotMatch(run(fixture).stderr, /NOTE/);
 });
 test("unknown plugin status fails closed, no false success", () => {
   const result = run({ ...fixture, plugins: { ...fixture.plugins, "account-pool": "weird" } });
