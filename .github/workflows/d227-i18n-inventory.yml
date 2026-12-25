@@ -1,7 +1,7 @@
 name: D-227 own plugins complete KA EN translation inventory (NO beta)
 on:
   push:
-    branches: [feat/d227-two-viewport-after-d234]
+    branches: ['fix/**', feat/d227-two-viewport-after-d234]
     paths:
       - 'scripts/d227-i18n-inventory.mjs'
       - 'plugins/suliko-hello/i18n.ts'

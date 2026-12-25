@@ -75,8 +75,9 @@ export function HelloPanel() {
       {compatibility.kind === "checking" ? <p role="status">{t.checkingCompatibility}</p> : null}
       {compatibility.kind === "unsupported" ? (
         <p role="alert">
-          {t.unsupportedPrefix} {compatibility.version ?? t.versionUnavailable} {t.unsupportedSuffix}
-          {t.required} {compatibility.allowedRange.replaceAll(" || ", ", ")}. {t.updateOrRestore}
+          {t.unsupportedPrefix}{" "}
+          {compatibility.version ? `${compatibility.version} ${t.unsupportedSuffix}` : `${t.versionUnavailable}.`}{" "}
+          {t.required} {compatibility.allowedRange.replaceAll(" || ", ", ")}. {t.updateOrRestore} {t.nextStep}
         </p>
       ) : null}
       {compatibility.kind === "supported" ? (

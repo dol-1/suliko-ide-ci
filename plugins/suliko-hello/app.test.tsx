@@ -39,7 +39,9 @@ describe("Suliko Hello sidebar panel", () => {
       rpc: { compatibility: () => { throw new Error("unavailable"); } },
     });
     try {
-      expect((await slot.findByRole("alert")).textContent).toContain("Required: 0.49.0, 0.52.0.");
+      const text = (await slot.findByRole("alert")).textContent;
+      expect(text).toContain("Running BB: version unavailable. Tested versions: 0.49.0, 0.52.0.");
+      expect(text).not.toContain("not tested");
     } finally { slot.lifecycle.unmount(); }
   });
   it("does not echo untrusted BB version text in incompatibility warnings", async () => {
@@ -55,7 +57,8 @@ describe("Suliko Hello sidebar panel", () => {
     });
     try {
       const alert = await slot.findByRole("alert");
-      expect(alert.textContent).toContain("version unavailable");
+      expect(alert.textContent).toContain("version unavailable.");
+      expect(alert.textContent).not.toContain("not tested");
       expect(alert.textContent).not.toContain(marker);
       expect(slot.queryByRole("button", { name: "Ping server" })).toBeNull();
     } finally { slot.lifecycle.unmount(); }
@@ -93,11 +96,26 @@ describe("Suliko Hello sidebar panel", () => {
       const text = (await slot.findByRole("alert")).textContent;
       expect(text).toContain("0.52.1");
       // Two versions read as a list, not as the "||" of a version range.
-      expect(text).toContain("Required: 0.49.0, 0.52.0.");
+      expect(text).toContain("Tested versions: 0.49.0, 0.52.0.");
       expect(slot.queryByRole("button", { name: "Ping server" })).toBeNull();
       expect(slot.inspection.rpcCalls.map((call) => call.method)).toEqual(["compatibility"]);
     } finally {
       slot.lifecycle.unmount();
     }
+  });
+  it("warns about an untested build that BB still loads, naming it and the tested versions", async () => {
+    const app = await loadPluginApp(() => import("./app.js"));
+    const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
+      context: { projectId: "proj_demo", threadId: null },
+      rpc: {
+        compatibility: () => ({ supported: false, currentVersion: "0.52.0-rc.1", allowedRange: "0.49.0 || 0.52.0" }),
+      },
+    });
+    try {
+      expect((await slot.findByRole("alert")).textContent).toBe(
+        "Warning: Suliko Hello is off. Running BB: 0.52.0-rc.1 (not tested). " +
+        "Tested versions: 0.49.0, 0.52.0. Suliko does not block BB itself. " +
+        "Next step: see the Troubleshooting page in the Suliko docs.");
+    } finally { slot.lifecycle.unmount(); }
   });
 });
