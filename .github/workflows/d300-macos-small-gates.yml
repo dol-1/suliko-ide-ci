@@ -14,6 +14,11 @@ on:
       - 'scripts/d058-stage-portable.test.mjs'
       - 'scripts/d059-live-ci-readonly.mjs'
       - 'scripts/d059-live-ci-readonly.test.mjs'
+      - 'scripts/suliko-doctor.mjs'
+      - 'scripts/d113-tested-bb.mjs'
+      - 'config/bb-compat/recorded-newer-bb.json'
+      - 'plugins/*/package.json'
+      - 'tests/doctor/**'
       - 'scripts/d089-**'
       - 'scripts/d112-bb-data-check.sh'
       - 'scripts/d112-bb-data-guard.mjs'
@@ -55,7 +60,7 @@ jobs:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: macos-15
     # The sum of the step limits below, plus 10 for checkout and setup-node: no gate can starve another.
-    timeout-minutes: 265
+    timeout-minutes: 270
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -263,6 +268,10 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: node --test scripts/d059-live-ci-readonly.test.mjs
+      - name: D-059 Zero leak synthetic doctor bundle and strict fail-closed checks
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node --test tests/doctor/doctor.test.mjs
       - name: D-112 Real setup scripts against real SQLite files
         if: ${{ !cancelled() }}
         timeout-minutes: 10
