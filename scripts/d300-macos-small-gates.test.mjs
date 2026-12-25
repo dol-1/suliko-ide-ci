@@ -81,6 +81,13 @@ test('D300 a fan-in that lost its macOS leg stays strict and does not claim macO
   assert.doesNotMatch(fan,/3 ?OS|three|all 3/i,f);
  }
 });
+test('D300 a check of these origins runs on macOS too, also one that is added later',()=>{
+ for(const f of ['d169-fastcheck-property.yml','d190-docs-as-test-3os.yml','d273-uninstall-refusal.yml']){
+  const commands=read(DIR+f).match(/\bnode (?:--\w+ )?scripts\/.*/g);
+  assert.ok(commands.length>1,f);
+  for(const c of commands)assert.ok(shared.includes(c+'\n'),f+' '+c);
+ }
+});
 test('D300 each gate keeps its real check and its old environment',()=>{
  const gates=[
   ['D-058 Bash dry-run',['run: bash scripts/d058-preflight-posix.sh']],
