@@ -9,6 +9,7 @@ on:
       - '.github/workflows/d063-osv.yml'
       - 'plugins/suliko-hello/pnpm-lock.yaml'
       - 'plugins/suliko-remote-panel/pnpm-lock.yaml'
+      - 'site/requirements.txt'
   schedule:
     - cron: '07 5 * * 3'
   workflow_dispatch:
@@ -35,8 +36,9 @@ jobs:
           "$folder/osv-scanner" --version
           test -s plugins/suliko-hello/pnpm-lock.yaml
           test -s plugins/suliko-remote-panel/pnpm-lock.yaml
+          test -s site/requirements.txt
           set +e
-          "$folder/osv-scanner" scan --lockfile=plugins/suliko-hello/pnpm-lock.yaml --lockfile=plugins/suliko-remote-panel/pnpm-lock.yaml --format=json --output-file="$folder/report.json" >"$folder/scan.stdout" 2>"$folder/scan.stderr"
+          "$folder/osv-scanner" scan --lockfile=plugins/suliko-hello/pnpm-lock.yaml --lockfile=plugins/suliko-remote-panel/pnpm-lock.yaml --lockfile=site/requirements.txt --format=json --output-file="$folder/report.json" >"$folder/scan.stdout" 2>"$folder/scan.stderr"
           code=$?
           set -e
           if [ -s "$folder/report.json" ]; then

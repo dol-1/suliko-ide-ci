@@ -37,8 +37,8 @@ jobs:
               throw Error('Unreviewed plugin SDK/BB dependency');
           }
           NODE
-          (cd plugins/suliko-hello && pnpm install --no-frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build)
-          (cd plugins/suliko-remote-panel && pnpm install --no-frozen-lockfile --ignore-scripts && pnpm run typecheck && pnpm test && pnpm exec esbuild app.tsx --bundle --platform=browser --format=esm --jsx=automatic --packages=external --outfile=dist/mock-panel.js)
+          (cd plugins/suliko-hello && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build)
+          (cd plugins/suliko-remote-panel && pnpm install --frozen-lockfile --ignore-scripts && pnpm run typecheck && pnpm test && pnpm exec esbuild app.tsx --bundle --platform=browser --format=esm --jsx=automatic --packages=external --outfile=dist/mock-panel.js)
       - name: Normalize and hash ephemeral rehearsal output
         id: build
         shell: bash

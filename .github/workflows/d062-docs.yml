@@ -17,6 +17,8 @@ on:
       - 'scripts/d202-exact-head-gate.mjs'
       - 'scripts/d230-first15-metrics.mjs'
       - 'tests/parity/d211-docs-axe.mjs'
+      - 'tests/parity/package.json'
+      - 'tests/parity/package-lock.json'
       - 'scripts/d233-trust-parity.test.py'
       - 'scripts/d242-trust-parity.test.py'
       - 'scripts/d226-d083-policy.mjs'
@@ -49,13 +51,64 @@ on:
 permissions:
   contents: read
 jobs:
-  site:
+  # The published bytes come from this job: a fresh runner with our checkout and the
+  # hash-locked generator only. No npm package or browser is installed here.
+  build:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pages: read
     outputs:
-      deploy_enabled: ${{ steps.pages_probe.outputs.enabled }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install hash-locked documentation generator in disposable venv
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/suliko-docs-venv"
+          "$RUNNER_TEMP/suliko-docs-venv/bin/pip" install --disable-pip-version-check --no-input \
+            --require-hashes --no-deps --only-binary=:all: -r site/requirements.txt
+      - name: Validate installed Python documentation dependency licenses
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/suliko-docs-venv/bin/python" scripts/docs-license-check.py --self-test
+          "$RUNNER_TEMP/suliko-docs-venv/bin/python" scripts/docs-license-check.py
+      - name: Strict build, no deployment or public artifact
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/suliko-docs-venv/bin/mkdocs" build --strict --config-file site/mkdocs.yml --site-dir "$RUNNER_TEMP/suliko-docs-built"
+          test -s "$RUNNER_TEMP/suliko-docs-built/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-start.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-start.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-feedback.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-feedback.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/release.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/release.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/changelog.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/changelog.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/windows-trust.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/windows-trust.ka/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.en/index.html"
+          test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.ka/index.html"
+          echo "D242 12-route preview bilingual Gatekeeper SHA-256 trust source PASS, no beta." >> "$GITHUB_STEP_SUMMARY"
+      - name: Pack and hash the built site
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP/suliko-docs-built" -cf "$RUNNER_TEMP/d062-site.tar" .
+          printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/d062-site.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Hand the exact built site to the check and publish jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: d062-built-site
+          path: ${{ runner.temp }}/d062-site.tar
+          if-no-files-found: error
+          retention-days: 1
+  checks:
+    needs: build
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,36 +137,21 @@ jobs:
           echo 'D206_RC1_TAG_40HEX_ARCHIVE_64HEX_D202_UNMERGED_KA_EN=PASS_SOURCE_ONLY_NOT_RELEASE' >> "$GITHUB_STEP_SUMMARY"
       - name: D223 KA EN rc1 changelog exact-source and no public release parity
         run: python3 scripts/d223-changelog-parity.test.py
-      - name: Install pinned MIT documentation generator in disposable venv
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d062-built-site
+          path: ${{ runner.temp }}/d062-site-archive
+      - name: Require and unpack the exact site bytes that the clean build job hashed
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/suliko-docs-venv"
-          "$RUNNER_TEMP/suliko-docs-venv/bin/pip" install --disable-pip-version-check --no-input 'mkdocs-material==9.8.1'
-      - name: Validate installed Python documentation dependency licenses
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/suliko-docs-venv/bin/python" scripts/docs-license-check.py --self-test
-          "$RUNNER_TEMP/suliko-docs-venv/bin/python" scripts/docs-license-check.py
-      - name: Strict build, no deployment or public artifact
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/suliko-docs-venv/bin/mkdocs" build --strict --config-file site/mkdocs.yml --site-dir "$RUNNER_TEMP/suliko-docs-built"
-          test -s "$RUNNER_TEMP/suliko-docs-built/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-start.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-start.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-feedback.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/pilot-feedback.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/release.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/release.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/changelog.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/changelog.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/windows-trust.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/windows-trust.ka/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.en/index.html"
-          test -s "$RUNNER_TEMP/suliko-docs-built/macos-linux-trust.ka/index.html"
-          echo "D242 12-route preview bilingual Gatekeeper SHA-256 trust source PASS, no beta." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          archive="$RUNNER_TEMP/d062-site-archive/d062-site.tar"
+          printf '%s  %s\n' "$EXPECTED" "$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/suliko-docs-built"
+          tar -C "$RUNNER_TEMP/suliko-docs-built" -xf "$archive"
       - name: D211 bounded rendered KA EN links and zero-critical axe gate, mobile viewport artifact before Pages publish
         shell: bash
         run: |
@@ -138,6 +176,31 @@ jobs:
           path: ${{ runner.temp }}/d211-mobile-screens/*.png
           retention-days: 1
           if-no-files-found: error
+  # Clean publisher: no checkout and no installs. Runs only after build and every check pass.
+  site:
+    needs: [build, checks]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      deploy_enabled: ${{ steps.pages_probe.outputs.enabled }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: d062-built-site
+          path: ${{ runner.temp }}/d062-site-archive
+      - name: Require and unpack the exact site bytes that the clean build job hashed
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          archive="$RUNNER_TEMP/d062-site-archive/d062-site.tar"
+          printf '%s  %s\n' "$EXPECTED" "$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/suliko-docs-built"
+          tar -C "$RUNNER_TEMP/suliko-docs-built" -xf "$archive"
       - name: Verify official GitHub Pages API workflow mode (D203; main push only)
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         id: pages_probe
