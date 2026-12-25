@@ -8,10 +8,14 @@
 
 **Compatibility and limits:** pinned upstream BB Desktop `desktop-v0.49.0` on Linux x86_64, macOS arm64, Windows x64. The official Windows installer is **Authenticode NotSigned**; a matching SHA-256 proves bytes match the reviewed file, **not the publisher's signature**. Do not disable Windows security warnings. BB CLI on Windows is supported **only under Ubuntu WSL2** (Linux paths), while the official BB GUI runs natively on Windows. Remote panel is a **demo/mock**, not an authenticated service. Provider keys and private user data never belong in issue reports. No public-facing released setup is authorized.
 
-**One-command setup contract — reviewer-only, no user invitation:** a reviewed, locally available candidate archive and its exact SHA-256 are required; setup does not download or trust an arbitrary RC automatically. It needs Node.js 22.19.0. In isolated approved CI, the relevant single command is:
+## One-command setup — reviewer only
+
+Reviewer-only, no user invitation. It needs Node.js 22.19.0, a reviewed, locally available candidate archive and its exact SHA-256; setup does not download or trust an arbitrary RC automatically. Linux/macOS, in isolated approved CI only:
+
 ```bash
 bash scripts/suliko-setup.sh --install --plugin-sha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a --candidate-file /absolute/reviewed/suliko-hello-v0.1.0-rc.1.tar.gz
 ```
+
 **Warning:** on Windows, this install can remove a BB that you already have, because BB's installer first uninstalls the BB registered for the same Windows user (problem D293). Later source work fixes this, but it is unreleased and does not change rc.1. Do not run rc.1 on a computer that has your own BB.
 
 On a disposable Windows runner with an *explicit* scoped opt-in for the verified **NotSigned** stock BB executable only:
@@ -19,9 +23,12 @@ On a disposable Windows runner with an *explicit* scoped opt-in for the verified
 ```powershell
 pwsh -NoProfile -File scripts/suliko-setup.ps1 -Install -AllowUnsignedVerified -PluginSha 8ca5634595b0ed8d3f26719163dc63126a2aea92dff59f529bcd55b712f8af6a -CandidateFile C:\absolute\reviewed\suliko-hello-v0.1.0-rc.1.tar.gz
 ```
-These are **reviewer examples, not instructions to run on personal/production computers**. Do not bypass SmartScreen or operating-system signature checks. For non-installing documentation checks, the source includes `bash scripts/suliko-setup.sh --dry-run` or `pwsh -NoProfile -File scripts/suliko-setup.ps1 -DryRun`. For tracked, already approved synthetic setups only: `bash scripts/suliko-setup.sh --uninstall` (Linux/macOS) or `pwsh -NoProfile -File scripts/suliko-setup.ps1 -Uninstall` (Windows). Uninstall must preserve foreign BB installs and user data.
 
-**Hashes and provenance** (no signed package claim):
+These are **reviewer examples, not instructions to run on personal/production computers**. Do not bypass SmartScreen or operating-system signature checks. To check without installing: `bash scripts/suliko-setup.sh --dry-run` or `pwsh -NoProfile -File scripts/suliko-setup.ps1 -DryRun`. Uninstall (tracked, approved synthetic setups only): `bash scripts/suliko-setup.sh --uninstall` or `pwsh -NoProfile -File scripts/suliko-setup.ps1 -Uninstall`. On Windows, the rc.1 uninstall can remove a BB that you installed after Suliko (D293).
+
+## Hashes and provenance
+
+No signed package is claimed.
 
 | Pin | SHA / source |
 | --- | --- |
