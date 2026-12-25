@@ -1,0 +1,290 @@
+=== .github/workflows/d190-docs-as-test-3os.yml
+a17 1
+      - 'scripts/d112-bb-data-guard.mjs'
+a18 1
+      - 'scripts/node-download-pins.sh'
+a61 3
+      - name: The Node.js hashes that the check gives people are the ones Node.js signed
+        if: runner.os == 'Linux'
+        run: bash scripts/node-download-pins.sh
+=== .github/workflows/d300-macos-small-gates.yml
+a42 1
+      - 'scripts/node-download-pins.sh'
+=== scripts/d165-user-provision.mjs
+d202 1
+a202 1
+function bbRunning(){
+d204 3
+a206 3
+ if(!record)return false;
+ try{process.kill(record.pid,0)}catch{return false}
+ if(Date.parse(record.startedAt)+60000<Date.now()-os.uptime()*1000)return false;
+d208 2
+a209 4
+ return command===null||[record.entryPath,path.basename(record.entryPath)].some(x=>command.includes(x));
+}
+function assertBbNotRunning(){
+ if(bbRunning())stopInstall("bb-still-running","BB seems to be running with Suliko's BB data (UserData). Quit BB completely; if you cannot find it, restart the computer.",
+d454 1
+a454 5
+ try{await assertCanInstall()}catch(err){
+  // For setup --dry-run, which lists every reason at once (setup-preflight.mjs).
+  if(err.category!=="bb-still-running"&&bbRunning())console.log("D165_BB_STILL_RUNNING");
+  throw err;
+ }
+=== scripts/setup-preflight.tsv
+a4 1
+path-too-long	The path of your Windows profile folder is too long for the files of BB.	Do not rename that folder. Use another Windows account with a shorter folder name.	Windows-ის თქვენი პროფილის საქაღალდის მისამართი BB-ის ფაილებისთვის ზედმეტად გრძელია.	ამ საქაღალდეს სახელი არ გადაარქვათ. გამოიყენეთ Windows-ის სხვა ანგარიში, რომლის საქაღალდის სახელი უფრო მოკლეა.
+a5 1
+folder-not-writable	Your account cannot write to this folder, and setup needs that: {}	It can belong to the administrator after a program was started with sudo. This gives it back to your account; type your password when you are asked: sudo chown "$(id -un)" {} && chmod u+rwx {}	თქვენს ანგარიშს ამ საქაღალდეში ჩაწერა არ შეუძლია, დაყენებას კი ეს სჭირდება: {}	შესაძლოა, ის ადმინისტრატორს ეკუთვნის, რადგან რომელიმე პროგრამა sudo-თი იყო გაშვებული. ეს ბრძანება საქაღალდეს თქვენს ანგარიშს დაუბრუნებს; პაროლი მოთხოვნისას აკრიფეთ: sudo chown "$(id -un)" {} && chmod u+rwx {}
+a7 1
+suliko-unfinished	An earlier Suliko setup did not finish: {}	Quit BB, move this folder to the Trash (Recycle Bin), and then run the Suliko uninstall command. It keeps your BB data.	Suliko-ს წინა დაყენება ბოლომდე არ დასრულდა: {}	დახურეთ BB, გადაიტანეთ ეს საქაღალდე სანაგვეში (Recycle Bin) და შემდეგ Suliko-ს დეინსტალაციის ბრძანება გაუშვით. თქვენი BB მონაცემები შენარჩუნდება.
+d13 1
+a13 1
+node-other	This computer has another Node.js, and Suliko needs exactly version 22.19.0. You do not have to replace yours.	Paste this one line into this same window. The first time, it downloads Node.js 22.19.0 from nodejs.org, checks its SHA-256 and puts it into a new folder of its own, suliko-node-22.19.0, in your home folder. It uses it only in this window. Keep the folder, and paste the line again in every new window, also before an uninstall: {}	ამ კომპიუტერზე სხვა Node.js არის, Suliko-ს კი ზუსტად 22.19.0 ვერსია სჭირდება. თქვენი Node.js-ის შეცვლა საჭირო არ არის.	ჩასვით ეს ერთი სტრიქონი ამავე ფანჯარაში. პირველად ის nodejs.org-იდან Node.js 22.19.0-ს ჩამოტვირთავს, მის SHA-256-ს შეამოწმებს და ახალ ცალკე საქაღალდეში, suliko-node-22.19.0-ში, ჩადებს თქვენს საშინაო საქაღალდეში. მას მხოლოდ ამ ფანჯარაში გამოიყენებს. საქაღალდე შეინახეთ და სტრიქონი ყოველ ახალ ფანჯარაში ხელახლა ჩასვით, დეინსტალაციის წინაც: {}
+d20 1
+a20 2
+bb-redirected	A setting in Suliko's BB data sends BB commands to another BB or changes BB's own address: {}	Remove that setting from the file and run this check again.	Suliko-ს BB მონაცემებში არსებული პარამეტრი BB-ის ბრძანებებს სხვა BB-ში აგზავნის ან BB-ის საკუთარ მისამართს ცვლის: {}	წაშალეთ ეს პარამეტრი ფაილიდან და შემოწმება ხელახლა გაუშვით.
+bb-running	BB seems to be running with Suliko's BB data.	Quit BB completely and run this check again. If you cannot find BB, restart the computer.	როგორც ჩანს, BB Suliko-ს BB მონაცემებით გაშვებულია.	სრულად დახურეთ BB და შემოწმება ხელახლა გაუშვით. თუ BB-ს ვერ პოულობთ, კომპიუტერი გადატვირთეთ.
+a21 1
+setup-refused	The setup of the Suliko plugin would stop before its first change. Its reason: {}	Solve the other problems first. If this one stays, do not install Suliko for now.	Suliko-ს პლაგინის დაყენება პირველ ცვლილებამდე შეჩერდებოდა. მიზეზი: {}	ჯერ სხვა პრობლემები მოაგვარეთ. თუ ეს მაინც დარჩა, Suliko ჯერჯერობით არ დააყენოთ.
+=== scripts/suliko-preflight.ps1
+d6 1
+a6 1
+$preflight = @{ All = 0; Plugin = 0; Full = $false; Texts = @{}; Named = [Collections.Generic.List[string]]::new() }
+a20 1
+  $preflight.Named.Add("${Id}:$Detail")
+a37 14
+# One line for a PowerShell window, to paste in every new one. Only the first time it downloads: a line of
+# Node.js's own SHASUMS256.txt is checked before the archive is unpacked, and the finished folder appears
+# in one step, so nothing that exists is overwritten. It is one block, which any failure ends.
+function Get-NodeCommand([string]$Line) {
+  $sum, $file = $Line -split '  '
+  return '& { $ErrorActionPreference = "Stop"; $n = "$HOME\suliko-node-22.19.0"; if (-not (Test-Path -LiteralPath "$n\node.exe")) { ' +
+    'if (Test-Path -LiteralPath $n) { throw "Rename this folder first: $n" }; ' +
+    '$t = "$HOME\suliko-node-new-" + [guid]::NewGuid().ToString("n").Substring(0, 8); New-Item -ItemType Directory -Path $t | Out-Null; ' +
+    "Invoke-WebRequest https://nodejs.org/dist/v22.19.0/$file -OutFile `"`$t\node.zip`"; " +
+    "if ((Get-FileHash -LiteralPath `"`$t\node.zip`" -Algorithm SHA256).Hash -ne `"$sum`") { throw `"SHA-256 mismatch`" }; " +
+    'Expand-Archive -LiteralPath "$t\node.zip" -DestinationPath $t -ErrorAction Stop; ' +
+    "[IO.Directory]::Move(`"`$t\$($file.Replace('.zip', ''))`", `$n); " +
+    '[IO.File]::Delete("$t\node.zip"); [IO.Directory]::Delete($t) }; $env:PATH = "$n;$env:PATH" }'
+}
+a60 1
+  if ($installTarget.Length -gt $installPathLimit) { Add-Problem 'all' 'path-too-long' }
+d76 1
+a76 2
+    if (Test-Present (Join-Path $installRoot 'UserSetup\.suliko-owned-v1')) { Add-Problem 'plugin' 'suliko-installed' '%LOCALAPPDATA%\SulikoIDE\UserSetup' }
+    elseif (Test-Present (Join-Path $installRoot 'UserSetup')) { Add-Problem 'plugin' 'suliko-unfinished' '%LOCALAPPDATA%\SulikoIDE\UserSetup' }
+d91 2
+a92 2
+      # A line of https://nodejs.org/dist/v22.19.0/SHASUMS256.txt; CI compares it with that file (node-download-pins).
+      Add-Problem 'plugin' 'node-other' (Get-NodeCommand 'ea3fad0e67a991d8477d8c01344b56e69c676ccb733f065b22436994b1253f86  node-v22.19.0-win-x64.zip')
+d108 1
+a108 3
+      if ($LASTEXITCODE -eq 4) { Add-Problem 'all' 'bb-data' '' $said }
+      elseif ($LASTEXITCODE -ne 0 -and $version -ceq 'v22.19.0') { Add-Problem 'plugin' 'bundle-damaged' 'scripts/d112-bb-data-guard.mjs' }
+      elseif ($LASTEXITCODE -ne 0) { $checked = $false }
+d113 1
+a113 7
+        foreach ($row in @($found | Select-Object -SkipLast 1)) {
+          $id, $detail = $row.Split("`t")
+          # A ~ in front: only if no such problem is named yet.
+          if ($id.StartsWith('~')) { $id = $id.Substring(1); if (@($preflight.Named | Where-Object { $_.StartsWith("${id}:") }).Count) { continue } }
+          elseif ($preflight.Named.Contains("${id}:$detail")) { continue }
+          Add-Problem 'plugin' $id $detail
+        }
+=== scripts/suliko-preflight.sh
+d6 4
+a9 8
+preflight_count=0 preflight_plugin=0 preflight_full=0 preflight_named='|' preflight_copy=/dev/null
+preflight_fill() { # text, detail: every {} becomes the detail
+  local mark='{}' rest="$1"
+  while [[ "$rest" = *"$mark"* ]]; do
+    printf '%s%s' "${rest%%"$mark"*}" "$2"
+    rest="${rest#*"$mark"}"
+  done
+  printf '%s' "$rest"
+a28 1
+  preflight_named="$preflight_named$2:${3:-}|"
+a34 18
+preflight_can_write() { # all or plugin, folder: it, or the nearest folder above it that is there
+  local folder="$2"
+  while [[ "$folder" != "$HOME" && ! -e "$folder" ]]; do folder="${folder%/*}"; done
+  # A link has been named already.
+  if [[ -L "$folder" || ( -w "$folder" && -x "$folder" ) ]]; then return 0; fi
+  folder="~${folder#"$HOME"}"
+  [[ "$preflight_named" = *"|folder-not-writable:$folder|"* ]] || preflight_problem "$1" folder-not-writable "$folder"
+}
+# One line for bash and zsh, to paste in every new window. Only the first time it downloads: a line of
+# Node.js's own SHASUMS256.txt is checked before the archive is unpacked, and the finished folder appears
+# in one step, so nothing that exists is overwritten and whatever fails ends the line.
+preflight_node_command() { # line of SHASUMS256.txt
+  local sum="${1%% *}" file="${1##* }" check='shasum -a 256 -c -'
+  if [[ "$asset" != *.dmg ]] && command -v sha256sum >/dev/null 2>&1; then check='sha256sum -c -'; fi
+  printf '%s' 'n="$HOME/suliko-node-22.19.0"; [ -x "$n/bin/node" ] || { [ ! -e "$n" ] && t="$(mktemp -d "$HOME/suliko-node-new.XXXXXX")" && ' \
+    "curl -fL -o \"\$t/$file\" https://nodejs.org/dist/v22.19.0/$file && echo \"$sum  \$t/$file\" | $check && " \
+    "tar -xzf \"\$t/$file\" -C \"\$t\" && mv \"\$t/${file%.tar.gz}\" \"\$n\" && rm \"\$t/$file\" && rmdir \"\$t\"; } && export PATH=\"\$n/bin:\$PATH\""
+}
+d48 1
+a48 1
+  local file="" digest="" folder node port ports="" text code id detail home_ok=1 linked=0 staged=0 checked=1 line data_mode=default
+d72 1
+a72 1
+        if ! preflight_plain_folder "$HOME/Applications"; then linked=1; preflight_problem all folder-linked '~/Applications'
+a76 3
+        # A BB that is already there, 2 under its present and 1 under its older name, needs no download.
+        if [[ -e "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" ]]; then staged=2
+        elif [[ -e "$HOME/.local/share/suliko-ide/$asset" ]]; then staged=1; fi
+d84 1
+a84 1
+    [[ -z "$asset" || "$staged" != 0 ]] || preflight_cache || preflight_problem all cache-unusable '~/.cache/suliko-ide'
+d87 1
+a87 13
+    if [[ -e "$folder/.suliko-owned-v1" ]]; then preflight_problem plugin suliko-installed '~/.local/share/suliko-ide/UserSetup'
+    elif [[ -e "$folder" || -L "$folder" ]]; then preflight_problem plugin suliko-unfinished '~/.local/share/suliko-ide/UserSetup'; fi
+    # For example after a program that was once started with sudo.
+    if [[ "$linked" = 0 && -n "$asset" ]]; then
+      [[ "$staged" != 0 || -e "$destination" ]] || preflight_can_write all "$cache"
+      case "$asset" in
+        *.dmg) preflight_can_write all "$HOME"; preflight_can_write all "$HOME/Applications" ;;
+        *)
+          [[ "$staged" = 2 ]] || preflight_can_write all "$HOME/.local/share/suliko-ide"
+          [[ -e "$HOME/.local/bin/suliko-bb-desktop" ]] || preflight_can_write all "$HOME/.local/bin" ;;
+      esac
+      for folder in .local/share/suliko-ide .local/share/suliko-ide/UserData .npm/_cacache; do preflight_can_write plugin "$HOME/$folder"; done
+    fi
+d92 1
+a92 1
+  [[ -z "$asset" || "$staged" != 0 || -e "$destination" ]] || command -v curl >/dev/null 2>&1 || preflight_problem all tool-missing curl
+d106 2
+a107 3
+  # Two lines of https://nodejs.org/dist/v22.19.0/SHASUMS256.txt; CI compares them with it (node-download-pins).
+  line='d36e56998220085782c0ca965f9d51b7726335aed2f5fc7321c6c0ad233aa96d  node-v22.19.0-linux-x64.tar.gz'
+  if [[ "$asset" = *.dmg ]]; then line='c59006db713c770d6ec63ae16cb3edc11f49ee093b5c415d667bb4f436c6526d  node-v22.19.0-darwin-arm64.tar.gz'; fi
+d110 2
+a111 4
+      text=https://nodejs.org/dist/v22.19.0/
+      if [[ "$asset" = *.dmg ]]; then text="${text}node-v22.19.0.pkg"; fi
+      preflight_problem plugin node-missing "$text" ;;
+    other) preflight_problem plugin node-other "$(preflight_node_command "$line")" ;;
+d118 2
+a119 10
+    # A database that BB left open is read from a private copy: never leave that behind, also after Ctrl+C.
+    if [[ "$node" != missing ]]; then
+      trap '[[ "$preflight_copy" = /dev/null ]] || rm -rf -- "$preflight_copy"' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      preflight_copy="$(mktemp -d "${TMPDIR:-/tmp}/suliko-d112.XXXXXXXX" 2>/dev/null)" || preflight_copy=/dev/null
+    fi
+    # On Linux a BB that is already in place is not replaced, so the BB-only setup does not ask about its data.
+    if [[ "$data_mode" = user-data || "$staged" != 2 ]]; then
+d121 2
+a122 4
+      text="$(node "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-guard.mjs" "$data_mode" "$preflight_copy" 2>&1 >/dev/null)" || code=$?
+      if [[ "$code" = 4 ]]; then preflight_quote all bb-data "$text"
+      elif [[ "$code" != 0 && "$node" = ok ]]; then preflight_problem plugin bundle-damaged scripts/d112-bb-data-guard.mjs
+      elif [[ "$code" != 0 ]]; then checked=0; fi
+d126 1
+a126 1
+      text="$(node "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-guard.mjs" default-warn "$preflight_copy" 2>&1 >/dev/null)" || text=""
+d133 1
+a133 6
+        case "$id" in
+          SETUP_PREFLIGHT_DONE) continue ;;
+          '~'*) id="${id#?}"; [[ "$preflight_named" != *"|$id:"* ]] || continue ;; # only if no such problem is named yet
+          *) [[ "$preflight_named" != *"|$id:$detail|"* ]] || continue ;;
+        esac
+        preflight_problem plugin "$id" "$detail"
+=== scripts/suliko-setup.ps1
+a23 7
+if ($DryRun -and -not $Help -and ($DownloadVerified -or $Install -or $Uninstall -or -not [string]::IsNullOrEmpty($VerifyFile))) {
+  # UTF-8 whatever the console uses, as in Write-RefusalText, which does not exist yet here.
+  $bytes = [Text.Encoding]::UTF8.GetBytes("Choose only one mode: -DryRun takes the place of -Install. Nothing was checked or changed.`n" +
+    "აირჩიეთ მხოლოდ ერთი რეჟიმი: -DryRun იწერება -Install-ის ნაცვლად. არაფერი შემოწმებულა ან შეცვლილა.`n")
+  [Console]::OpenStandardError().Write($bytes, 0, $bytes.Length)
+  exit 2
+}
+a63 3
+# BB's installer cannot write a file whose complete path has 260 characters or more. This leaves 158 for the
+# names below BB's folder; the D293 gate measures the longest one of the real BB against it.
+$installPathLimit = 100
+a751 5
+  if ($installTarget.Length -gt $installPathLimit) {
+    Write-RefusalText @('Setup stopped before any change: the path of your Windows profile folder is too long for the files of BB. Do not rename that folder; use another Windows account with a shorter folder name.',
+      'დაყენება შეჩერდა, სანამ რამე შეიცვლებოდა: Windows-ის თქვენი პროფილის საქაღალდის მისამართი BB-ის ფაილებისთვის ზედმეტად გრძელია. ამ საქაღალდეს სახელი არ გადაარქვათ; გამოიყენეთ Windows-ის სხვა ანგარიში, რომლის საქაღალდის სახელი უფრო მოკლეა.')
+    throw 'Installation path is too long; nothing was changed'
+  }
+=== scripts/suliko-shortcut.ps1
+d4 1
+a4 1
+# be replaced or removed, only if it holds nothing but exactly what is written here.
+d37 1
+a37 6
+  interface IPersistStream {
+    void GetClassID(out Guid id);
+    [PreserveSig] int IsDirty();
+    void Load(IStream stream);
+    void Save(IStream stream, [MarshalAs(UnmanagedType.Bool)] bool clearDirty);
+  }
+d43 1
+a43 2
+    // Gives the bytes of a shortcut. PowerShell writes them, because the shell's own way to save replaces a file that is there.
+    public static byte[] Make(string target, string arguments, string folder, string icon, string text) {
+d53 1
+a53 8
+        IStream stream = SHCreateMemStream(null, 0);
+        ((IPersistStream)link).Save(stream, true);
+        System.Runtime.InteropServices.ComTypes.STATSTG size;
+        stream.Stat(out size, 1); // 1: without a name
+        byte[] data = new byte[size.cbSize];
+        stream.Seek(0, 0, IntPtr.Zero);
+        stream.Read(data, data.Length, IntPtr.Zero);
+        return data;
+d56 1
+a56 1
+    // All that a shortcut made here holds. Takes its bytes, so the shell never opens, and never repairs, the user's file itself.
+d61 4
+a64 14
+        IShellLinkW shell = (IShellLinkW)link;
+        StringBuilder target = new StringBuilder(1024), arguments = new StringBuilder(2048), folder = new StringBuilder(1024),
+          icon = new StringBuilder(1024), text = new StringBuilder(2048);
+        int index, command;
+        ushort key;
+        shell.GetPath(target, target.Capacity, IntPtr.Zero, 0);
+        shell.GetArguments(arguments, arguments.Capacity);
+        shell.GetWorkingDirectory(folder, folder.Capacity);
+        shell.GetIconLocation(icon, icon.Capacity, out index);
+        shell.GetDescription(text, text.Capacity);
+        shell.GetShowCmd(out command);
+        shell.GetHotkey(out key);
+        return new string[] { target.ToString(), arguments.ToString(), folder.ToString(), icon.ToString(), text.ToString(),
+          index.ToString(), command.ToString(), key.ToString() };
+a77 14
+function New-SulikoShortcutBytes([string]$Target) {
+  Initialize-SulikoShortcut
+  return , [SulikoShortcut.Link]::Make($Target, (Get-SulikoShortcutArguments), (Split-Path (Get-SulikoLauncher) -Parent),
+    (Join-Path $installTarget 'bb.exe'), "Opens BB with Suliko's settings and its own data folder")
+}
+function Write-NewShortcut([string]$Link, [byte[]]$Bytes) {
+  # CreateNew: whatever has appeared at this place meanwhile is never replaced.
+  $stream = [IO.FileStream]::new($Link, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+  $complete = $false
+  try { $stream.Write($Bytes, 0, $Bytes.Length); $stream.Flush(); $complete = $true } finally {
+    $stream.Dispose()
+    if (-not $complete) { [IO.File]::Delete($Link) }
+  }
+}
+d85 2
+a86 4
+    $found = [SulikoShortcut.Link]::Read([IO.File]::ReadAllBytes($Link))
+    # PowerShell itself can have moved since then. Everything else is compared with the same shortcut made anew.
+    $right = [SulikoShortcut.Link]::Read((New-SulikoShortcutBytes $found[0]))
+    if ([IO.Path]::GetFileName($found[0]) -ieq 'pwsh.exe' -and ($found -join "`n") -ceq ($right -join "`n")) { return 'own' }
+d101 4
+a104 5
+      $state = Get-SulikoShortcutState $link
+      if ($state -ceq 'foreign') { throw 'not made by Suliko' }
+      $bytes = New-SulikoShortcutBytes (Get-SulikoShell)
+      if ($state -ceq 'own') { [IO.File]::Delete($link) }
+      Write-NewShortcut $link $bytes
