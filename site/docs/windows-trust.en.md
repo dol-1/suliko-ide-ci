@@ -15,6 +15,16 @@ $File = '<path-to-already-downloaded-file>'
 Get-FileHash -LiteralPath $File -Algorithm SHA256
 ```
 
+The command prints `Algorithm`, `Hash` and `Path`. The `Path` column shows your folder names, so do not post it publicly.
+
+For `bb-0.49.0-x64.exe`, the value that Suliko's script checks is:
+
+```text
+201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f
+```
+
+`Get-FileHash` prints capital letters; capital and small letters mean the same here. This value does not fit any newer BB installer, including 0.52.0, and this page does not verify those.
+
 Compare the full 64-hex result against the separately published and reviewed SHA-256 for **that exact asset and version**, using an independent trusted source. A mismatch, unavailable trusted expected digest, unclear provenance, or any trust warning means **stop**. Do not substitute the Suliko Hello plugin archive digest for the separate official Windows installer digest.
 
 ## Windows Desktop versus command-line

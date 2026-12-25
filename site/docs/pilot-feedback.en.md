@@ -15,6 +15,8 @@
 | Optional hypothetical monthly price band | None / low / medium / high / prefer not to say; NOT a purchase |
 | Generic feedback code | Version mismatch / Hello absent / setup / docs / publisher-trust / other generic category |
 
+This table is not a bug report. To report a problem, see [troubleshooting](troubleshooting.en.md).
+
 **Reporting rule:** each metric needs a consenting numerator, a corresponding eligible denominator and a date window; unknown/zero denominators are **N/A**, never 100%. Time-to-first-task **p50/p90** require enough actual consented numeric measurements; do not turn bands into fake precision. Any Remote approval-success metric remains **N/A** without a real authorized service. Never report synthetic CI results as pilot outcomes.
 
 [First 15 minutes](pilot-start.en.md) · [Aggregate metrics template](pilot-metrics.en.md) · [Privacy](privacy.en.md)
