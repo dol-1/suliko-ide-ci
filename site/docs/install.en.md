@@ -126,14 +126,14 @@ Linux (if `gio` is missing, move the folder to the Trash in your file manager af
 
 <!-- D295:LINUX-SETUP -->
 ```bash
-[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && gio trash ~/.local/share/suliko-ide/UserSetup || echo 'Nothing was moved.'
+[ ! -L ~/.local/share/suliko-ide ] && [ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && gio trash ~/.local/share/suliko-ide/UserSetup || echo 'Nothing was moved.'
 ```
 
 macOS:
 
 <!-- D295:MACOS-SETUP -->
 ```bash
-[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
+[ ! -L ~/.local/share/suliko-ide ] && [ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup-$(date +%Y%m%d-%H%M%S)-$RANDOM || echo 'Nothing was moved.'
 ```
 
 Windows (PowerShell 7, local desktop session only). The command also moves nothing if a BB is inside `UserSetup`, or if it cannot tell where the BB registered in Windows is. If Windows offers to delete permanently instead of using the Recycle Bin, answer No:
@@ -145,12 +145,12 @@ Windows (PowerShell 7, local desktop session only). The command also moves nothi
   $plain = {
     param($path)
     $path = $path.Replace('/', '\') -replace '^\\\\\?\\(?=[A-Za-z]:)', '' -replace '(?<!^)\\+', '\'
-    if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2) -match '[<>:"|?*%\x00-\x1f]|~\d|[. ](\\|$)') { throw 'A path cannot be compared with certainty.' }
+    if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2) -match '[<>:"|?*%\x00-\x1f]|~\d|(\.| )(\\|$)') { throw 'A path cannot be compared with certainty.' }
     $path.TrimEnd('\')
   }
   try {
     $s = & $plain "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
-    foreach ($folder in (Split-Path $s), $s) {
+    for ($folder = $s; $folder; $folder = Split-Path $folder) {
       if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The folder is a link.' }
     }
     if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cnotmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$') { throw 'Suliko''s record does not match.' }
@@ -208,6 +208,9 @@ Windows (PowerShell 7, local desktop session only). If Windows offers to delete 
   $c = "$env:LOCALAPPDATA\SulikoIDE\Cache"
   $f = "$c\bb-0.49.0-x64.exe"
   try {
+    for ($folder = $c; $folder; $folder = Split-Path $folder) {
+      if ((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The folder is a link.' }
+    }
     if ((Get-Content -LiteralPath "$c\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw).TrimEnd() -cne 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f') { throw 'Suliko''s record does not match.' }
     if ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The file is a link.' }
     if (-not [Environment]::UserInteractive) { throw 'This is not a local desktop session: Windows would delete permanently.' }
@@ -217,11 +220,11 @@ Windows (PowerShell 7, local desktop session only). If Windows offers to delete 
 }
 ```
 
-**macOS only: a hidden `.suliko-uninstall.` folder from an earlier run.** It may hold BB or a part of it. In the Trash its name starts with `suliko-uninstall-`.
+**macOS only: a hidden `.suliko-uninstall.` folder from an earlier run.** It may hold BB or a part of it. In the Trash its name starts with `suliko-uninstall-`. If there are several such folders and one cannot be moved, the command names it after `Not moved:`; the others are already in the Trash.
 
 <!-- D295:MACOS-LEFTOVER -->
 ```bash
-grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && for d in ~/Applications/.suliko-uninstall.*; do mv -n "$d" ~/.Trash/suliko-uninstall-$(date +%Y%m%d-%H%M%S)-$RANDOM; done || echo 'Nothing was moved.'
+n=0; grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && for d in ~/Applications/.suliko-uninstall.*; do mv -n "$d" ~/.Trash/suliko-uninstall-$(date +%Y%m%d-%H%M%S)-$RANDOM && n=$((n+1)) || echo "Not moved: $d"; done; [ $n != 0 ] || echo 'Nothing was moved.'
 ```
 
 **macOS only: the message says that `bb.app` carries extra data.** Use this only with that message. It checks the record and the publisher signature before it moves the app.

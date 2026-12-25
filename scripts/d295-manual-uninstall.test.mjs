@@ -45,7 +45,12 @@ test('D295 KA and EN carry the same commands, bound to the pins of the setup scr
   assert.doesNotMatch(code,/\bfind\b|-delete\b|\bunlink\b|\bshred\b|DeletePermanently|\.Delete\(|::Delete\(/,id);
   if(id.startsWith('LINUX-'))assert.match(code,/ && gio trash ~\/\S+ \|\| echo 'Nothing was moved\.'$/,id);
   // A fixed name in the Trash would block or nest a second move.
-  if(id.startsWith('MACOS-'))assert.match(code,/ mv -n \S+ ~\/\.Trash\/suliko-\S+-\$\(date \+%Y%m%d-%H%M%S\)-\$RANDOM(; done)? \|\| echo 'Nothing was moved\.'$/,id);
+  if(id.startsWith('MACOS-')){
+   assert.match(code,/ mv -n \S+ ~\/\.Trash\/suliko-\S+-\$\(date \+%Y%m%d-%H%M%S\)-\$RANDOM /,id);
+   // With several leftovers the last failure must not hide the earlier moves.
+   assert.match(code,id==='MACOS-LEFTOVER'?/ && n=\$\(\(n\+1\)\) \|\| echo "Not moved: \$d"; done; \[ \$n != 0 \] \|\| echo 'Nothing was moved\.'$/:
+    /-\$RANDOM \|\| echo 'Nothing was moved\.'$/,id);
+  }
   if(id.startsWith('WINDOWS-')){
    // Without a desktop session .NET ignores SendToRecycleBin and deletes permanently.
    const removals=code.match(/FileSystem\]::\w+\(.*\)/g);
@@ -147,6 +152,15 @@ function linkedSetup(h,id,reason){
  assert.deepEqual(content(real),was,id+': the folder behind the link changed');
  assert.equal(trash(h).filter(x=>!x.from||!path.relative(h.dir,x.from).startsWith('..')).length,0,id);
 }
+// Suliko's own folder is a link: the setup folder behind it stays where it is.
+function linkedParent(h,id,reason){
+ const sub=path.join(h.dir,'elsewhere','suliko-ide');
+ const real=setupFolder(sub,'launch-suliko.'+(win?'ps1':'sh')),was=content(real);
+ fs.rmSync(h.sub,{recursive:true,force:true});fs.mkdirSync(path.dirname(h.sub),{recursive:true});
+ fs.symlinkSync(sub,h.sub,win?'junction':'dir');
+ notMoved(h,id,reason);
+ assert.deepEqual(content(real),was,id+': the folder behind the linked parent changed');
+}
 const script=(h,scripts=path.join(repo,'scripts'))=>win?
  exec(h,'pwsh',['-NoProfile','-NonInteractive','-File',path.join(scripts,'suliko-setup.ps1'),'-Uninstall']):
  exec(h,'bash',[path.join(scripts,'suliko-setup.sh'),'--uninstall']);
@@ -177,6 +191,27 @@ function macApp(h,signer='pinned'){
  put(path.join(h.dir,'Applications','.suliko-owned-bb-0.49.0-arm64.sha256'),records['MACOS-APP']+'\n');
  return app;
 }
+
+// These two blocks are plain bash, grep and mv, so their refusals also run on Linux.
+test('D295 a linked suliko-ide parent is refused; several leftovers are reported truthfully',{skip:win},()=>{
+ linkedParent(home('posix-parent-linux'),'LINUX-SETUP');
+ linkedParent(home('posix-parent-mac'),'MACOS-SETUP');
+ const h=home('posix-leftovers');
+ put(path.join(h.dir,'Applications','.suliko-owned-bb-0.49.0-arm64.sha256'),records['MACOS-LEFTOVER']+'\n');
+ const dirs=['aaa','zzz'].map(n=>path.join(h.dir,'Applications','.suliko-uninstall.'+n));
+ for(const d of dirs)put(path.join(d,'part'),'part');
+ // Stand-in mv: the last leftover cannot be moved.
+ const bin=path.join(h.dir,'stub-bin');
+ put(path.join(bin,'mv'),'#!/bin/bash\n[[ "$2" = *.zzz ]] && exit 1\nexec /bin/mv "$@"\n');
+ fs.chmodSync(path.join(bin,'mv'),0o700);
+ h.env.PATH=bin+path.delimiter+h.env.PATH;
+ const output=documented(h,'MACOS-LEFTOVER');
+ assert(!fs.existsSync(dirs[0])&&fs.existsSync(dirs[1]),output);
+ assert(output.includes('Not moved: '+dirs[1])&&!output.includes('Nothing was moved.'),output);
+ notMoved(h,'MACOS-LEFTOVER');
+ assert(fs.existsSync(dirs[1]));
+ kept(h);
+});
 
 test('D295 Linux: the documented steps unblock the uninstall and remove only Suliko',{skip:!linux},()=>{
  // A copy of the scripts that differs only in the pinned digest, so a stand-in can be staged.
@@ -331,11 +366,32 @@ if(path.basename(process.execPath)==="Uninstall bb.exe"){fs.rmSync(path.join(pat
   notMoved(h,'WINDOWS-SETUP',' A BB is inside UserSetup.');
   fs.rmSync(path.dirname(own),{recursive:true});
   linkedSetup(home('win-link'),'WINDOWS-SETUP',' The folder is a link.');
+  linkedParent(home('win-parent'),'WINDOWS-SETUP',' The folder is a link.');
+  // A link further up, and a linked Cache folder or parent of it.
+  const up=home('win-up'),movedLocal=path.join(up.dir,'elsewhere','Local');
+  const far=setupFolder(path.join(movedLocal,'SulikoIDE'),'launch-suliko.ps1'),farWas=content(far);
+  fs.rmSync(up.local,{recursive:true,force:true});
+  fs.symlinkSync(movedLocal,up.local,'junction');
+  notMoved(up,'WINDOWS-SETUP',' The folder is a link.');
+  assert.deepEqual(content(far),farWas);
+  for(const name of ['win-cache-link','win-cache-parent']){
+   const c=home(name),real=path.join(c.dir,'elsewhere','suliko');
+   const cache=name==='win-cache-link'?real:path.join(real,'Cache');
+   put(path.join(cache,asset),'changed');
+   put(path.join(cache,'.suliko-managed-'+asset+'.sha256'),records['WINDOWS-INSTALLER']+'\n');
+   const link=name==='win-cache-link'?c.cache:c.sub;
+   fs.rmSync(link,{recursive:true,force:true});fs.mkdirSync(path.dirname(link),{recursive:true});
+   fs.symlinkSync(real,link,'junction');
+   notMoved(c,'WINDOWS-INSTALLER',' The folder is a link.');
+   assert.equal(fs.readFileSync(path.join(cache,asset),'utf8'),'changed');
+  }
   if(session==='False'){
    notMoved(h,'WINDOWS-INSTALLER',noDesktop);notMoved(h,'WINDOWS-SETUP',noDesktop);
    assert.deepEqual(content(folder),was);
    assert.equal(fs.readFileSync(path.join(h.cache,asset),'utf8'),'changed');
    kept(h);
+   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+    'D295 Windows: no desktop session on this runner, Recycle Bin move NOT RUN.\n');
    t.skip('no desktop session: the refusals are checked, the move to the Recycle Bin is NOT RUN');
    return;
   }
