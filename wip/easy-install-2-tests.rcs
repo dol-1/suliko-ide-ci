@@ -1,0 +1,298 @@
+=== scripts/d293-windows-existing-bb-native.test.ps1
+a301 5
+  # The longest name that BB's installer really wrote must fit behind the longest folder that setup accepts.
+  $limit = [int][regex]::Match([IO.File]::ReadAllText($setup), '(?m)^\$installPathLimit = (\d+)').Groups[1].Value
+  $longest = (Get-ChildItem -LiteralPath $target -Recurse -Force | ForEach-Object { $_.FullName.Length - $target.Length - 1 } | Measure-Object -Maximum).Maximum
+  Note "longest name below InstalledBB: $longest characters; setup accepts a folder of $limit"
+  Check ($limit -gt 0 -and $longest -gt 0 -and $limit + 1 + $longest -lt 260) 'the longest path that setup accepts leaves room for all files of BB'
+=== scripts/d293-windows-existing-bb.test.ps1
+a395 9
+Test-Folder 'path-too-long' ('L' * 90) 'the path of your Windows profile folder is too long for the files of BB'
+# -DryRun beside another mode is a wrong argument, and that has its own exit code.
+foreach ($other in @('-Install'), @('-Install', '-AllowUnsignedVerified'), @('-Uninstall'), @('-DownloadVerified'), @('-VerifyFile', 'C:\x')) {
+  $text = & pwsh -NoProfile -NonInteractive -File $setupReal -DryRun @other 2>&1 | Out-String
+  $code = $LASTEXITCODE; $problems = @()
+  if ($code -ne 2) { $problems += "exit-$code" }
+  if (-not ($text -replace '\s', '').Contains('Chooseonlyonemode') -or $text.Contains('SULIKO_PREFLIGHT')) { $problems += 'text' }
+  Add-Result "dry-run-with$($other[0])" $problems
+}
+a429 10
+  function Set-OwnButFor([int]$Index, [string]$Value) {
+    $parts = @((Get-SulikoShell), (Get-SulikoShortcutArguments), (Split-Path (Get-SulikoLauncher) -Parent), (Join-Path $installTarget 'bb.exe'), "Opens BB with Suliko's settings and its own data folder")
+    Initialize-SulikoShortcut
+    # Without a change these are the bytes of an own shortcut, so only the changed part can make it another one.
+    $same = [SulikoShortcut.Link]::Make($parts[0], $parts[1], $parts[2], $parts[3], $parts[4])
+    [IO.File]::WriteAllBytes($links[0], $same)
+    if ((Get-SulikoShortcutState $links[0]) -cne 'own') { throw 'D293 the unchanged shortcut is not recognized' }
+    $parts[$Index] = $Value
+    [IO.File]::WriteAllBytes($links[0], [SulikoShortcut.Link]::Make($parts[0], $parts[1], $parts[2], $parts[3], $parts[4]))
+  }
+d440 2
+a441 2
+      # Suliko's own one, but with one thing changed: its launcher, folder, icon or text.
+      { Set-OwnButFor 1 '-NoProfile -File "C:\another\launch-suliko.ps1"' }, { Set-OwnButFor 2 'C:\' }, { Set-OwnButFor 3 'C:\x.exe' }, { Set-OwnButFor 4 'mine' }) {
+a450 5
+    # A file that appears right before the shortcut is written stays as it is.
+    [IO.File]::WriteAllText($links[0], 'mine')
+    $refused = $false
+    try { Write-NewShortcut $links[0] (New-SulikoShortcutBytes (Get-SulikoShell)) } catch { $refused = $true }
+    if (-not $refused -or [IO.File]::ReadAllText($links[0]) -cne 'mine') { $problems += 'file-replaced' }
+a453 29
+}
+& {
+  # The line that the check gives people for Node.js, with a stand-in for the download.
+  . (Join-Path $PSScriptRoot 'suliko-preflight.ps1')
+  $place = Join-Path $env:RUNNER_TEMP 'd293 node'; $source = Join-Path $env:RUNNER_TEMP 'd293-node-source\node-v22.19.0-win-x64'
+  $zip = Join-Path $env:RUNNER_TEMP 'd293-node.zip'; $folder = Join-Path $place 'suliko-node-22.19.0'
+  New-Item -ItemType Directory -Path $place, $source -Force | Out-Null
+  [IO.File]::WriteAllText((Join-Path $source 'node.exe'), 'stand-in')
+  Compress-Archive -LiteralPath $source -DestinationPath $zip
+  $asked = [Collections.Generic.List[string]]::new()
+  function Invoke-WebRequest([string]$Uri, [string]$OutFile) { $asked.Add($Uri); [IO.File]::Copy($zip, $OutFile) }
+  $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+  $good = (Get-NodeCommand "$sum  node-v22.19.0-win-x64.zip").Replace('$HOME', $place)
+  $bad = (Get-NodeCommand "$('0' * 64)  node-v22.19.0-win-x64.zip").Replace('$HOME', $place)
+  $oldPath = $env:PATH; $problems = @()
+  # Pastes a line; gives whether it stopped with an error.
+  $paste = { param($line) $env:PATH = $oldPath; $asked.Clear(); try { & ([scriptblock]::Create($line)); return $false } catch { return $true } }
+  try {
+    if (-not (& $paste $bad) -or $env:PATH -cne $oldPath -or (Test-Path -LiteralPath $folder)) { $problems += 'another-hash' }
+    New-Item -ItemType Directory -Path $folder | Out-Null; [IO.File]::WriteAllText((Join-Path $folder 'mine.txt'), 'mine')
+    if (-not (& $paste $good) -or $env:PATH -cne $oldPath -or $asked.Count -or @(Get-ChildItem -LiteralPath $folder).Count -ne 1) { $problems += 'existing-folder' }
+    [IO.Directory]::Delete($folder, $true)
+    if ((& $paste $good) -or $env:PATH -cne "$folder;$oldPath" -or ($asked -join ',') -cne 'https://nodejs.org/dist/v22.19.0/node-v22.19.0-win-x64.zip') { $problems += 'first-window' }
+    if (-not (Test-Path -LiteralPath (Join-Path $folder 'node.exe') -PathType Leaf)) { $problems += 'not-unpacked' }
+    if ((& $paste $good) -or $env:PATH -cne "$folder;$oldPath" -or $asked.Count) { $problems += 'next-window' }
+    # Only the download with the other hash is left; the good one cleaned up after itself.
+    if (@(Get-ChildItem -LiteralPath $place -Filter 'suliko-node-new-*').Count -ne 1) { $problems += 'temporary-folder-left' }
+  } finally { $env:PATH = $oldPath }
+  Add-Result 'node-line' $problems
+=== scripts/easy-install.test.mjs
+a11 1
+import {DatabaseSync} from "node:sqlite";
+d14 1
+a14 2
+import {PINNED_LAST_MIGRATION} from "./d112-bb-data-guard.mjs";
+import {DAEMON_PORTS,LOCK_SHA256,SERVER_PORTS,bundleProblems,npmProblems,settingsProblems} from "./setup-preflight.mjs";
+d57 4
+a60 6
+// A file is opened once, and what is open is looked at and read.
+const tree=(d,rel="")=>fs.readdirSync(path.join(d,rel),{withFileTypes:true}).flatMap(x=>{
+ const name=path.join(rel,x.name),at=path.join(d,name),line=(s,rest)=>name+"|"+s.mode+"|"+s.mtimeMs+"|"+rest;
+ if(!x.isFile())return [line(fs.lstatSync(at),x.isSymbolicLink()?fs.readlinkSync(at):""),...(x.isDirectory()?tree(d,name):[])];
+ const fd=fs.openSync(at,"r");try{return [line(fs.fstatSync(fd),sha(fs.readFileSync(fd)))]}finally{fs.closeSync(fd)}
+}).sort();
+a76 4
+// From the signed list of Node.js; node-download-pins.sh compares the scripts with that list on Linux CI.
+const NODE_PINS={"node-v22.19.0-linux-x64.tar.gz":"d36e56998220085782c0ca965f9d51b7726335aed2f5fc7321c6c0ad233aa96d",
+ "node-v22.19.0-darwin-arm64.tar.gz":"c59006db713c770d6ec63ae16cb3edc11f49ee093b5c415d667bb4f436c6526d",
+ "node-v22.19.0-win-x64.zip":"ea3fad0e67a991d8477d8c01344b56e69c676ccb733f065b22436994b1253f86"};
+d87 1
+a87 1
+ const used=new Set([...text("scripts/suliko-preflight.sh").matchAll(/preflight_(?:problem (?:all|plugin|"\$1")|say -) ([a-z-]+)/g)].map(m=>m[1]));
+d89 1
+a89 1
+ const js=[...text("scripts/setup-preflight.mjs").matchAll(/\["~?([a-z]+-[a-z-]+)",/g)].map(m=>m[1]).filter(x=>!x.includes("."));
+d114 1
+a114 1
+ assert.deepEqual(ids(r),["bb-files","bb-redirected","bb-settings-unusable","cache-unusable","candidate-digest","node-other","port-busy","suliko-unfinished"]);
+d137 4
+a140 4
+  const line=/also before an uninstall: (.*)$/m.exec(r.stdout)[1],name="node-v22.19.0-"+(system===mac?"darwin-arm64":"linux-x64");
+  const pin=NODE_PINS[name+".tar.gz"];assert.equal(line.split(pin).length,2);assert.equal(line.split("https://nodejs.org/dist/v22.19.0/"+name+".tar.gz ").length,2);
+  // Run it with a stand-in for curl and its archive: the new Node.js is first in PATH, and the check accepts it.
+  const at=fs.mkdtempSync(path.join(base,"node ")),pack=path.join(at,name,"bin"),tgz=path.join(at,"n.tar.gz"),asked=path.join(at,"asked");fs.mkdirSync(pack,{recursive:true});
+d142 4
+a145 21
+  assert.equal(spawnSync("tar",["-czf",tgz,name],{cwd:at}).status,0);
+  const fake=bin("curl-"+path.basename(at).replaceAll(" ",""),{curl:"#!/bin/sh\necho x >>'"+asked+"'\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && o=\"$2\"; shift; done\n[ -z \"$FAIL\" ] || { printf part >\"$o\"; exit 22; }\ncp '"+tgz+"' \"$o\"\n"});
+  const good=line.replace(pin,sha(fs.readFileSync(tgz))),folder="suliko-node-22.19.0",own=node("v24.1.0");
+  for(const shell of ["bash",...(spawnSync("zsh",["-c",""]).status===0?["zsh"]:[])]){
+   assert.equal(spawnSync(shell,["-nc",line]).status,0);
+   const h=fs.mkdtempSync(path.join(at,"home "));
+   const paste=(text,env={})=>{
+    fs.rmSync(asked,{force:true});
+    const out=spawnSync(shell,["-c",text+"\nnode --version"],{encoding:"utf8",env:{...process.env,HOME:h,PATH:[fake,other,process.env.PATH].join(path.delimiter),...env}});
+    return [out.stdout.trim().split("\n").at(-1),fs.existsSync(asked),fs.readdirSync(h).map(x=>x.replace(/new\..*/,"new"))];
+   };
+   // Whatever fails ends the line: nothing is unpacked, and the user's own Node.js stays in use.
+   assert.deepEqual(paste(line),["v24.1.0",true,["suliko-node-new"]],shell+": another SHA-256");
+   assert.deepEqual(fs.readdirSync(path.join(h,fs.readdirSync(h)[0])),[name+".tar.gz"]);fs.rmSync(path.join(h,fs.readdirSync(h)[0]),{recursive:true});
+   assert.deepEqual(paste(good,{FAIL:"1"}),["v24.1.0",true,["suliko-node-new"]],shell+": the download breaks off");fs.rmSync(path.join(h,fs.readdirSync(h)[0]),{recursive:true});
+   put(h,folder+"/bin/mine","mine");
+   assert.deepEqual(paste(good),["v24.1.0",false,[folder]],shell+": a folder of that name is there");
+   assert.deepEqual(names(path.join(h,folder)),["bin","bin/mine"]);fs.rmSync(path.join(h,folder),{recursive:true});
+   assert.deepEqual(paste(good),["v22.19.0",true,[folder]],shell);
+   assert.deepEqual(paste(good),["v22.19.0",false,[folder]],shell+": another window");
+  }
+d151 1
+a151 1
+ assert.equal(r.status,0,r.stdout);assert.deepEqual(ids(r),["node-missing","suliko-unfinished"]);
+a183 5
+ "env.json with an address for everyone":[h=>put(h,sub+"UserData/env.json",'{"env":{"BB_SERVER_BIND_HOST":"0.0.0.0"}}'),"bb-server-redirected","bb-redirected"],
+ "env.json with another port":[h=>put(h,sub+"UserData/env.json",'{"env":{"BB_SERVER_PORT":"1"}}'),"bb-server-redirected","bb-redirected"],
+ "env.json with another daemon port":[h=>put(h,sub+"UserData/env.json",'{"env":{"BB_HOST_DAEMON_PORT":"1"}}'),"bb-server-redirected","bb-redirected"],
+ "BB is running":[h=>record(h,{}),"bb-still-running","bb-running"],
+ "BB is running, and its settings are wrong":[h=>{record(h,{});put(h,sub+"UserData/env.json",'{"env":{"BB_CLI":"/x"}}')},"bb-server-redirected",["bb-redirected","bb-running"]],
+d185 1
+a185 2
+ "an earlier plugin setup":[h=>put(h,sub+"UserSetup/.suliko-owned-v1","x"),"existing-provision-root-refused","suliko-installed"],
+ "an earlier plugin setup that did not finish":[h=>fs.mkdirSync(path.join(h,sub+"UserSetup"),{recursive:true}),"existing-provision-root-refused","suliko-unfinished"],
+a189 11
+Object.assign(refusals,{
+ "the right address and ports":[h=>put(h,sub+"UserData/env.json",JSON.stringify({env:{BB_SERVER_BIND_HOST:"127.0.0.1",BB_SERVER_PORT:SERVER_PORTS[process.platform],BB_HOST_DAEMON_PORT:DAEMON_PORTS[process.platform]}})),"published-npm-install",null],
+ "a record of a BB that is gone":[h=>record(h,{pid:spawnSync(process.execPath,["-e",""]).pid}),"published-npm-install",null],
+ "a record whose number another program has":[h=>record(h,{entryPath:"/x/no-such-program.js"}),"published-npm-install",null],
+ "a record from before the computer was started":[h=>record(h,{startedAt:new Date(Date.now()-os.uptime()*1000-3600000).toISOString()}),"published-npm-install",null],
+});
+// What BB leaves in its data while it runs. The stand-in for BB is a program with BB's file name in its command line.
+let running;
+const record=(h,change)=>put(h,sub+"UserData/bb-app-runtime.json",JSON.stringify({entryPath:"/x/easy-install-bb-app.js",surface:"desktop",version:"0.49.0",
+ serverUrl:"http://127.0.0.1:1",startedAt:new Date().toISOString(),pid:running.pid,...change}));
+const noNet=win?"":bin("no-net",{curl:"#!/bin/sh\necho EASY-DOWNLOAD >&2\nexit 1\n"});
+a192 1
+ running=spawn(process.execPath,["-e","setInterval(()=>{},1e9)","/x/easy-install-bb-app.js"],{stdio:"ignore",...(root?{uid:65534,gid:65534}:{})});t.after(()=>running.kill());
+d198 1
+a198 6
+  assert.deepEqual(ids(r),id?[id].flat():[],name);
+  // The complete install command, in the same folder and before anything is downloaded.
+  const before=tree(checked),all=run(checked,["--install",...full.slice(1)],{bins:[noNet,...bins]});
+  assert.notEqual(all.status,0,name);assert.equal(all.stderr.includes("EASY-DOWNLOAD"),!id,name+": "+all.stderr);
+  if(id)assert.deepEqual(tree(checked),before,name);
+  if(id&&category)assert.ok(all.stderr.includes("D165_SAFE_PROVISION_CAUSE="+category+" "),name+": "+all.stderr);
+d207 1
+a207 1
+  else{if(category)assert.equal(got,category,name);assert.ok(name.startsWith("an earlier plugin setup")||!fs.existsSync(path.join(real,sub,"UserSetup")),name)}
+a216 1
+ assert.deepEqual(DAEMON_PORTS,{win32:wd,darwin:md,linux:ld});
+a217 3
+ // As in SHASUMS256.txt, so that CI can look for the complete line.
+ const pins=[...(sh+ps).matchAll(/'([0-9a-f]{64})  (node-v22[\w.-]+)'/g)].map(m=>[m[2],m[1]]);
+ assert.deepEqual(pins,Object.entries(NODE_PINS));
+a251 92
+// BB's data as a newer BB leaves it; with open=true also as after a crash, when the check needs a private copy.
+function newerData(folder,open=false){
+ fs.mkdirSync(folder,{recursive:true});const work=fs.mkdtempSync(path.join(base,"db-")),file=path.join(work,"bb.db"),db=new DatabaseSync(file);
+ if(open)db.exec("PRAGMA journal_mode=WAL");
+ db.exec("CREATE TABLE __drizzle_migrations(id SERIAL PRIMARY KEY,hash text NOT NULL,created_at numeric)");
+ db.prepare("INSERT INTO __drizzle_migrations(hash,created_at) VALUES('x',?)").run(PINNED_LAST_MIGRATION+1);
+ for(const x of fs.readdirSync(work))if(!x.endsWith("-shm"))fs.copyFileSync(path.join(work,x),path.join(folder,x));
+ db.close();
+}
+const staged=h=>{
+ put(h,sub+".suliko-owned-stage-bb-x86_64.AppImage.sha256","SULIKO-IDE-STAGE-v2 bb-x86_64.AppImage bb-0.49.0-x86_64.AppImage 8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770\n");
+ put(h,sub+"bb-x86_64.AppImage","updated by BB itself");
+};
+test("Linux with BB in place: Suliko's own data is still checked, as in the installation; BB's own folder is not",posix,()=>{
+ const h=newHome();staged(h);newerData(path.join(h,sub,"UserData"));
+ const r=check(h);assert.equal(r.status,4,r.stdout);assert.deepEqual(ids(r),["bb-data"]);assert.match(r.stdout,/a newer version of BB has already used the BB data/);
+ const all=run(h,["--install",...full.slice(1)],{bins:[noNet,ok,linux]});
+ assert.notEqual(all.status,0);assert.match(all.stderr,/a newer version of BB has already used the BB data/);
+ const own=newHome();staged(own);newerData(path.join(own,".bb"));
+ assert.deepEqual(ids(check(own,["--dry-run"])),[]);
+ const none=newHome();newerData(path.join(none,".bb"));assert.deepEqual(ids(check(none,["--dry-run"])),["bb-data"]);
+});
+test("Linux with BB in place: setup downloads nothing, so neither a broken download nor a missing curl is a problem",posix,()=>{
+ const broken=h=>put(h,".cache/suliko-ide/bb-0.49.0-x86_64.AppImage","not BB");
+ let h=newHome();broken(h);assert.deepEqual(ids(check(h)),["cache-unusable"]);
+ staged(h);assert.deepEqual(ids(check(h)),[]);
+ h=newHome();broken(h);
+ // The same under the older name; the stage script itself says that this one is not BB.
+ put(h,sub+"bb-0.49.0-x86_64.AppImage","x");assert.deepEqual(ids(check(h)),["bb-files"]);
+ if(process.platform!=="linux")return;
+ // Every program of this computer except curl.
+ const few=path.join(base,"bin-without-curl");fs.mkdirSync(few);
+ for(const d of ["/usr/local/bin","/usr/bin","/bin"])for(const f of fs.existsSync(d)?fs.readdirSync(d):[])
+  if(f!=="curl")try{fs.symlinkSync(path.join(d,f),path.join(few,f))}catch{}
+ const env={PATH:[ok,linux,few].join(path.delimiter)};
+ h=newHome();let r=check(h,full,{env});assert.deepEqual(ids(r),["tool-missing"]);assert.match(r.stdout,/was not found: curl/);
+ staged(h);assert.deepEqual(ids(check(h,full,{env})),[]);
+});
+test("a folder that the account cannot write to is named, and the given command corrects it",posix,()=>{
+ // For a test process that is root, setup runs as nobody, and these folders belong to nobody as well.
+ const sudo=bin("sudo",{sudo:"#!/bin/sh\nexec \"$@\"\n"});
+ for(const [system,place,want] of [[linux,".cache","~/.cache"],[linux,".local","~/.local"],[linux,".local/share","~/.local/share"],[linux,".cache/suliko-ide","~/.cache/suliko-ide"],
+  [linux,sub+"UserData","~/"+sub+"UserData"],[linux,".local/bin","~/.local/bin"],[linux,".npm","~/.npm"],[mac,"Applications","~/Applications"],[mac,".local/share/suliko-ide","~/.local/share/suliko-ide"],[linux,"","~"]]){
+  const h=newHome(),at=path.join(h,place),bins=[sudo,ok,system];fs.mkdirSync(at,{recursive:true});fs.chmodSync(at,0o555);
+  try{
+   const r=check(h,full,{bins});
+   assert.equal(r.status,4,place);assert.deepEqual([...new Set(ids(r))],["folder-not-writable"],place+r.stdout);
+   assert.deepEqual([...r.stdout.matchAll(/cannot write to this folder, and setup needs that: (.*)$/gm)].map(m=>m[1]),[want],place);
+   const line=/when you are asked: (.*)$/m.exec(r.stdout)[1];
+   assert.equal(spawnSync("bash",["-c",line],{encoding:"utf8",env:{...process.env,HOME:h,PATH:[sudo,process.env.PATH].join(path.delimiter)},...(root?{uid:65534,gid:65534}:{})}).stderr,"");
+   assert.deepEqual(ids(check(h,full,{bins})),[],place);
+  }finally{fs.chmodSync(at,0o755)}
+ }
+ // What setup does not have to write to is not named.
+ const h=newHome();staged(h);put(h,".local/bin/suliko-bb-desktop","mine");fs.mkdirSync(path.join(h,".cache"));
+ for(const d of [".cache",".local/bin"])fs.chmodSync(path.join(h,d),0o555);
+ try{assert.deepEqual(ids(check(h)),["bb-files"])}finally{for(const d of [".cache",".local/bin"])fs.chmodSync(path.join(h,d),0o755)}
+});
+for(const [signal,code] of [["SIGINT",130],["SIGTERM",143],["SIGHUP",129]])
+test(signal+" during the check leaves no copy of BB's database behind",posix,async()=>{
+ const h=newHome(),t=path.join(h,"t");fs.mkdirSync(t);newerData(path.join(h,sub,"UserData"),true);
+ // Stands in for a check that is stopped right after it copied the database.
+ const slow=bin("slow",{node:"#!/bin/sh\n[ \"$1\" = --version ] && { echo v22.19.0; exit 0; }\ncase \"$1\" in *d112-bb-data-guard.mjs) ;; *) exit 1;; esac\n[ \"$2\" = user-data ] || exit 0\n"+
+  "d=\"${3:-$(mktemp -d \"$TMPDIR/suliko-d112-1-XXXXXX\")}\"\ncp \"$HOME/"+sub+"UserData/bb.db\" \"$d/bb.db\"\ntouch \"$TMPDIR/ready\"\nexec sleep 30\n"});
+ if(root)spawnSync("chown",["-Rh","65534:65534",h]);
+ const p=spawn("bash",[path.join(bundle,"scripts","suliko-setup.sh"),...full],{cwd:base,detached:true,stdio:"ignore",
+  env:{...process.env,HOME:h,TMPDIR:t,PATH:[slow,linux,process.env.PATH].join(path.delimiter)},...(root?{uid:65534,gid:65534}:{})});
+ const ended=new Promise(good=>p.once("close",good));
+ for(let i=0;i<400&&!fs.existsSync(path.join(t,"ready"));i++)await new Promise(good=>setTimeout(good,50));
+ assert.equal(fs.readdirSync(t).filter(x=>x.startsWith("suliko-d112")).length,1);
+ process.kill(-p.pid,signal);
+ assert.equal(await ended,code);assert.deepEqual(fs.readdirSync(t),["ready"]);
+});
+test("a check that ends normally leaves no copy either",posix,()=>{
+ const h=newHome(),t=path.join(h,"t");fs.mkdirSync(t);newerData(path.join(h,sub,"UserData"),true);
+ const r=run(h,full,{env:{TMPDIR:t}});assert.deepEqual(ids(r),["bb-data"]);assert.deepEqual(fs.readdirSync(t),[]);
+});
+test("a script of the bundle that is damaged, cut off or empty is named once, and the check never says that all is well",posix,()=>{
+ for(const [file,name,...damage] of [["d112-bb-data-guard.mjs","scripts/d112-bb-data-guard.mjs",()=>"",()=>"throw 1",s=>s.slice(0,s.indexOf("// CLI: node d112")),s=>s.slice(0,s.length/2|0)],
+  ["d165-user-provision.mjs","scripts/d165-user-provision.mjs",()=>"",()=>"throw 1",s=>s.slice(0,s.length/2|0)],["setup-preflight.mjs","scripts",()=>"",s=>s.slice(0,s.length/2|0)]]){
+  const at=path.join(bundle,"scripts",file),whole=fs.readFileSync(at,"utf8");
+  try{
+   for(const [i,make] of damage.entries()){
+    fs.writeFileSync(at,make(whole));
+    const r=check(newHome());assert.equal(r.status,4,file+i+r.stdout);assert.deepEqual(ids(r),["bundle-damaged"],file+i);
+    assert.ok(r.stdout.includes("missing or changed: "+name+"\n"),r.stdout);assert.doesNotMatch(r.stdout,/No problem was found/);
+   }
+  }finally{fs.writeFileSync(at,whole)}
+ }
+ assert.deepEqual(ids(check(newHome())),[]);
+});
+
+a301 11
+test("the entry is recognized and removed on a computer without cmp, and one with a zero byte more is not Suliko's",posix,()=>{
+ const poor=bin("no-cmp",{cmp:none});
+ for(const [system,bins] of [["linux",[ok,linux]],["mac",[ok,mac]]]){
+  const h=newHome(),call=what=>shortcut(h,system,'PATH="'+poor+':$PATH"; '+what);fs.mkdirSync(path.join(h,"Applications"));
+  const at=path.join(h,entry[system]);
+  call("shortcut_install");assert.equal(call("shortcut_state").stdout,"own");
+  assert.equal(run(h,["--uninstall"],{bins:[poor,...bins]}).status,0);assert.ok(!fs.existsSync(at),system);
+  call("shortcut_install");fs.appendFileSync(system==="mac"?path.join(at,"Contents/Info.plist"):at,"\0");
+  assert.equal(call("shortcut_state").stdout,"foreign",system);
+ }
+});
+a350 21
+});
+test("Windows: the line for Node.js checks the pinned SHA-256 before it unpacks, replaces nothing, and is one block that any failure ends",()=>{
+ const ps=text("scripts/suliko-preflight.ps1"),from=ps.indexOf("function Get-NodeCommand"),line=ps.slice(from,ps.indexOf("\n}",from));
+ const at=x=>{const i=line.indexOf(x);assert.ok(i>0,x);return i};
+ const order=['\'& { $ErrorActionPreference = "Stop";',"New-Item -ItemType Directory","Invoke-WebRequest https://nodejs.org/dist/v22.19.0/$file","Get-FileHash","-ne `\"$sum`\") { throw","Expand-Archive","-ErrorAction Stop","[IO.Directory]::Move(","$env:PATH ="].map(at);
+ assert.deepEqual(order,[...order].sort((a,b)=>a-b));assert.doesNotMatch(line,/-Force|suliko-node"/);
+ assert.ok(ps.includes("Add-Problem 'plugin' 'node-other' (Get-NodeCommand '"+NODE_PINS["node-v22.19.0-win-x64.zip"]+"  node-v22.19.0-win-x64.zip')"));
+});
+test("Windows: a shortcut is Suliko's only if all that it holds is the same, and writing it never replaces a file",()=>{
+ const ps=text("scripts/suliko-shortcut.ps1");
+ for(const get of ["GetPath","GetArguments","GetWorkingDirectory","GetIconLocation","GetDescription","GetShowCmd","GetHotkey"])assert.match(ps,new RegExp("^\\s+shell\\."+get+"\\(","m"),get);
+ assert.match(ps,/\(\$found -join "`n"\) -ceq \(\$right -join "`n"\)/);
+ assert.doesNotMatch(ps,/IPersistFile|WriteAll/);assert.equal(ps.match(/\[IO\.FileMode\]::\w+/g).join(),"[IO.FileMode]::CreateNew");
+});
+test("Windows: -DryRun together with another mode ends with 2 before anything else, and a path that is too long stops before any change",()=>{
+ const setup=text("scripts/suliko-setup.ps1"),at=x=>{const i=setup.indexOf(x);assert.ok(i>0,x);return i};
+ const both=at("if ($DryRun -and -not $Help -and ($DownloadVerified -or $Install -or $Uninstall -or");
+ assert.match(setup.slice(both,both+900),/^[^}]*\n  exit 2\n\}/);assert.ok(both<at("if ($Help) {")&&both<at("throw 'Choose only one mode'"));
+ const long=at("  if ($installTarget.Length -gt $installPathLimit) {\n");
+ assert.ok(long<at("--check-install")&&long<at("& $PSCommandPath -DownloadVerified"));
+ assert.ok(text("scripts/suliko-preflight.ps1").includes("if ($installTarget.Length -gt $installPathLimit) { Add-Problem 'all' 'path-too-long' }"));
