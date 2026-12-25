@@ -59,6 +59,11 @@ const stageProblems = {
   "plugin-list": problemText("BB-ის პლაგინების სია ვერ ამოიცნო.", "BB's plugin list was not understood.", startStep),
   unclassified: problemText("შემოწმება ვერ დასრულდა.", "The check could not finish.", startStep),
 };
+const savedSettingProblem = problemText(
+  "Suliko-ს UserData საქაღალდეში შენახული პარამეტრი ვერ იკითხება ან BB-ის ბრძანებებს სხვაგან აგზავნის. არაფერი შემოწმებულა.",
+  "A saved setting in Suliko's UserData folder cannot be read or sends BB commands elsewhere. Nothing was checked.",
+  { ka: "დახურეთ BB, UserData საქაღალდეში config.json-იდან წაშალეთ serverUrl, env.json-იდან კი BB_SERVER_URL, BB_CLI და BB_DATA_DIR, და ხელახლა შეამოწმეთ.",
+    en: "Quit BB, then in the UserData folder remove serverUrl from config.json, and BB_SERVER_URL, BB_CLI and BB_DATA_DIR from env.json, and check again." });
 function reportProblems(report) {
   const found = [];
   if (!report.controls.hardenedProfile) found.push(problemText("ტელემეტრიის გამორთვა შენახული არ არის.", "Telemetry is not saved as off.", reinstallStep));
@@ -76,12 +81,15 @@ function reportProblems(report) {
   if (report.bbVersion === "unknown") found.push(problemText("BB-ის ვერსია ვერ დადგინდა.", "The BB version could not be read.", reinstallStep));
   return found;
 }
-function summarize(problems) {
+// Without a version that is on the tested list, "everything is fine" would claim too much.
+function summarize(problems, versionTested = false) {
   const block = (language, title) => title + "\n" + problems.map(p =>
     "- " + p[language] + "\n  " + (language === "ka" ? "შემდეგი ნაბიჯი: " : "Next step: ") + p.step[language] + "\n").join("");
   process.stderr.write("\n" + (problems.length
     ? block("ka", "Suliko Doctor: ნაპოვნია პრობლემა.") + "\n" + block("en", "Suliko Doctor: a problem was found.")
-    : "Suliko Doctor: ყველაფერი წესრიგშია. თქვენ არაფერი გჭირდებათ.\nSuliko Doctor: everything is fine. You do not need to do anything.\n"));
+    : versionTested ? "Suliko Doctor: ყველაფერი წესრიგშია. თქვენ არაფერი გჭირდებათ.\nSuliko Doctor: everything is fine. You do not need to do anything.\n"
+    : "Suliko Doctor: პრობლემა არ მოიძებნა, მაგრამ BB-ის ვერსია ვერ დადასტურდა როგორც შემოწმებული. იხილეთ გაფრთხილება ზემოთ.\n" +
+      "Suliko Doctor: no problem was found, but the BB version was not confirmed as tested. See the warning above.\n"));
 }
 function inspect(source, running) {
   // Construct ALL output from a constant-key allowlist. Never serialize source or errors.
@@ -145,7 +153,7 @@ function main(args) {
       process.stderr.write("D198_SAFE_STAGE="+stage+"; no private state was printed.\n");
       // A newer BB can be what broke a later probe step, so still name it.
       if (err?.safeRunningBbVersion !== undefined) warnBbCompat(bbCompat(numericVersion(err.safeRunningBbVersion)));
-      summarize([stageProblems[stage]]);
+      summarize([err?.safeReason === "saved-setting" ? savedSettingProblem : stageProblems[stage]]);
       return 1;
     }
     const serialized = JSON.stringify(report, null, 2) + "\n";
@@ -158,7 +166,7 @@ function main(args) {
       }
     }
     process.stdout.write(serialized);
-    summarize(reportProblems(report));
+    summarize(reportProblems(report), report.bbCompat.status === "tested");
     return report.status === "live-owned-bb-pass" ? 0 : 1;
   }
   if (args.length !== 2 && args.length !== 4) {

@@ -8,6 +8,8 @@ Run `node scripts/suliko-doctor.mjs --fixture synthetic.json [--bundle new-repor
 
 After a finished setup (its marker file exists in `UserSetup`), start BB with the Suliko launcher and run `node scripts/suliko-doctor.mjs --live`. No environment variables are needed: the data folder comes from Suliko's own layout, the server port from the `bb-app-runtime.json` record in that folder (the launcher sets no port, so it is BB's default 38886, not the port setup used), and the daemon port from BB's own `/api/v1/system/config`. The doctor continues only if that answer names Suliko's `UserData` folder. A `BB_*` variable that is set must match. Telemetry counts as off only when `UserData/env.json` saves it so (or, with nothing saved, `BB_TELEMETRY=false` is set). Stdout stays the JSON report; a short Georgian and English summary with one next step per problem goes to stderr.
 
+A `serverUrl` in `UserData/config.json`, or a `BB_SERVER_URL`, `BB_CLI` or `BB_DATA_DIR` in `UserData/env.json`, that points anywhere else (or a file there that cannot be read) stops the check as `foreign-bb`, as setup refuses it. The BB command itself runs with an empty private `BB_DATA_DIR` that is removed afterwards, so it reads no saved settings. "Everything is fine" is said only when the running BB version is on the tested list.
+
 Without the marker all five variables are required, as before.
 
 ## Untested BB version: a warning, not a block (suliko-ide #112)

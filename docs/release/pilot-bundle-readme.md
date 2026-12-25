@@ -56,65 +56,33 @@ If setup stops, follow only the step that its message gives. Uninstall keeps you
 
 ### Check the installation (doctor)
 
-The doctor only reads. It needs Node.js 22.19.0, the five settings below with exactly these values for your own account, and a running Suliko BB that listens on those two ports; it also uses `ss` on Linux, `lsof` on macOS and `pwsh` on Windows. Quit BB first. It passes when it prints `"status": "live-owned-bb-pass"`. `D198_SAFE_STAGE=native-loopback` or `port-contract` means that BB is not seen on those ports. The doctor has not been tested with BB started this way, so tell us if it fails.
+The doctor only reads. It needs Node.js 22.19.0, a finished setup and a running Suliko BB; it also uses `ss` on Linux, `lsof` on macOS and `pwsh` on Windows. You do not need to set any variables. Quit every BB window first, start BB with the Suliko launcher, and run the doctor. It passes when it prints `"status": "live-owned-bb-pass"`. A short summary in Georgian and English names the next step for each problem; `D198_SAFE_STAGE=...` says where the check stopped. If it fails, tell us that line.
 
-#### Linux
+#### Linux and macOS
 
-First terminal, in any folder: set the values and start BB.
+First terminal, in any folder: start BB.
 
 ```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38906 BB_HOST_DAEMON_PORT=38907
 bash "$HOME/.local/share/suliko-ide/UserSetup/launch-suliko.sh"
 ```
 
-Second terminal, in this folder: set the same values and run the doctor.
+Second terminal, in this folder: run the doctor.
 
 ```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38906 BB_HOST_DAEMON_PORT=38907
-node scripts/suliko-doctor.mjs --live
-```
-
-#### macOS
-
-First terminal, in any folder: set the values and start BB.
-
-```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38914 BB_HOST_DAEMON_PORT=38915
-bash "$HOME/.local/share/suliko-ide/UserSetup/launch-suliko.sh"
-```
-
-Second terminal, in this folder: set the same values and run the doctor.
-
-```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38914 BB_HOST_DAEMON_PORT=38915
 node scripts/suliko-doctor.mjs --live
 ```
 
 #### Windows
 
-First terminal, in any folder: set the values and start BB.
+First terminal, in any folder: start BB.
 
 ```powershell
-$env:BB_DATA_DIR = "$env:LOCALAPPDATA\SulikoIDE\UserData"
-$env:BB_SERVER_BIND_HOST = '127.0.0.1'; $env:BB_TELEMETRY = 'false'
-$env:BB_SERVER_PORT = '38895'; $env:BB_HOST_DAEMON_PORT = '38896'
 pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"
 ```
 
-Second terminal, in this folder: set the same values and run the doctor.
+Second terminal, in this folder: run the doctor.
 
 ```powershell
-$env:BB_DATA_DIR = "$env:LOCALAPPDATA\SulikoIDE\UserData"
-$env:BB_SERVER_BIND_HOST = '127.0.0.1'; $env:BB_TELEMETRY = 'false'
-$env:BB_SERVER_PORT = '38895'; $env:BB_HOST_DAEMON_PORT = '38896'
 node scripts/suliko-doctor.mjs --live
 ```
 
@@ -172,64 +140,32 @@ pwsh -NoProfile -File scripts\suliko-setup.ps1 -Uninstall
 
 ### დაყენების შემოწმება (doctor)
 
-doctor მხოლოდ კითხულობს. მას სჭირდება Node.js 22.19.0, ქვემოთ მოცემული ხუთი პარამეტრი ზუსტად ამ მნიშვნელობებით თქვენივე ანგარიშისთვის და გაშვებული Suliko BB, რომელიც ამ ორ პორტზე უსმენს; ასევე იყენებს `ss`-ს Linux-ზე, `lsof`-ს macOS-ზე და `pwsh`-ს Windows-ზე. ჯერ დახურეთ BB. შემოწმება გავლილია, თუ დაწერს `"status": "live-owned-bb-pass"`. `D198_SAFE_STAGE=native-loopback` ან `port-contract` ნიშნავს, რომ BB ამ პორტებზე არ ჩანს. ამ გზით გაშვებულ BB-ზე doctor ჯერ არ შემოწმებულა, ამიტომ თუ ვერ გავიდა, შეგვატყობინეთ.
+doctor მხოლოდ კითხულობს. მას სჭირდება Node.js 22.19.0, დასრულებული დაყენება და გაშვებული Suliko BB; ასევე იყენებს `ss`-ს Linux-ზე, `lsof`-ს macOS-ზე და `pwsh`-ს Windows-ზე. ცვლადების დაყენება არ გჭირდებათ. ჯერ BB-ის ყველა ფანჯარა დახურეთ, BB Suliko-ს გამშვებით გახსენით და doctor გაუშვით. შემოწმება გავლილია, თუ დაწერს `"status": "live-owned-bb-pass"`. მოკლე შეჯამება ქართულად და ინგლისურად თითო პრობლემაზე შემდეგ ნაბიჯს ასახელებს; `D198_SAFE_STAGE=...` აჩვენებს, სად გაჩერდა შემოწმება. თუ ვერ გავიდა, ეს სტრიქონი შეგვატყობინეთ.
 
-#### Linux
+#### Linux და macOS
 
-პირველი ტერმინალი, ნებისმიერ საქაღალდეში: დააყენეთ მნიშვნელობები და გაუშვით BB.
+პირველი ტერმინალი, ნებისმიერ საქაღალდეში: გაუშვით BB.
 
 ```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38906 BB_HOST_DAEMON_PORT=38907
 bash "$HOME/.local/share/suliko-ide/UserSetup/launch-suliko.sh"
 ```
 
-მეორე ტერმინალი, ამ საქაღალდეში: დააყენეთ იგივე მნიშვნელობები და გაუშვით doctor.
+მეორე ტერმინალი, ამ საქაღალდეში: გაუშვით doctor.
 
 ```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38906 BB_HOST_DAEMON_PORT=38907
-node scripts/suliko-doctor.mjs --live
-```
-
-#### macOS
-
-პირველი ტერმინალი, ნებისმიერ საქაღალდეში: დააყენეთ მნიშვნელობები და გაუშვით BB.
-
-```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38914 BB_HOST_DAEMON_PORT=38915
-bash "$HOME/.local/share/suliko-ide/UserSetup/launch-suliko.sh"
-```
-
-მეორე ტერმინალი, ამ საქაღალდეში: დააყენეთ იგივე მნიშვნელობები და გაუშვით doctor.
-
-```bash
-export BB_DATA_DIR="$HOME/.local/share/suliko-ide/UserData"
-export BB_SERVER_BIND_HOST=127.0.0.1 BB_TELEMETRY=false
-export BB_SERVER_PORT=38914 BB_HOST_DAEMON_PORT=38915
 node scripts/suliko-doctor.mjs --live
 ```
 
 #### Windows
 
-პირველი ტერმინალი, ნებისმიერ საქაღალდეში: დააყენეთ მნიშვნელობები და გაუშვით BB.
+პირველი ტერმინალი, ნებისმიერ საქაღალდეში: გაუშვით BB.
 
 ```powershell
-$env:BB_DATA_DIR = "$env:LOCALAPPDATA\SulikoIDE\UserData"
-$env:BB_SERVER_BIND_HOST = '127.0.0.1'; $env:BB_TELEMETRY = 'false'
-$env:BB_SERVER_PORT = '38895'; $env:BB_HOST_DAEMON_PORT = '38896'
 pwsh -NoProfile -File "$env:LOCALAPPDATA\SulikoIDE\UserSetup\launch-suliko.ps1"
 ```
 
-მეორე ტერმინალი, ამ საქაღალდეში: დააყენეთ იგივე მნიშვნელობები და გაუშვით doctor.
+მეორე ტერმინალი, ამ საქაღალდეში: გაუშვით doctor.
 
 ```powershell
-$env:BB_DATA_DIR = "$env:LOCALAPPDATA\SulikoIDE\UserData"
-$env:BB_SERVER_BIND_HOST = '127.0.0.1'; $env:BB_TELEMETRY = 'false'
-$env:BB_SERVER_PORT = '38895'; $env:BB_HOST_DAEMON_PORT = '38896'
 node scripts/suliko-doctor.mjs --live
 ```

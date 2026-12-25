@@ -238,13 +238,21 @@ test("the doctor of the unpacked bundle passes as the README says, with no repos
  fs.writeFileSync(path.join(pkg,"bb.js"),"console.log("+JSON.stringify(JSON.stringify({plugins:rows}))+")");
  const readme=readBundle(subject).members.get("README.md").toString("utf8");
  const block=[...readme.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)].find(m=>m[1]===(win?"powershell":"bash")&&m[2].includes("suliko-doctor.mjs"))[2];
- for(const port of [...block.matchAll(/_PORT\W+(\d+)/g)].map(m=>+m[1])){
-  const server=http.createServer((q,r)=>r.end('{"currentVersion":"0.49.0"}'));
-  await new Promise((ok,no)=>server.once("error",no).listen(port,"127.0.0.1",ok));
+ // What a finished setup and a started BB leave behind: the marker, the runtime record, the saved
+ // telemetry choice and a server that names Suliko's data folder and its daemon port.
+ const data=path.join(sub,"UserData"),listen=async handler=>{
+  const server=http.createServer(handler);
+  await new Promise((ok,no)=>server.once("error",no).listen(0,"127.0.0.1",ok));
   t.after(()=>{server.closeAllConnections();server.close()});
- }
+  return server.address().port;
+ };
+ const daemon=await listen((q,r)=>r.end());
+ const port=await listen((q,r)=>r.end(JSON.stringify({currentVersion:"0.49.0",dataDir:data,hostDaemonPort:daemon})));
+ fs.writeFileSync(path.join(sub,"UserSetup",".suliko-owned-v1"),"SULIKO-IDE-OWN-PROVISION-v1 "+"a".repeat(64)+"\n");
+ fs.writeFileSync(path.join(data,"bb-app-runtime.json"),JSON.stringify({serverUrl:"http://127.0.0.1:"+port}));
+ fs.writeFileSync(path.join(data,"env.json"),JSON.stringify({env:{BB_TELEMETRY:"false"}}));
  const [command,args]=win?["pwsh",["-NoProfile","-NonInteractive","-Command",block]]:["bash",["-c",block]];
- // Every BB_ setting comes from the README block, none from this process.
+ // The README sets no BB_ variable, and none comes from this process.
  const clean=Object.fromEntries(Object.entries(env({HOME:b.home,LOCALAPPDATA:b.home,PATH:path.dirname(process.execPath)+path.delimiter+process.env.PATH})).filter(([k])=>!k.startsWith("BB_")));
  const child=spawn(command,args,{cwd:b.dir,env:clean});
  let out="",err="";child.stdout.on("data",d=>out+=d);child.stderr.on("data",d=>err+=d);
