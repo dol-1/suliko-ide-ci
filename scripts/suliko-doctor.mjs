@@ -77,7 +77,8 @@ function main(args) {
     let report;
     try {
       const live = collectOwnedLiveDoctor();
-      report = inspect(live, live.runningBbVersion);
+      // Never fall back to the CLI version: no running version means "unknown".
+      report = inspect(live, live.runningBbVersion ?? "unknown");
       warnBbCompat(report.bbCompat);
       report.schema = "suliko-doctor-live-v1";
       report.evidence = "user-owned-cli-plus-native-os-readonly-not-remote";

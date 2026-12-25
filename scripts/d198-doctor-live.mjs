@@ -16,9 +16,9 @@ const nonlink=(p,dir=false)=>{
  if(v.isSymbolicLink()||(dir?!v.isDirectory():!v.isFile()))fail();
  return v;
 };
-const run=(exe,args,cwd,max=400000)=>{
+const run=(exe,args,cwd,max=400000,timeout=30000)=>{
  const out=spawnSync(exe,args,{cwd,env:process.env,encoding:'utf8',
-   windowsHide:true,timeout:30000,stdio:['ignore','pipe','pipe'],maxBuffer:max});
+   windowsHide:true,timeout,stdio:['ignore','pipe','pipe'],maxBuffer:max});
  if(out.error||out.status!==0||typeof out.stdout!=='string'||out.stdout.length>max)fail();
  return out.stdout; // never printed, parsed to an exact whitelist only
 };
@@ -29,7 +29,8 @@ const versionProbe="fetch('http://127.0.0.1:'+process.argv[1]+'/api/v1/system/ve
  ".then(j=>{const v=j?.currentVersion;if(typeof v==='string'&&v.length<=64)process.stdout.write(v)},()=>{})";
 export function runningBbVersion(port){
  try{
-  const out=run(process.execPath,['-e',versionProbe,String(port)],process.cwd(),64);
+  // Its own limit: the fetch signal does not reliably end a response body that never ends.
+  const out=run(process.execPath,['-e',versionProbe,String(port)],process.cwd(),64,12000);
   return /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(out)?out:'unknown';
  }catch{return 'unknown'}
 }

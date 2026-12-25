@@ -101,6 +101,68 @@ test("running version probe keeps only a plain x.y.z from the loopback server", 
     odd.kill();
   }
 });
+import { chmodSync, mkdirSync } from "node:fs";
+import { createServer } from "node:net";
+test("a version answer whose body never ends is given up after its own limit", { timeout: 60000 }, async () => {
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.write('{'));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = await new Promise(resolve => server.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const started = Date.now();
+    assert.equal(runningBbVersion(port), "unknown");
+    const took = Date.now() - started;
+    assert.ok(took < 22000, "took " + took + " ms");
+  } finally {
+    server.kill();
+  }
+});
+// The real --live collector on a synthetic owned install: the CLI is 0.49.0, the running server is not.
+test("--live reports the RUNNING server's version, not the owned CLI's", { timeout: 60000,
+  skip: process.platform === "win32" && "the synthetic listener table is a POSIX script" }, async () => {
+  const home = mkdtempSync(join(tmpdir(), "suliko-doctor-live-"));
+  const server = spawn(process.execPath, ["-e", "const s=require('node:http').createServer((q,r)=>r.end(JSON.stringify({currentVersion:'9999.0.0'})));s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = await new Promise(resolve => server.stdout.once("data", d => resolve(Number(String(d).trim()))));
+    const daemon = await new Promise(resolve => {
+      const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    const sub = join(home, ".local", "share", "suliko-ide");
+    const pkg = join(sub, "UserSetup", "cli", "node_modules", "bb-app");
+    const data = join(sub, "UserData"), tools = join(home, "tools");
+    for (const dir of [pkg, data, tools]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "bb-app", version: "0.49.0", bin: { bb: "bb.js" } }));
+    writeFileSync(join(pkg, "bb.js"), "console.log(JSON.stringify({plugins:[{id:'suliko-hello',enabled:true,status:'running'}]}))");
+    const table = {
+      ss: [port, daemon].map(p => "LISTEN 0 511 127.0.0.1:" + p + " 0.0.0.0:*"),
+      lsof: [port, daemon].map(p => "node 1 ci 1u IPv4 1 0t0 TCP 127.0.0.1:" + p + " (LISTEN)"),
+    };
+    for (const [name, lines] of Object.entries(table)) {
+      writeFileSync(join(tools, name), "#!/bin/sh\n" + lines.map(l => "echo '" + l + "'\n").join(""));
+      chmodSync(join(tools, name), 0o755);
+    }
+    // The collector wants the pinned Node and a non-root user; only these two facts are faked.
+    const preload = join(home, "preload.mjs");
+    writeFileSync(preload, "Object.defineProperty(process.versions,'node',{value:'22.19.0'});process.getuid=()=>1000;\n");
+    const res = spawnSync(process.execPath, ["--import", preload, fileURLToPath(executable), "--live"], {
+      encoding: "utf8", timeout: 45000,
+      env: { PATH: tools + ":" + process.env.PATH, HOME: home, BB_DATA_DIR: data, BB_SERVER_BIND_HOST: "127.0.0.1",
+        BB_TELEMETRY: "false", BB_SERVER_PORT: String(port), BB_HOST_DAEMON_PORT: String(daemon) },
+    });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const report = JSON.parse(res.stdout);
+    assert.equal(report.bbVersion, "0.49.0");
+    assert.equal(report.bbCompat.runningVersion, "9999.0.0");
+    assert.equal(report.bbCompat.status, "untested");
+  } finally {
+    server.kill();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+test("the installed-product run requires proof that the running version was read", () => {
+  const runner = readFileSync(new URL("../../scripts/d165-native-one-command.mjs", import.meta.url), "utf8");
+  for (const need of ["safeReport.bbCompat?.status!=='tested'||", "safeReport.bbCompat?.runningVersion!=='0.49.0'||"]) {
+    assert.ok(runner.includes(need), need);
+  }
+});
 test("version-shaped secret suffix is never copied into output or support bundle", () => {
   const marker = "sk-SYNTH12";
   const result = run({ ...fixture, bbVersion: "0.49.0-" + marker }, { bundle: true });
