@@ -119,3 +119,50 @@ describe("Suliko Hello sidebar panel", () => {
     } finally { slot.lifecycle.unmount(); }
   });
 });
+
+describe("Suliko Hello panel accessibility", () => {
+  for (const [lang, label, ping, done] of [
+    ["en", "Suliko Hello panel", "Ping server", /Connected at/],
+    ["ka-GE", "სულიკო ჰელოს პანელი", "სერვერის შემოწმება", /დაკავშირებულია/],
+  ] as const) {
+    it(`names, marks the language, announces and keeps focus (${lang})`, async () => {
+      document.documentElement.lang = lang;
+      const app = await loadPluginApp(() => import("./app.js"));
+      let answer: () => void = () => {};
+      const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, {
+        context: { projectId: "proj_demo", threadId: null },
+        rpc: {
+          compatibility: () => ({ supported: true, currentVersion: "0.49.0", allowedRange: "0.49.0" }),
+          ping: () => new Promise((resolve) => {
+            answer = () => resolve({ ok: true, ts: "2026-11-11T12:00:00.000Z", secretConfigured: true });
+          }),
+        },
+      });
+      try {
+        expect(slot.getByRole("region", { name: label }).getAttribute("lang")).toBe(lang.slice(0, 2));
+        const button = await slot.findByRole("button", { name: ping });
+        // The live region exists before there is anything to say, and is reused.
+        const region = slot.getByRole("status");
+        button.focus();
+        fireEvent.click(button);
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        expect((button as HTMLButtonElement).disabled).toBe(false);
+        fireEvent.click(button);
+        expect(slot.inspection.rpcCalls.filter((call) => call.method === "ping")).toHaveLength(1);
+        answer();
+        await slot.findByText(done);
+        expect(slot.getByRole("status")).toBe(region);
+        expect(region.textContent).toMatch(done);
+        expect(document.activeElement).toBe(button);
+        // No own colours, classes or motion: contrast (light and dark) and reduced motion stay the host's.
+        for (const node of slot.getByRole("region", { name: label }).parentElement!.querySelectorAll("*")) {
+          expect(node.getAttribute("class")).toBeNull();
+          expect(node.getAttribute("style") ?? "").toMatch(/^(padding: 16px;)?$/);
+        }
+      } finally {
+        slot.lifecycle.unmount();
+        document.documentElement.lang = "";
+      }
+    });
+  }
+});

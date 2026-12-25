@@ -223,3 +223,27 @@ describe("E3 bounded read-only mock polling and unmount", () => {
     } finally { cleanup(); vi.useRealTimers(); }
   });
 });
+
+describe("Suliko Remote panel accessibility", () => {
+  for (const [lang, names, link] of [
+    ["en", ["Suliko Remote panel", "Devices", "Pending approvals", "Operation outcomes"], /Open Remote approval page/],
+    ["ka-GE", ["სულიკო Remote პანელი", "მოწყობილობები", "მოლოდინში მყოფი თანხმობები", "ოპერაციის შედეგები"], /თანხმობის გვერდი/],
+  ] as const) {
+    it(`names its regions and link and marks the language (${lang})`, async () => {
+      document.documentElement.lang = lang;
+      try {
+        render(<RemotePanel />);
+        expect(await screen.findByRole("link", { name: link })).toBeTruthy();
+        for (const name of names) expect(screen.getByRole("region", { name })).toBeTruthy();
+        expect(screen.getByRole("region", { name: names[0] }).getAttribute("lang")).toBe(lang.slice(0, 2));
+        // No own colours, classes or motion: contrast (light and dark) and reduced motion stay the host's.
+        for (const node of document.body.querySelectorAll("*")) {
+          expect(node.getAttribute("class")).toBeNull();
+          expect(node.getAttribute("style") ?? "").toMatch(/^(padding: 16px;)?$/);
+        }
+      } finally {
+        document.documentElement.lang = "";
+      }
+    });
+  }
+});

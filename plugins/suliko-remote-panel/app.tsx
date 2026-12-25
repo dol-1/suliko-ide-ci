@@ -72,7 +72,7 @@ export function RemotePanel({ readPort = demoRemote }: { readPort?: RemoteReadOn
   }, [readPort]);
 
   return (
-    <section aria-label={t.panelLabel} style={{ padding: 16 }}>
+    <section aria-label={t.panelLabel} lang={/^ka(?:[-_]|$)/iu.test(lang) ? "ka" : "en"} style={{ padding: 16 }}>
       <h2>{t.title}</h2>
       <p role="note">{t.demoNote}</p>
       {error ? <p role="alert">{t.loadError}</p> : null}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { definePluginApp, useRpc } from "@get-bb/plugin-sdk/app";
 import type { helloContract } from "./server.js";
-import { panelMessages } from "./i18n.js";
+import { localeFromLanguage, panelMessages } from "./i18n.js";
 import { ALLOWED_BB_VERSION_RANGE, publicBbVersion } from "./version-compat.js";
 
 /** Display only canonical UTC timestamps, never arbitrary RPC text. */
@@ -51,7 +51,7 @@ export function HelloPanel() {
   }, [rpc]);
 
   async function checkServer() {
-    if (compatibility.kind !== "supported") return;
+    if (compatibility.kind !== "supported" || status.kind === "loading") return;
     setStatus({ kind: "loading" });
     try {
       const result = await rpc.call("ping", {});
@@ -69,10 +69,9 @@ export function HelloPanel() {
   }
 
   return (
-    <section aria-label={t.panelLabel} style={{ padding: 16 }}>
+    <section aria-label={t.panelLabel} lang={localeFromLanguage(lang)} style={{ padding: 16 }}>
       <h2>{t.heading}</h2>
       <p>{t.description}</p>
-      {compatibility.kind === "checking" ? <p role="status">{t.checkingCompatibility}</p> : null}
       {compatibility.kind === "unsupported" ? (
         <p role="alert">
           {t.unsupportedPrefix}{" "}
@@ -81,17 +80,22 @@ export function HelloPanel() {
         </p>
       ) : null}
       {compatibility.kind === "supported" ? (
-        <button type="button" onClick={() => void checkServer()} disabled={status.kind === "loading"}>
+        // aria-disabled, not disabled: a disabled button drops keyboard focus.
+        <button type="button" onClick={() => void checkServer()} aria-disabled={status.kind === "loading"}>
           {t.pingServer}
         </button>
       ) : null}
-      {status.kind === "loading" ? <p role="status">{t.checking}</p> : null}
-      {status.kind === "success" ? (
-        <div role="status">
-          <p>{t.connectedAt} {status.ts}</p>
-          <p>{t.secretConfigured} {status.secretConfigured ? t.yes : t.no}</p>
-        </div>
-      ) : null}
+      {/* Always mounted: screen readers announce changes inside an existing live region. */}
+      <div role="status">
+        {compatibility.kind === "checking" ? <p>{t.checkingCompatibility}</p> : null}
+        {status.kind === "loading" ? <p>{t.checking}</p> : null}
+        {status.kind === "success" ? (
+          <>
+            <p>{t.connectedAt} {status.ts}</p>
+            <p>{t.secretConfigured} {status.secretConfigured ? t.yes : t.no}</p>
+          </>
+        ) : null}
+      </div>
       {status.kind === "error" ? <p role="alert">{t.rpcFailed}</p> : null}
     </section>
   );
