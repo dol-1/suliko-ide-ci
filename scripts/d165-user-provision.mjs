@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
+import net from "node:net";
 import {fileURLToPath} from "node:url";
 import {spawn,spawnSync} from "node:child_process";
 import {parseSetupArgs} from "./d165-setup-args.mjs";
@@ -25,7 +26,8 @@ const safeProvisionCauses=new Set([
  "live-sec02-hello-not-converged","require-reviewed-node-22-19-0","unsafe-user-root",
  "native-listener-query","extract-candidate-failed","expected-regular-owned-file",
  "staged-candidate-digest-mismatch","staged-candidate-nonregular",
- "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file"
+ "modified-launcher-preserved","unexpected-setup-content-preserved","invalid-setup-inventory","persist-telemetry-off-failed","unusable-bb-env-file",
+ "unusable-bb-config-file","bb-server-redirected","bb-port-in-use","owned-server-not-proved","system-tar-not-found"
 ]);
 const safeErrnos=new Set(["ENOENT","EACCES","EPERM","EINVAL","ENOTDIR","EEXIST","EBUSY","ETIMEDOUT"]);
 function fatalProvision(err){
@@ -76,6 +78,11 @@ if(!base||!path.isAbsolute(base)||path.parse(base).root===base)fail("unsafe-user
 const sub=win?path.join(base,"SulikoIDE"):path.join(base,".local","share","suliko-ide");
 const root=path.join(sub,"UserSetup"),data=path.join(sub,"UserData");
 const marker=path.join(root,".suliko-owned-v1");
+// A terminal inside the user's own BB hands down BB_SERVER_URL, BB_CLI and more, which would
+// send Suliko's BB commands to that BB. No inherited BB_* variable reaches a BB process.
+const inherited=Object.fromEntries(Object.entries(e).filter(([k])=>!/^BB_/i.test(k)));
+const serverPort=win?"38895":mac?"38914":"38906",daemonPort=win?"38896":mac?"38915":"38907";
+const serverUrl="http://127.0.0.1:"+serverPort;
 const candidateRoot=path.join(root,"candidate"),prefix=path.join(root,"cli");
 const inventoryFile=path.join(root,".suliko-inventory-v1.json");
 const sha=crypto.createHash, repoRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
@@ -105,13 +112,80 @@ function checkParents(){
  if(fs.existsSync(root)&&!isManaged(root))fail("redirected-managed-root");
  if(fs.existsSync(data)&&!isManaged(data))fail("redirected-user-data");
 }
+// config.json and env.json in UserData win over the environment of a BB command (BB 0.49.0,
+// resolveServerUrl and applyManagedConfigEnv), so a redirect there is refused, not outvoted.
+function assertNoServerRedirect(){
+ const read=(name,category)=>{
+  try{return JSON.parse(readRegular(path.join(data,name),10000000).toString("utf8"))??{}}
+  catch(err){if(err.code==="ENOENT")return {};fail(category)}
+ };
+ const config=read("config.json","unusable-bb-config-file"),own=read("env.json","unusable-bb-env-file").env??{};
+ const redirected=(config.serverUrl!==undefined&&config.serverUrl!==serverUrl)||
+  (own.BB_SERVER_URL!==undefined&&own.BB_SERVER_URL!==serverUrl)||Boolean(own.BB_CLI)||
+  (own.BB_DATA_DIR!==undefined&&own.BB_DATA_DIR!==data);
+ if(!redirected)return;
+ console.error("Setup stopped before it created the plugin setup: a setting in Suliko's BB data (UserData) sends BB commands to another BB. "+
+  "Remove serverUrl from config.json there, and BB_SERVER_URL, BB_CLI and BB_DATA_DIR from env.json, then try again.");
+ console.error("დაყენება შეჩერდა პლაგინების საქაღალდის შექმნამდე: Suliko-ს BB მონაცემებში (UserData) არსებული პარამეტრი BB-ის ბრძანებებს სხვა BB-ში აგზავნის. "+
+  "იქ config.json-იდან წაშალეთ serverUrl, env.json-იდან კი BB_SERVER_URL, BB_CLI და BB_DATA_DIR, და ხელახლა სცადეთ.");
+ fail("bb-server-redirected");
+}
+// Whatever already answers on these ports would be taken for the server that setup starts.
+async function assertPortsFree(){
+ for(const port of [serverPort,daemonPort]){
+  const free=await new Promise(resolve=>{
+   const socket=net.connect({host:"127.0.0.1",port:Number(port)});
+   const end=x=>{socket.destroy();resolve(x)};
+   socket.setTimeout(2000,()=>end(false));
+   socket.once("connect",()=>end(false)).once("error",err=>end(err.code==="ECONNREFUSED"));
+  });
+  if(free)continue;
+  console.error("Setup stopped: another program already uses port "+port+" on this computer. Quit it, or restart the computer, and try again.");
+  console.error("დაყენება შეჩერდა: ამ კომპიუტერზე პორტს "+port+" უკვე სხვა პროგრამა იყენებს. დახურეთ ის ან გადატვირთეთ კომპიუტერი და ხელახლა სცადეთ.");
+  fail("bb-port-in-use");
+ }
+}
+// BB's runtime record names the process that owns UserData and the address it serves. bb-app
+// itself exits when its server does not answer there with the launch id that it was given.
+function ownsRuntimeRecord(server){
+ try{
+  const record=JSON.parse(fs.readFileSync(path.join(data,"bb-app-runtime.json"),"utf8"));
+  return server!==null&&record.pid===server.pid&&record.serverUrl===serverUrl;
+ }catch{return false}
+}
+async function assertOwnServer(server){
+ // Node notices an exit during the synchronous BB commands only when its event loop runs.
+ await sleep(100);
+ if(server.exitCode!==null||server.signalCode!==null)fail("published-cli-server-exited");
+ if(!ownsRuntimeRecord(server))fail("owned-server-not-proved");
+}
 function regular(p){
  const s=fs.lstatSync(p);
  if(!s.isFile()||s.isSymbolicLink()||!s.size)fail("expected-regular-owned-file");
  return s;
 }
-function shell(executable,args,category,timeout=180000,cwd=root,env=process.env){
- const out=spawnSync(executable,args,{cwd,env,encoding:"utf8",timeout,stdio:["ignore","pipe","pipe"],windowsHide:true,maxBuffer:1000000});
+// Windows looks for a bare program name in the child's folder before PATH, so a planted
+// tar.exe or pwsh.exe there would run. Both are therefore started by their absolute path.
+function tarProgram(){
+ if(!win)return "tar";
+ const file=path.join(e.SystemRoot||"","System32","tar.exe");
+ let st;
+ try{st=fs.lstatSync(file)}catch{}
+ if(!/^[A-Za-z]:\\/.test(file)||!st?.isFile())fail("system-tar-not-found");
+ return file;
+}
+function pwshProgram(){
+ const folders=[e.ProgramFiles?path.join(e.ProgramFiles,"PowerShell","7"):"",...(e.PATH||"").split(";").map(x=>x.replaceAll('"',""))];
+ for(const folder of folders){
+  if(!/^[A-Za-z]:[\\/]/.test(folder))continue;
+  const file=path.join(folder,"pwsh.exe");
+  // The Microsoft Store entry is a link that only lstat can read.
+  try{if(!fs.lstatSync(file).isDirectory())return file}catch{}
+ }
+ fail("native-listener-query");
+}
+function shell(executable,args,category,timeout=180000,cwd=root,env=process.env,stdin="ignore"){
+ const out=spawnSync(executable,args,{cwd,env,encoding:"utf8",timeout,stdio:[stdin,"pipe","pipe"],windowsHide:true,maxBuffer:1000000});
  if(out.error||out.status!==0)fail(category);
  return out.stdout;
 }
@@ -130,9 +204,14 @@ function assertCandidate(){
  return later??rc1;
 }
 function verifyTar(){
- // GNU tar on native Windows interprets a drive colon as remote tar transport;
- // use the verified archive basename from its own parent as cwd on every OS.
- const output=shell("tar",["-tzf",path.basename(args.candidateFile)],"invalid-candidate-archive",20000,path.dirname(args.candidateFile));
+ // tar reads the archive from its standard input: no path is passed to it, and the folder
+ // of the candidate, often Downloads, is never the working folder of a program.
+ const tar=tarProgram(),neutral=win?path.dirname(tar):"/";
+ const list=(flags,category)=>{
+  const fd=fs.openSync(args.candidateFile,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
+  try{return shell(tar,[flags,"-"],category,20000,neutral,e,fd)}finally{fs.closeSync(fd)}
+ };
+ const output=list("-tzf","invalid-candidate-archive");
  const names=output.trim().split(/\r?\n/).filter(Boolean);
  if(names.length<10||names.length>100)fail("invalid-candidate-member-count");
  for(const n of names){
@@ -142,7 +221,7 @@ function verifyTar(){
  }
  // We accept only regular files and directories, not symlink or hardlink
  // members; archived bytes have already matched the reviewed exact digest.
- const lines=shell("tar",["-tvzf",path.basename(args.candidateFile)],"invalid-candidate-member-types",20000,path.dirname(args.candidateFile));
+ const lines=list("-tvzf","invalid-candidate-member-types");
  for(const line of lines.split(/\r?\n/).filter(Boolean))
   if(!["-","d"].includes(line[0]))fail("candidate-archive-link-refused");
 }
@@ -160,13 +239,16 @@ const gui=win?path.join(base,"SulikoIDE","InstalledBB","bb.exe"):
 const oldGui=linux?path.join(base,".local","share","suliko-ide","bb-0.49.0-x86_64.AppImage"):gui;
 // D298: beforeD298=true gives the exact text written up to and including rc.1.
 // It only recognizes an owned older launcher for uninstall; it is never written.
-function launcherText(beforeD298=false,app=gui){
+// beforePin=true is the text without the loopback address and the BB_SERVER_URL reset.
+function launcherText(beforeD298=false,app=gui,beforePin=beforeD298){
  if(win){
   const quote=x=>"'"+x.replaceAll("'","''")+"'";
-  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+"& "+quote(app)+"\nexit $LASTEXITCODE\n";
+  return "$ErrorActionPreference='Stop'\n$env:BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"$env:BB_TELEMETRY='false'\n")+
+   (beforePin?"":"$env:BB_SERVER_BIND_HOST='127.0.0.1'\n$env:BB_SERVER_URL=$null\n")+"& "+quote(app)+"\nexit $LASTEXITCODE\n";
  }
  const quote=x=>"'"+x.replaceAll("'","'\\''")+"'";
- return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+"exec "+quote(app)+" \"$@\"\n";
+ return "#!/usr/bin/env bash\nset -euo pipefail\nexport BB_DATA_DIR="+quote(data)+"\n"+(beforeD298?"":"export BB_TELEMETRY=false\n")+
+  (beforePin?"":"export BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\n")+"exec "+quote(app)+" \"$@\"\n";
 }
 // D298: env.json in BB's data dir wins over the process environment. It is read
 // before anything is created, so a file BB would reject leaves setup retryable.
@@ -273,7 +355,7 @@ if(args.mode==="dry-run"){
    const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
    // Byte comparison: decoding would map different invalid bytes to one text.
    const launchBytes=readRegular(launch,2000);
-   if(![launcherText(),launcherText(false,oldGui),launcherText(true,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
+   if(![launcherText(),launcherText(false,gui,true),launcherText(false,oldGui,true),launcherText(true,oldGui)].some(t=>launchBytes.equals(Buffer.from(t,"utf8"))))
     fail("modified-launcher-preserved");
    for(const f of [prefix,candidateRoot]){
     // cli is removed first, so a removal that stopped half way can have left none.
@@ -304,7 +386,9 @@ if(args.mode==="dry-run"){
  console.log("D165_STAGE=candidate-archive-verified");
  regular(gui);
  userSetTelemetry();
+ assertNoServerRedirect();
  if(fs.existsSync(root))fail("existing-provision-root-refused");
+ await assertPortsFree();
  fs.mkdirSync(sub,{recursive:true,mode:0o700});
  fs.mkdirSync(root,{recursive:false,mode:0o700});
  let server=null,app=null,bb=null,stopped=false;
@@ -318,7 +402,7 @@ if(args.mode==="dry-run"){
   try{
    const stagedDigest=sha("sha256").update(readRegular(staged,10000000)).digest("hex");
    if(stagedDigest!==args.sha)fail("staged-candidate-digest-mismatch");
-   shell("tar",["-xzf",path.basename(staged)],"extract-candidate-failed",30000,candidateRoot);
+   shell(tarProgram(),["-xzf",path.basename(staged)],"extract-candidate-failed",30000,candidateRoot);
   }finally{
    const st=fs.lstatSync(staged);
    if(!st.isFile()||st.isSymbolicLink())fail("staged-candidate-nonregular");
@@ -340,8 +424,8 @@ if(args.mode==="dry-run"){
   ];
   const npmCli=npmPaths.find(f=>{try{return fs.lstatSync(f).isFile()}catch{return false}});
   if(!npmCli)fail("pinned-npm-not-found");
-  const env={...e,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1",
-   BB_SERVER_PORT:win?"38895":mac?"38914":"38906",BB_HOST_DAEMON_PORT:win?"38896":mac?"38915":"38907",
+  const env={...inherited,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1",
+   BB_SERVER_URL:serverUrl,BB_SERVER_PORT:serverPort,BB_HOST_DAEMON_PORT:daemonPort,
    ...(linux?{APPIMAGE_EXTRACT_AND_RUN:"1"}:{})};
   // D197: never resolve a mutable transitive range at user install time.
   // This repo-reviewed npm lock pins the full published dependency graph with
@@ -392,10 +476,9 @@ if(args.mode==="dry-run"){
    regular(f);return f;
   };
   app=bin("bb-app");bb=bin("bb");
-  // The command also asks a running server to reload. Drop an inherited
-  // BB_SERVER_URL; a serverUrl in UserData's own config can still redirect it.
-  const {BB_SERVER_URL:_unused,...localEnv}=env;
-  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,localEnv));
+  // npm took a while: look again before the first command that talks to a server.
+  await assertPortsFree();
+  persistTelemetryOff(a=>shell(process.execPath,[app,...a],"persist-telemetry-off-failed",30000,base,env));
   const runBB=(a,t=45000)=>shell(process.execPath,[bb,...a],"published-cli-live-state",t,base,env);
   server=spawn(process.execPath,[app,"start","--data-dir",data,
     "--server-bind-host","127.0.0.1","--server-port",env.BB_SERVER_PORT,
@@ -423,6 +506,7 @@ if(args.mode==="dry-run"){
    fail(["load-pass-not-started","forbidden-still-starting"].includes(err?.category)?"stock-startup-not-settled":
     err?.category==="json-or-cli-unavailable"?"stock-plugin-state-unreadable":"stock-plugin-state-unrecognized");
   }
+  await assertOwnServer(server);
   for(const id of FORBIDDEN_IDS){
    const rows=plugins.filter(x=>x.id===id);
    if(rows.length>1)fail("duplicate-forbidden-stock-plugin");
@@ -452,7 +536,7 @@ if(args.mode==="dry-run"){
    const code="$ports=@("+ports.join(",")+");"+
     "$rows=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $ports -contains [int]$_.LocalPort } | Select-Object LocalAddress,LocalPort);"+
     "ConvertTo-Json -InputObject $rows -Compress";
-   return shell("pwsh",["-NoProfile","-NonInteractive","-Command",code],"native-listener-query",20000,base,env);
+   return shell(pwshProgram(),["-NoProfile","-NonInteractive","-Command",code],"native-listener-query",20000,base,env);
   };
   let loopback=false;
   for(let i=0;i<12;i++){
@@ -461,6 +545,7 @@ if(args.mode==="dry-run"){
    await sleep(1000);
   }
   if(!loopback)fail("real-local-listeners-not-proved-loopback");
+  await assertOwnServer(server);
   console.log("D165_STAGE=loopback-verified");
   const launch=path.join(root,win?"launch-suliko.ps1":"launch-suliko.sh");
   fs.writeFileSync(launch,launcherText(),{flag:"wx",mode:0o700});
@@ -476,9 +561,10 @@ if(args.mode==="dry-run"){
   console.log("Opening BB directly uses BB's own telemetry setting.");
   console.log("BB-ის პირდაპირ გახსნისას მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.");
  }finally{
-  if(app){
+  // "stop" ends whatever BB the runtime record names, so it runs only for setup's own.
+  if(app&&ownsRuntimeRecord(server)){
    try{shell(process.execPath,[app,"stop","--data-dir",data],"stop-owned-bb-app",20000,base,{
-    ...e,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1"
+    ...inherited,BB_DATA_DIR:data,BB_TELEMETRY:"false",BB_SERVER_BIND_HOST:"127.0.0.1"
    });stopped=true}catch{}
   }
   if(server&&server.exitCode===null){

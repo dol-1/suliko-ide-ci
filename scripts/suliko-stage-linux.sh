@@ -30,10 +30,18 @@ link_dir="$HOME/.local/bin"
 link="$link_dir/suliko-bb-desktop"
 # D298: stock BB defaults telemetry to on, so the launcher is a small owned
 # wrapper, not a bare symlink. Its exact text is the ownership check.
+# After a setup with the plugin it hands over to that setup's own launcher, which uses
+# Suliko's UserData; BB's own data folder is then never opened. If that launcher is missing,
+# because the setup stopped half way, bash says so and BB does not start unprotected.
+launcher="$(printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'export BB_SERVER_BIND_HOST=127.0.0.1' 'unset BB_SERVER_URL' \
+  'setup="$HOME/.local/share/suliko-ide/UserSetup"' \
+  '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"' \
+  "exec \"\$HOME/.local/share/suliko-ide/$app\" \"\$@\"")"
+# The text written before that, still recognized to replace or remove it.
 launcher_for() {
   printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' "exec \"\$HOME/.local/share/suliko-ide/$1\" \"\$@\""
 }
-launcher="$(launcher_for "$app")"
+previous_launcher="$(launcher_for "$app")"
 # What Suliko staged up to D111, rc.1 included: recognized to move or remove it.
 old_stage="$stage_dir/$asset"
 old_owner="$stage_dir/.suliko-owned-stage-$asset.sha256"
@@ -68,7 +76,7 @@ check_layout() {
     ! occupied "$stage" || plain "$stage" || refuse 'Refusing a staged AppImage that is not a regular file'
   fi
   if occupied "$link"; then
-    { occupied "$owner" && holds "$link" "$launcher"; } || { occupied "$old_owner" && old_link; } ||
+    { occupied "$owner" && { holds "$link" "$launcher" || holds "$link" "$previous_launcher"; }; } || { occupied "$old_owner" && old_link; } ||
       refuse 'Refusing unrelated launcher'
   fi
   ! occupied "$old_stage" || check_sha "$old_stage" || refuse 'Refusing modified/unowned AppImage'
@@ -147,7 +155,7 @@ if ! occupied "$stage"; then
     'Suliko აქ BB-ს ვერ დააყენებს და ვერ გაასწორებს: ის ისევ BB 0.49.0-ს დააბრუნებდა, რომელიც უფრო ახალი BB-ის მიერ უკვე გამოყენებული მონაცემებით შეიძლება არ გაიხსნას.' \
     'დეინსტალაციის ბრძანება მუშაობს: ის მხოლოდ Suliko-ს ფაილებს შლის, ეს BB და თქვენი BB მონაცემები კი რჩება. თუ ამ BB ფაილს პირდაპირ გახსნით, Suliko-ს პარამეტრები (გამორთული ტელემეტრია, საკუთარი მონაცემთა საქაღალდე) არ იმოქმედებს.'
   bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" "${SULIKO_BB_DATA:-default}"
-  # The launcher made below uses BB's own folder also after a setup with the plugin.
+  # BB opened directly uses its own folder also after a setup with the plugin.
   if [[ "${SULIKO_BB_DATA:-default}" = user-data ]]; then
     bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" default-warn
   fi
@@ -197,7 +205,7 @@ else
   rm -- "$temp"
   trap - EXIT
 fi
-if occupied "$old_owner" && old_link; then rm -- "$link"; fi
+if { occupied "$old_owner" && old_link; } || holds "$link" "$previous_launcher"; then rm -- "$link"; fi
 if ! occupied "$link"; then
   mkdir -p -- "$link_dir"
   temp="$(mktemp "$link_dir/.suliko-launcher.XXXXXXXX")"

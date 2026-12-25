@@ -89,7 +89,7 @@ jobs:
           test -f "$launcher"
           test ! -L "$launcher"
           test -x "$launcher"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
+          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'export BB_SERVER_BIND_HOST=127.0.0.1' 'unset BB_SERVER_URL' 'setup="$HOME/.local/share/suliko-ide/UserSetup"' '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           (cd "$extract" && "$app" --appimage-extract >"$RUNNER_TEMP/d084-extract.log" 2>&1)
           test -x "$extract/squashfs-root/AppRun"

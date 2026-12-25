@@ -158,7 +158,8 @@ try{
    try{if(fs.fstatSync(fd).isFile())launcherText=fs.readFileSync(fd,"utf8")}finally{fs.closeSync(fd)}
   }catch{}
   if(launcherText!==
-    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"\n')
+    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexport BB_SERVER_BIND_HOST=127.0.0.1\nunset BB_SERVER_URL\nsetup="$HOME/.local/share/suliko-ide/UserSetup"\n'+
+    '[[ ! -e "$setup" && ! -L "$setup" ]] || exec bash "$setup/launch-suliko.sh" "$@"\nexec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"\n')
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];
   if(digest!=="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770")
