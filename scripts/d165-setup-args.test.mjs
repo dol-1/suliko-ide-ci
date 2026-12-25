@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import {parseSetupArgs} from "./d165-setup-args.mjs";
 const pin="a".repeat(64);
 test("D165 valid explicit pinned candidate",()=>assert.deepEqual(parseSetupArgs(["--install","--plugin-sha",pin,"--candidate-file","/runner/candidate.tar.gz"]),{mode:"install",sha:pin,candidateFile:"/runner/candidate.tar.gz"}));
+test("D258 upgrade needs the same explicit pinned candidate",()=>assert.deepEqual(parseSetupArgs(["--upgrade","--plugin-sha",pin,"--candidate-file","/a"]),{mode:"upgrade",sha:pin,candidateFile:"/a"}));
 test("D165 default safety",()=>assert.equal(parseSetupArgs([]).mode,"dry-run"));
 test("D292 read-only uninstall check is its own mode",()=>assert.equal(parseSetupArgs(["--check-uninstall"]).mode,"check-uninstall"));
 test("D165 uninstall cannot be persuaded to load arbitrary candidate",()=>assert.equal(parseSetupArgs(["--uninstall"]).mode,"uninstall"));
 for(const args of [
- ["--install"],["--install","--plugin-sha","UNSET","--candidate-file","/tmp/a"],
+ ["--upgrade"],["--upgrade","--install"],["--upgrade","--plugin-sha",pin],["--install"],["--install","--plugin-sha","UNSET","--candidate-file","/tmp/a"],
  ["--install","--plugin-sha",pin.slice(1),"--candidate-file","/tmp/a"],
  ["--install","--plugin-sha",pin.toUpperCase(),"--candidate-file","/tmp/a"],
  ["--install","--plugin-sha",pin,"--candidate-file","relative"],

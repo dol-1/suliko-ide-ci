@@ -26,6 +26,7 @@ on:
       - 'scripts/suliko-setup.ps1'
       - 'scripts/d165-setup-args.mjs'
       - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d258-plugin-upgrade.mjs'
       - 'scripts/d215-rc-pin.mjs'
       - 'scripts/rc-candidates.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
