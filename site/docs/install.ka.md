@@ -105,5 +105,86 @@ D218 ტესტი ამოწმებს KA/EN ტექსტის ზუ
 **თუ სკრიპტი წერს „დეინსტალაციაზე უარი“,** შემოწმება ვერ გავიდა და არაფერი წაშლილა, თუ შეტყობინებაში სხვა რამ არ წერია. **თუ წერს „დეინსტალაცია ბოლომდე ვერ შესრულდა“,** უფრო გვიანდელი ნაბიჯი ვერ შესრულდა; შეტყობინებაში ჩამოთვლილია, რა წაიშალა და რა შენარჩუნდა. ორივე შემთხვევაში:
 
 1. შეასრულეთ მხოლოდ ის ნაბიჯი, რომელსაც შეტყობინება გაძლევთ, მაგალითად: დახურეთ BB და დეინსტალაცია ხელახლა გაუშვით, ან დასახელებული ელემენტი სანაგვეში (Windows-ზე Recycle Bin) გადაიტანეთ და ხელახლა გაუშვით. Suliko ინსტალაციას თავად არ აღადგენს და იძულებით არაფერს შლის.
-2. თუ შეტყობინება ასეთ ნაბიჯს არ გაძლევთ, ან ეს ნაბიჯი არ დაგეხმარათ, შეჩერდით და დარჩენილი ფაილები უცვლელად დატოვეთ. საჯარო დახმარების არხი ჯერ არ არსებობს.
+2. თუ შეტყობინება ასეთ ნაბიჯს არ გაძლევთ, ან ეს ნაბიჯი არ დაგეხმარათ, გამოიყენეთ მხოლოდ შესაბამისი ნაბიჯი ქვემოთ, განყოფილებიდან „ხელით შესასრულებელი ნაბიჯები უარის შემდეგ“. თუ არც ერთი არ ესადაგება, შეჩერდით და დარჩენილი ფაილები უცვლელად დატოვეთ. საჯარო დახმარების არხი ჯერ არ არსებობს.
 3. Suliko-ს ჩანაწერი არ შეცვალოთ; არ წაშალოთ `UserData` ან BB, რომელიც Suliko-ს არ დაუყენებია.
+
+## ხელით შესასრულებელი ნაბიჯები უარის შემდეგ
+
+**გამოუქვეყნებელია, ისევე როგორც ზედა განყოფილება.** ეს ნაბიჯები გამოიყენეთ მხოლოდ მაშინ, როცა დეინსტალაციამ დაწერა „დეინსტალაციაზე უარი“ ან „დეინსტალაცია ბოლომდე ვერ შესრულდა“ და შეტყობინებაში დასახელებული ნაბიჯი არ დაგეხმარათ. ჯერ სრულად დახურეთ BB, დაიცადეთ ერთი წუთი და იგივე დეინსტალაციის ბრძანება კიდევ ერთხელ გაუშვით.
+
+ყველა ნაბიჯის წესები:
+
+- ბრძანებები ჩვეულებრივი მომხმარებლით გაუშვით, არასოდეს `sudo`-თი ან ადმინისტრატორის ფანჯარაში. Suliko-ს ჩანაწერი არ შეცვალოთ და არ შექმნათ.
+- თითოეული ბრძანება ჯერ Suliko-ს საკუთარ ჩანაწერს ამოწმებს და, თუ შემოწმება ვერ გავიდა, არაფერს გადააქვს. ფაილები სანაგვეში (Windows-ზე Recycle Bin) გადადის, ამიტომ მათი აღდგენა შეგიძლიათ. სანამ დარწმუნებული არ იქნებით, სანაგვე არ დაცალოთ.
+- არც ერთი ნაბიჯი არ შლის BB-ის მონაცემებს (`UserData`, `.bb`) ან თქვენ მიერ დაყენებულ BB-ს. თუ Suliko-ს ასლის ადგილას საკუთარი BB მოათავსეთ, შეჩერდით და ის დატოვეთ.
+- ნაბიჯის შემდეგ იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით. დეინსტალაცია ყველა შემოწმებას თავიდან ასრულებს და მხოლოდ იმას შლის, რაც მათ გადის.
+
+**პლაგინების საქაღალდე** (მიზეზი `plugin-setup`, Node.js 22.19.0 მიუწვდომელია, ან შეტყობინება `UserSetup`-ს ასახელებს). ჯერ თქვენი ფაილები `UserSetup`-იდან სხვაგან გადააკოპირეთ. ეს ნაბიჯი არ გამოიყენოთ, თუ შეტყობინება ამბობს, რომ BB Suliko-ს საქაღალდის შიგნითაა.
+
+Linux (თუ `gio` არ გაქვთ, საქაღალდე ფაილების მენეჯერით გადაიტანეთ სანაგვეში, მას შემდეგ, რაც დარწმუნდებით, რომ მასში `.suliko-owned-v1` იწყება `SULIKO-IDE-OWN-PROVISION-v1`-ით):
+
+<!-- D295:LINUX-SETUP -->
+```bash
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && gio trash ~/.local/share/suliko-ide/UserSetup || echo 'Nothing was moved.'
+```
+
+macOS:
+
+<!-- D295:MACOS-SETUP -->
+```bash
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup || echo 'Nothing was moved.'
+```
+
+Windows (PowerShell 7). თუ Windows სანაგვის ნაცვლად სამუდამო წაშლას შემოგთავაზებთ, უპასუხეთ „არა“:
+
+<!-- D295:WINDOWS-SETUP -->
+```powershell
+$s = "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
+if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$' -and -not ((Get-Item -LiteralPath $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($s, 'AllDialogs', 'SendToRecycleBin')
+} else { 'Nothing was moved.' }
+```
+
+**BB-ის ჩამოტვირთული ინსტალატორი** (მიზეზი `installer-cache`: ფაილი აღარ არის ის, რაც Suliko-მ შეინახა).
+
+Linux:
+
+<!-- D295:LINUX-INSTALLER -->
+```bash
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x86_64.AppImage 8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-x86_64.AppImage.sha256 && gio trash ~/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage || echo 'Nothing was moved.'
+```
+
+macOS:
+
+<!-- D295:MACOS-INSTALLER -->
+```bash
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg || echo 'Nothing was moved.'
+```
+
+Windows:
+
+<!-- D295:WINDOWS-INSTALLER -->
+```powershell
+$f = "$env:LOCALAPPDATA\SulikoIDE\Cache\bb-0.49.0-x64.exe"
+if ("$(Get-Content -LiteralPath "$env:LOCALAPPDATA\SulikoIDE\Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw)".TrimEnd() -ceq 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f' -and -not ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f, 'AllDialogs', 'SendToRecycleBin')
+} else { 'Nothing was moved.' }
+```
+
+**მხოლოდ macOS: წინა გაშვებიდან დარჩენილი დამალული `.suliko-uninstall.` საქაღალდე.** მასში შეიძლება იყოს BB ან მისი ნაწილი. Finder-ში სანაგვის დამალულ ელემენტებს Command+Shift+წერტილი აჩვენებს.
+
+<!-- D295:MACOS-LEFTOVER -->
+```bash
+grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && mv -n ~/Applications/.suliko-uninstall.* ~/.Trash/ || echo 'Nothing was moved.'
+```
+
+**მხოლოდ macOS: შეტყობინება ამბობს, რომ `bb.app`-ს ახლავს დამატებითი მონაცემები.** გამოიყენეთ მხოლოდ ამ შეტყობინებისას. აპის გადატანამდე ბრძანება ამოწმებს ჩანაწერსა და გამომცემლის ხელმოწერას.
+
+<!-- D295:MACOS-APP -->
+```bash
+[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app || echo 'Nothing was moved.'
+```
+
+**დანარჩენი ყველაფერი რჩება.** თუ თავად BB-ის დადასტურება შეუძლებელია (შეცვლილი Linux AppImage, Windows-ზე განახლებული ან ჩანაცვლებული BB, სხვა ხელმოწერის მქონე აპი), Suliko-ს მისთვის უსაფრთხო ბრძანება არ აქვს. დატოვეთ, ან თავად წაშალეთ თქვენი სისტემის ჩვეული გზით, თუ დარწმუნებული ხართ, რომ აღარ გჭირდებათ. თუ დეინსტალაცია კვლავ უარს ამბობს, შეჩერდით და დარჩენილი ფაილები უცვლელად დატოვეთ. საჯარო დახმარების არხი ჯერ არ არსებობს.

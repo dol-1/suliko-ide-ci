@@ -105,5 +105,86 @@ If you already deleted the downloaded installer, or the BB app on macOS, the uni
 **If the script prints "uninstall refused",** a check failed and nothing was deleted, unless the message says otherwise. **If it prints "uninstall incomplete",** a later step failed; the message lists what is already removed and what is kept. In both cases:
 
 1. Follow only the step that the message gives, for example: quit BB and run the uninstall again, or move the named item to the Trash (Recycle Bin on Windows) and run it again. Suliko does not repair the installation or force a deletion by itself.
-2. If the message gives no such step, or the step does not help, stop there and leave the remaining files as they are. There is no public support channel yet.
+2. If the message gives no such step, or the step does not help, use only a matching step under "Manual steps after a refusal" below. If none matches, stop there and leave the remaining files as they are. There is no public support channel yet.
 3. Do not edit a Suliko marker, and do not delete `UserData` or a BB that Suliko did not install.
+
+## Manual steps after a refusal
+
+**Unreleased, like the section above.** Use these steps only after the uninstall printed "uninstall refused" or "uninstall incomplete" and the step named in the message did not help. First quit BB completely, wait a minute and run the same uninstall command once more.
+
+Rules for every step:
+
+- Run the commands as your normal user, never with `sudo` or in an administrator shell. Do not edit or create a Suliko marker.
+- Each command first checks Suliko's own record and moves nothing if the check fails. Files go to the Trash (Recycle Bin on Windows), so you can restore them. Do not empty it until you are sure.
+- No step removes BB user data (`UserData`, `.bb`) or a BB that you installed yourself. If you put your own BB where Suliko's copy was, stop and leave it.
+- After a step, run the same uninstall command again. The uninstall makes all its checks again and removes only what passes them.
+
+**Plugin setup folder** (reason `plugin-setup`, Node.js 22.19.0 not available, or the message names `UserSetup`). Copy any files of your own out of `UserSetup` first. Do not use this step if the message says that a BB is inside Suliko's folder.
+
+Linux (if `gio` is missing, move the folder to the Trash in your file manager after checking that `.suliko-owned-v1` in it starts with `SULIKO-IDE-OWN-PROVISION-v1`):
+
+<!-- D295:LINUX-SETUP -->
+```bash
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && gio trash ~/.local/share/suliko-ide/UserSetup || echo 'Nothing was moved.'
+```
+
+macOS:
+
+<!-- D295:MACOS-SETUP -->
+```bash
+[ ! -L ~/.local/share/suliko-ide/UserSetup ] && grep -qx 'SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]\{64\}' ~/.local/share/suliko-ide/UserSetup/.suliko-owned-v1 && mkdir -p ~/.Trash && mv -n ~/.local/share/suliko-ide/UserSetup ~/.Trash/suliko-UserSetup || echo 'Nothing was moved.'
+```
+
+Windows (PowerShell 7). If Windows offers to delete permanently instead of using the Recycle Bin, answer No:
+
+<!-- D295:WINDOWS-SETUP -->
+```powershell
+$s = "$env:LOCALAPPDATA\SulikoIDE\UserSetup"
+if ((Get-Content -LiteralPath "$s\.suliko-owned-v1" -Raw) -cmatch '^SULIKO-IDE-OWN-PROVISION-v1 [0-9a-f]{64}\s*$' -and -not ((Get-Item -LiteralPath $s -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($s, 'AllDialogs', 'SendToRecycleBin')
+} else { 'Nothing was moved.' }
+```
+
+**Downloaded BB installer** (reason `installer-cache`: the file is no longer the one Suliko saved).
+
+Linux:
+
+<!-- D295:LINUX-INSTALLER -->
+```bash
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x86_64.AppImage 8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-x86_64.AppImage.sha256 && gio trash ~/.cache/suliko-ide/bb-0.49.0-x86_64.AppImage || echo 'Nothing was moved.'
+```
+
+macOS:
+
+<!-- D295:MACOS-INSTALLER -->
+```bash
+[ ! -L ~/.cache/suliko-ide ] && grep -qx 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/.cache/suliko-ide/.suliko-managed-bb-0.49.0-arm64.dmg.sha256 && mkdir -p ~/.Trash && mv -n ~/.cache/suliko-ide/bb-0.49.0-arm64.dmg ~/.Trash/suliko-bb-0.49.0-arm64.dmg || echo 'Nothing was moved.'
+```
+
+Windows:
+
+<!-- D295:WINDOWS-INSTALLER -->
+```powershell
+$f = "$env:LOCALAPPDATA\SulikoIDE\Cache\bb-0.49.0-x64.exe"
+if ("$(Get-Content -LiteralPath "$env:LOCALAPPDATA\SulikoIDE\Cache\.suliko-managed-bb-0.49.0-x64.exe.sha256" -Raw)".TrimEnd() -ceq 'SULIKO-IDE-VERIFIED-v1 bb-0.49.0-x64.exe 201b38136c30f37d17ee5fea88c7a91dde64e00ca4e583dfd5b3650e65c6aa2f' -and -not ((Get-Item -LiteralPath $f -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f, 'AllDialogs', 'SendToRecycleBin')
+} else { 'Nothing was moved.' }
+```
+
+**macOS only: a hidden `.suliko-uninstall.` folder from an earlier run.** It may hold BB or a part of it. In Finder, Command+Shift+Period shows hidden items in the Trash.
+
+<!-- D295:MACOS-LEFTOVER -->
+```bash
+grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && mkdir -p ~/.Trash && mv -n ~/Applications/.suliko-uninstall.* ~/.Trash/ || echo 'Nothing was moved.'
+```
+
+**macOS only: the message says that `bb.app` carries extra data.** Use this only with that message. It checks the record and the publisher signature before it moves the app.
+
+<!-- D295:MACOS-APP -->
+```bash
+[ ! -L ~/Applications ] && [ ! -L ~/Applications/bb.app ] && grep -qx 'SULIKO-IDE-MAC-USER-APP-v1 bb-0.49.0-arm64.dmg 5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17' ~/Applications/.suliko-owned-bb-0.49.0-arm64.sha256 && codesign --verify --deep -R '=identifier "dev.bb.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "9QCU24SXK5"' ~/Applications/bb.app && mkdir -p ~/.Trash && mv -n ~/Applications/bb.app ~/.Trash/suliko-bb.app || echo 'Nothing was moved.'
+```
+
+**Everything else stays.** If BB itself cannot be verified (a changed Linux AppImage, an updated or replaced BB on Windows, an app with another signature), Suliko has no safe command for it. Keep it, or remove it yourself in the normal way of your system if you are sure that you no longer want it. If the uninstall still refuses, stop and leave the remaining files as they are. There is no public support channel yet.
