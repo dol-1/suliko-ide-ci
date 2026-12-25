@@ -7,8 +7,10 @@ on:
   workflow_call:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
-    # D291: same D256 shared refs, so a branch that changes this gate can prove it; paths kept.
+    # D291: same D256 shared refs, so a branch that changes this gate can prove it.
     branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # D-085 calls this file for every change of a plugin or of tests/parity on the same head, so those
+    # two inputs are not listed here; scripts/d152-workflow-expression-check.test.mjs guards it.
     paths:
       - '.github/workflows/d091-macos-installed-profile-hello.yml'
       - 'scripts/verify-hardened.sh'
@@ -16,8 +18,6 @@ on:
       - 'scripts/d291-stock-startup-settled.test.mjs'
       - 'scripts/d163-strict-native-plugin-state.mjs'
       - 'config/hardened/.env.hardened'
-      - 'plugins/suliko-hello/**'
-      - 'tests/parity/d135-macos-official-installed-hello.mjs'
       - 'scripts/suliko-setup.sh'
       - 'scripts/d058-stage-portable.mjs'
   workflow_dispatch:

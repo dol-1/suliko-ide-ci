@@ -19,12 +19,13 @@ concurrency:
   group: d273-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # D300: the macOS leg of this job runs in d300-macos-small-gates.yml, on one shared runner.
   refusal:
     if: github.repository == 'dol-1/suliko-ide-ci'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

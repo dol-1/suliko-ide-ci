@@ -75,6 +75,7 @@ jobs:
           set -euo pipefail
           test "$SOURCE" = success
           test "$GUI" = success
+          # CLI holds Windows and Linux; the macOS published CLI is a step of the macOS job behind GUI.
           test "$CLI" = success
           echo 'D157_SAME_SOURCE_GENUINE_NATIVE_3OS_GUI_AND_3OS_PUBLISHED_CLI=PASS' >> "$GITHUB_STEP_SUMMARY"
           echo 'Two different real runtimes on identical source HEAD passed native standard-free public CI; no job skipped or accepted as queued.' >> "$GITHUB_STEP_SUMMARY"
