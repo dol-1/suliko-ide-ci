@@ -32,7 +32,11 @@ shortcut_program_text() {
   printf '%s\n' '#!/bin/bash' "# Suliko IDE: opens BB through Suliko's launcher." \
     'exec /bin/bash "$HOME/.local/share/suliko-ide/UserSetup/launch-suliko.sh"'
 }
-shortcut_holds() { [[ -f "$1" && ! -L "$1" ]] && "$2" | cmp -s - "$1"; } # file, text function
+# Without cmp, which a small Linux may not have. bash drops zero bytes, so the size is compared as well.
+shortcut_holds() { # file, text function
+  [[ -f "$1" && ! -L "$1" ]] || return 1
+  { [[ "$(wc -c <"$1")" -eq "$("$2" | wc -c)" && "$(cat -- "$1" && printf x)" = "$("$2" && printf x)" ]]; } 2>/dev/null
+}
 shortcut_state() { # absent, own or foreign
   local item items
   if [[ "$asset" != *.dmg ]]; then
