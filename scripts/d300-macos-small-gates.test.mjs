@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {analyze,matchBranch,matchPath,readPushTrigger} from './d217-affected-workflows.mjs';
 const DIR='.github/workflows/',SHARED='d300-macos-small-gates.yml';
-const ORIGINS=['d058-preflight.yml','d058-portable-stage.yml','d059-live-ci.yml','d084-e1-portable-stage.yml',
+const ORIGINS=['d058-preflight.yml','d058-portable-stage.yml','d059-doctor.yml','d059-live-ci.yml','d084-e1-portable-stage.yml',
  'd089-lock-spdx.yml','d112-newer-bb-refusal.yml','e1-3os-ownership-negatives.yml',
  'd169-fastcheck-property.yml','d190-docs-as-test-3os.yml','d273-uninstall-refusal.yml'];
 // These two had only a macOS job, so the files are gone; their former paths stay here.
@@ -37,7 +37,8 @@ test('D300 the shared job runs for every source path and branch of its origins',
  const files=Object.fromEntries([...ORIGINS,SHARED].map(f=>[DIR+f,read(DIR+f)]));
  for(const changed of ['scripts/suliko-setup.sh','scripts/d089-os-lock-subset.mjs','scripts/d112-bb-data-guard.mjs',
   'plugins/suliko-hello/pnpm-lock.yaml','scripts/d169-pure-fuzz.mjs','scripts/d190-doc-command-guard.mjs',
-  'scripts/d273-uninstall-refusal.test.mjs','scripts/d197-bb-cli-lock/package-lock.json',DIR+SHARED])
+  'scripts/d273-uninstall-refusal.test.mjs','scripts/d197-bb-cli-lock/package-lock.json','scripts/suliko-doctor.mjs',
+  'config/bb-compat/recorded-newer-bb.json','tests/doctor/doctor.test.mjs',DIR+SHARED])
   assert.ok(analyze([changed],files,'fix/x').featureRunnable.some(x=>x.workflow===DIR+SHARED),changed);
 });
 test('D300 one standard macOS runner, none left in the origins',()=>{
@@ -101,6 +102,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
    'd084-mac-user-home','trap cleanup EXIT','shasum -a 256 -c -','hdiutil attach -readonly','codesign --verify --deep --strict "$app"',
    '--proxy-server=http://127.0.0.1:9','sleep 15\n          kill -0 "$pid"','test ! -e "$app"\n          test ! -e "$dmg"','test "$elapsed" -lt 900']],
   ['D-059 Fixed schema',['run: node --test scripts/d059-live-ci-readonly.test.mjs']],
+  ['D-059 Zero leak',['run: node --test tests/doctor/doctor.test.mjs\n']],
   ['D-112 Real setup scripts',["D112_REQUIRE: '1'",'run: node --test scripts/d112-newer-bb-refusal.test.mjs']],
   ['D-058 Download official Mac',['d058-test-home','--download-verified','node scripts/d058-stage-portable.test.mjs']],
   ['D-084 Isolated macOS',['d084-fresh-mac-home','--stage\n','--remove-stage','--uninstall','test "$elapsed" -lt 900']],
@@ -120,6 +122,32 @@ test('D300 each gate keeps its real check and its old environment',()=>{
  for(const s of ['D-058 Bash','D-141','D-102','D-084 Official'])assert.ok(named(s)<node,s);
  assert.ok(node<named('D-059'));
  assert.equal(named('D-089 Install frozen'),steps.length-1);
+});
+// Exact settings: a needle that is merely present would not notice an added or changed line.
+test('D300 the job, its checkout, its Node and every gate HOME and env are exactly as reviewed',()=>{
+ const bare=s=>s.replace(/^ *#.*\n/gm,'');
+ assert.equal(bare(shared.split(/^jobs:\n/m)[1].split(/^    steps:\n/m)[0]),
+  "  macos-small-gates:\n    if: github.repository == 'dol-1/suliko-ide-ci'\n    runs-on: macos-15\n    timeout-minutes: 270\n");
+ assert.doesNotMatch(shared,/^(?:env|defaults):/m);
+ assert.equal(bare(steps[0]),'      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          persist-credentials: false\n');
+ assert.equal(bare(steps.find(s=>s.includes('uses: actions/setup-node@'))),
+  "      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020\n        if: ${{ !cancelled() }}\n        with:\n          node-version: '22.19.0'\n          package-manager-cache: false\n");
+ const settings={
+  'D-102 Nonroot actual':{env:["CI: 'true'"],home:['export HOME="$RUNNER_TEMP/d102-owned-home"']},
+  'D-141 Preserve':{home:['export HOME="$RUNNER_TEMP/d141-neg-macos"']},
+  'D-084 Official':{env:["CI: 'true'","BB_TELEMETRY: 'false'","BB_SERVER_BIND_HOST: '127.0.0.1'","BB_SERVER_PORT: '38893'","BB_HOST_DAEMON_PORT: '38894'"],
+   home:['export HOME="$RUNNER_TEMP/d084-mac-user-home"','HOME="$HOME" bash']},
+  'D-112 Real setup scripts':{env:["D112_REQUIRE: '1'"]},
+  'D-058 Download official Mac':{home:['export HOME="$RUNNER_TEMP/d058-test-home"']},
+  'D-084 Isolated macOS':{home:['export HOME="$RUNNER_TEMP/d084-fresh-mac-home"']},
+  'D-169 Install exact':{env:["CI: 'true'"]},
+  'D-169 Real 300-run':{env:["CI: 'true'"]}};
+ const want=new Map(Object.entries(settings).map(([name,s])=>[named(name),s]));
+ for(const [i,step] of steps.entries()){
+  const env=/^        env:\n((?:          .*\n)+)/m.exec(step)?.[1].trim().split(/\n */)??[];
+  assert.deepEqual(env,want.get(i)?.env??[],step.split('\n')[0]);
+  assert.deepEqual(step.match(/(?:export )?\bHOME(?:=|: )\S+(?: bash)?/g)??[],want.get(i)?.home??[],step.split('\n')[0]);
+ }
 });
 test('D300 the D-058 preflight body is one script for Linux and macOS',()=>{
  assert.match(read(DIR+'d058-preflight.yml'),/if: runner\.os != 'Windows'\n        shell: bash\n        run: bash scripts\/d058-preflight-posix\.sh\n/);

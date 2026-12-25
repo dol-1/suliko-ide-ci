@@ -88,20 +88,23 @@ function home(name){
  return {dir,local,sub,keep,env,cache:win?path.join(sub,'Cache'):path.join(dir,'.cache','suliko-ide')};
 }
 const kept=h=>{for(const f of h.keep)assert.equal(fs.readFileSync(f,'utf8'),'keep '+f,'foreign app or user data touched: '+f);};
-function exec(h,file,args){
- const r=spawnSync(file,args,{env:h.env,encoding:'utf8',timeout:120000,windowsHide:true});
+function exec(h,file,args,input){
+ const r=spawnSync(file,args,{env:h.env,input,encoding:'utf8',timeout:120000,windowsHide:true});
  assert(!r.error&&r.signal===null,String(r.error??r.signal));
  return {status:r.status,output:r.stdout+r.stderr};
 }
+// bash reads the documented text from stdin, unchanged: it is never an argument of a shell command line.
 const documented=(h,id)=>{
  const {shell,code}=docs[id];
- const r=shell==='bash'?exec(h,'bash',['-c',code]):exec(h,'pwsh',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')]);
+ const r=shell==='bash'?exec(h,'bash',[],code):exec(h,'pwsh',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')]);
  assert.equal(r.status,0,id+': '+r.output);
  return r.output;
 };
 // Relative path and bytes of everything in a file or folder.
 function content(item){
- if(!fs.lstatSync(item).isDirectory())return {'':fs.readFileSync(item,'hex')};
+ // Opened once and examined through the descriptor; a link is not followed where the system can refuse it.
+ const fd=fs.openSync(item,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+ try{if(!fs.fstatSync(fd).isDirectory())return {'':fs.readFileSync(fd,'hex')};}finally{fs.closeSync(fd);}
  const files=fs.readdirSync(item,{recursive:true,withFileTypes:true}).filter(f=>!f.isDirectory())
   .map(f=>path.join(f.parentPath,f.name)).sort();
  return Object.fromEntries(files.map(f=>[path.relative(item,f),fs.readFileSync(f,'hex')]));
