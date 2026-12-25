@@ -509,10 +509,10 @@ function Write-GeneralStop {
   Write-RefusalText @("Suliko setup stopped. Follow the error message if it names a step; otherwise you can run the same command again. $($noHelp[0])",
     "Suliko-ს დაყენების სკრიპტი შეჩერდა. თუ შეცდომის შეტყობინება კონკრეტულ ნაბიჯს ასახელებს, შეასრულეთ ის; თუ არა, შეგიძლიათ იგივე ბრძანება ხელახლა გაუშვათ. $($noHelp[1])")
 }
-function Write-D273Refusal([string[]]$Step = @()) {
-  # $Step (EN, KA): what the user can do now, if anything.
-  Write-RefusalText (@("D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData, and delete nothing by hand unless a step is named below. Never delete foreign BB or UserData. $($noChannel[0])",
-    "D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ ქვემოთ კონკრეტული ნაბიჯი არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. $($noChannel[1])") + $Step)
+function Write-D273Refusal([string]$Reason, [string[]]$Step = @()) {
+  # Only for checks before the first deletion. $Step (EN, KA): what the user can do now, if anything.
+  Write-RefusalText (@("D273 uninstall refused: Suliko could not verify that it may remove these files (reason: $Reason). A file or a Suliko record may have changed; BB self-update is one possible cause. Nothing was deleted. Preserve the marker, BB and UserData, and delete nothing by hand unless this output or the manual steps name it. Never delete foreign BB or UserData. Manual steps: https://github.com/dol-1/suliko-ide-ci/blob/main/site/docs/install.en.md (section `"Manual steps after a refusal`"). $($noChannel[0])",
+    "D273 დეინსტალაციაზე უარი: Suliko-მ ვერ დაადასტურა, რომ ამ ფაილების წაშლის უფლება აქვს (მიზეზი: $Reason). შესაძლოა, ფაილი ან Suliko-ს ჩანაწერი შეიცვალა; ერთ-ერთი შესაძლო მიზეზია BB-ის თვითგანახლება. არაფერი წაშლილა. შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ ის აქ ან ხელით შესასრულებელ ნაბიჯებში არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. ხელით შესასრულებელი ნაბიჯები: https://github.com/dol-1/suliko-ide-ci/blob/main/site/docs/install.ka.md (განყოფილება `"ხელით შესასრულებელი ნაბიჯები უარის შემდეგ`"). $($noChannel[1])") + $Step)
 }
 # D293: per category what the script really found (EN, KA). No text may advise deleting BB; removing
 # it in Windows Settings may be named only as the user's own choice.
@@ -594,10 +594,12 @@ function Deny-D293Uninstall([string]$Category, [bool]$SetupRemoved) {
 if ($Uninstall) {
   $supportOnStop = $true
   # D273 read-only native/cache preflight before D165 cleanup or NSIS execution.
-  $blocker = 'none'; $step = @()
+  $blocker = 'none'; $step = @(); $reason = 'install-path'
   try {
     Assert-ManagedInstallPath
+    $reason = 'cache-path'
     Assert-ManagedCachePath
+    $reason = 'bb-record'
     $rc1Record = Test-Rc1Record
     if ($rc1Record -and (Test-BbAlreadyGone)) {
       # Nothing of BB is left. Only the checks of Suliko's own files below still apply.
@@ -605,6 +607,7 @@ if ($Uninstall) {
       if ($rc1Record) { $step = $d293Uninstall[(Get-Rc1Step)][2..3] }
       $ownerUninstallerHash = Assert-OwnInstalledMarker
       if (-not (Test-BbAlreadyGone)) {
+        $reason = 'bb-files'
         $blocker = Get-UninstallBlocker
         $uninstaller = Join-Path $installTarget 'Uninstall bb.exe'
         $installedExe = Join-Path $installTarget 'bb.exe'
@@ -621,6 +624,7 @@ if ($Uninstall) {
         }
       }
     }
+    $reason = 'installer-cache'
     $markerItem = Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     if ($null -ne $markerItem) {
       if ($markerItem.PSIsContainer -or ($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -639,7 +643,7 @@ if ($Uninstall) {
   } catch {
     # These also explain why Suliko's program files are missing: name the real cause.
     if ($blocker -cin 'registered-elsewhere', 'program-folder-missing', 'registration-unreadable') { Deny-D293Uninstall $blocker $false }
-    Write-D273Refusal $step
+    Write-D273Refusal $reason $step
     throw
   }
   # D293: the uninstaller deletes the registered folder, so it must be Suliko's own copy.
@@ -664,7 +668,7 @@ if ($Uninstall) {
     # D299: after exit 3 the plugin helper has already said all there is to say.
     if ($LASTEXITCODE -eq 3) { exit 3 }
     if ($LASTEXITCODE -ne 0) {
-      Write-D273Refusal @("The plugin setup folder is incomplete or holds something that is not Suliko's. Move your own files out of it, then move the folder to the Recycle Bin and run this uninstall again: $d165root",
+      Write-D273Refusal 'plugin-setup' @("The plugin setup folder is incomplete or holds something that is not Suliko's. Move your own files out of it, then move the folder to the Recycle Bin and run this uninstall again: $d165root",
         "პლაგინების საქაღალდე არასრულია ან მასში არის რაღაც, რაც Suliko-ს არ ეკუთვნის. თქვენი ფაილები იქიდან სხვაგან გადაიტანეთ, შემდეგ ეს საქაღალდე სანაგვეში (Recycle Bin) მოათავსეთ და დეინსტალაცია ხელახლა გაუშვით: $d165root")
       throw 'D165 owned provision check failed; nothing was deleted'
     }
@@ -754,6 +758,13 @@ if ($Uninstall) {
       $supportOnStop = $true
     }
   }
+  # What can stop the plugin setup is checked while nothing is downloaded or installed yet, so
+  # that the same command can simply be repeated. The helper prints the reason and the steps.
+  # Over a BB that is already in Suliko's folder nothing is installed: that has its own refusal below.
+  if (-not [string]::IsNullOrEmpty($PluginSha) -and -not (Test-Path -LiteralPath $installTarget)) {
+    & node (Join-Path $PSScriptRoot 'd165-user-provision.mjs') --check-install | Out-Null
+    if ($LASTEXITCODE -ne 0) { $supportOnStop = $false; throw 'D165 plugin setup check refused the installation; nothing was changed' }
+  }
   Assert-ManagedInstallPath
   Assert-ManagedCachePath
   if (-not (Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $marker)) {
@@ -796,7 +807,7 @@ if ($Uninstall) {
     if ($LASTEXITCODE -ne 0) { throw 'D165 end-user published CLI + verified candidate provisioning failed' }
     Write-Output 'D165 verified official GUI + published CLI SEC02 and Hello from explicit candidate digest; no released RC/SEC04/beta claim.'
   } else {
-    Write-Output 'D141 verified NotSigned official BB installed in current-user space; launcher only. No provider keys, marketplace RC, public beta or SEC02 claim.'
+    Write-Output 'D141 verified NotSigned official BB installed in current-user space; BB app only, without the Suliko plugin or a Suliko launcher. No provider keys, marketplace RC, public beta or SEC02 claim.'
     Write-Output "No Suliko launcher in this mode: opening BB directly uses BB's own telemetry setting."
     Write-Output 'ამ რეჟიმში Suliko-ს გამშვები არ იქმნება: მოქმედებს BB-ის საკუთარი ტელემეტრიის პარამეტრი.'
   }

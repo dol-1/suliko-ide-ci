@@ -4,7 +4,7 @@ export function parseSetupArgs(argv){
  let mode=null,sha=null,file=null;
  for(let i=0;i<argv.length;i++){
   const arg=argv[i];
-  if(["--install","--uninstall","--check-uninstall","--dry-run"].includes(arg)){
+  if(["--install","--check-install","--uninstall","--check-uninstall","--dry-run"].includes(arg)){
    if(mode!==null)throw Error("D165_MULTIPLE_MODES");
    mode=arg.slice(2);
   }else if(arg==="--plugin-sha"){

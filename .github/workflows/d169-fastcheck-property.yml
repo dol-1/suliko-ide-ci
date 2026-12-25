@@ -1,3 +1,4 @@
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
 name: D-169 real pinned fast-check fuzz D164 D163 D165 native parsers (NO release)
 on:
   push:
@@ -20,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -46,6 +47,8 @@ jobs:
           node --check scripts/d169-pure-fuzz.mjs
           node --test scripts/d169-pure-fuzz.mjs
           echo 'D169 true fast-check random property assertions on D164 live OS listener parser, D163 plugin-state parser, D165 CLI args; not network fuzzing or independent security audit.' >> "$GITHUB_STEP_SUMMARY"
+  # The macOS result is not visible here: the same paths start D-300, which D-217 and D-247
+  # require separately on the same commit.
   strict_fan_in:
     if: always() && github.repository == 'dol-1/suliko-ide-ci'
     needs: parser-fuzz
@@ -57,4 +60,4 @@ jobs:
       - name: Require all genuine native matrix jobs non-skipped and green
         run: |
           test "$MATRIX_RESULT" = success || { echo 'D169_FAIL_CLOSED: property fuzz was skipped or failed on one or more genuine native OS' >&2; exit 1; }
-          echo 'D169_REAL_FAST_CHECK_3OS_ALL_GREEN' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D169_REAL_FAST_CHECK_LINUX_WINDOWS_GREEN; macOS is a separate requirement, workflow D-300 on this commit' >> "$GITHUB_STEP_SUMMARY"

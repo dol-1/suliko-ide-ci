@@ -1,0 +1,232 @@
+name: Pilot bundle of setup scripts and candidate, two equal builds, signed on main only (NO release)
+# Publishes nothing: no release and no tag. docs/release/PILOT-BUNDLE.md has the owner's steps.
+on:
+  push:
+    # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
+    branches: ['feat/**', 'fix/**', 'cc/**', main]
+    # Which scripts are bundled is computed, so any script can matter.
+    paths:
+      - 'scripts/**'
+      - 'marketplace/rc/**'
+      - 'config/bb-compat/**'
+      - 'docs/release/pilot-bundle-readme.md'
+      - 'docs/release/PILOT-BUNDLE.md'
+      - '.github/workflows/d293-windows-existing-bb-gate.yml'
+      - '.github/workflows/pilot-bundle.yml'
+  workflow_dispatch:
+concurrency:
+  group: pilot-bundle-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  # The same steps as D293's candidate job; pilot-bundle.test.mjs compares the two.
+  candidate:
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      # rc.1 is immutable: build its tagged source, never the head's plugin files.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: 1c7470934ab694ce69ac92e70de300d6f6c50743
+          path: rc1-source
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Require exact tagged rc.1 checkout, unmoved public tag and both literal pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/d166-rc1-source.test.mjs
+          node scripts/d166-rc1-source.mjs "$GITHUB_WORKSPACE/rc1-source"
+      - name: Build the reviewed Hello candidate (same steps as D165) and require its pinned SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          (
+            cd rc1-source/plugins/suliko-hello
+            pnpm install --frozen-lockfile --ignore-scripts
+            pnpm run build
+          )
+          stage="$RUNNER_TEMP/d166-stage"
+          out="$RUNNER_TEMP/d166-output"
+          mkdir -m 700 -p "$stage" "$out"
+          node scripts/d166-package-candidate.mjs "$GITHUB_WORKSPACE/rc1-source" "$stage"
+          (
+            cd "$stage"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              --format=posix --pax-option=delete=atime,delete=ctime -cf "$out/candidate.tar" suliko-hello
+          )
+          gzip -n "$out/candidate.tar"
+          mv "$out/candidate.tar.gz" "$out/suliko-hello-v0.1.0-rc.1.tar.gz"
+          reviewed="$(sed -n 's/^sha256=//p' marketplace/rc/EXPECTED_SHA.candidate)"
+          test "$(sha256sum "$out/suliko-hello-v0.1.0-rc.1.tar.gz" | cut -d' ' -f1)" = "$reviewed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: pilot-candidate
+          path: ${{ runner.temp }}/d166-output/suliko-hello-v0.1.0-rc.1.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  bundle:
+    needs: candidate
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: pilot-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Build the bundle on its own runner; b has another time zone, locale and umask
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.build }}
+        run: |
+          set -euo pipefail
+          if [[ "$VARIANT" == b ]]; then
+            export TZ=Pacific/Kiritimati LC_ALL=C.UTF-8
+            umask 077
+          fi
+          node scripts/pilot-bundle.mjs --build "$RUNNER_TEMP/candidate/suliko-hello-v0.1.0-rc.1.tar.gz" "$RUNNER_TEMP/suliko-pilot-bundle.tar"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: pilot-bundle-${{ matrix.build }}
+          path: ${{ runner.temp }}/suliko-pilot-bundle.tar
+          if-no-files-found: error
+          retention-days: 1
+  compare:
+    needs: bundle
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.same.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: pilot-bundle-[ab]
+          path: ${{ runner.temp }}/bundles
+          merge-multiple: false
+      - name: Both bundles are the same bytes, and the bytes of this commit
+        id: same
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/bundles/pilot-bundle-a/suliko-pilot-bundle.tar"
+          b="$RUNNER_TEMP/bundles/pilot-bundle-b/suliko-pilot-bundle.tar"
+          test ! -L "$a"
+          test ! -L "$b"
+          cmp -- "$a" "$b"
+          node scripts/pilot-bundle.mjs --check "$a"
+          sha="$(sha256sum "$a" | cut -d' ' -f1)"
+          printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          echo "Pilot bundle SHA-256 $sha, commit $GITHUB_SHA. NOT published, not a release." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$GITHUB_REF" = refs/heads/main ]] || echo 'NOT signed, because only runs on main sign.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand the compared bytes to the next jobs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: pilot-bundle-verified
+          path: ${{ runner.temp }}/bundles/pilot-bundle-a/suliko-pilot-bundle.tar
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: compare
+    if: github.repository == 'dol-1/suliko-ide-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: pilot-bundle-verified
+          path: ${{ runner.temp }}/pilot
+      - name: Setup runs its checks from the unpacked bundle; changed bundles are refused
+        shell: bash
+        env:
+          PILOT_BUNDLE: ${{ runner.temp }}/pilot/suliko-pilot-bundle.tar
+          PILOT_REQUIRE: '1'
+        run: node --test scripts/pilot-bundle.test.mjs
+  # The bundle is made from the commit of this run, so GitHub's standard provenance is true for it.
+  # The manifest inside names the other commit: the rc.1 source of the candidate.
+  attest:
+    needs: [compare, native]
+    if: github.repository == 'dol-1/suliko-ide-ci' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: pilot-bundle-verified
+      - name: Require the exact bytes that were compared and tested
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.compare.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED" suliko-pilot-bundle.tar | sha256sum -c -
+      - name: Sign the provenance of the bundle (this is not a release)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: suliko-pilot-bundle.tar
+          push-to-registry: false
+          show-summary: false
+      - name: Verify it with the command that users get, and for this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/pilot-attestation.json"
+          gh attestation verify suliko-pilot-bundle.tar \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pilot-bundle.yml" \
+            --source-ref "$GITHUB_REF" \
+            --deny-self-hosted-runners \
+            --source-digest "$GITHUB_SHA" \
+            --format=json > "$report"
+          node scripts/d089-attestation-subject.mjs "$report" suliko-pilot-bundle.tar
+          echo 'Pilot bundle signed and verified. NOT published: that is the owner'"'"'s decision.' >> "$GITHUB_STEP_SUMMARY"

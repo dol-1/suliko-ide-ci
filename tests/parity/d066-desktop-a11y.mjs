@@ -1,4 +1,4 @@
-import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing} from "./d249-keyboard-own-panels.mjs";
+import {verifyOwnPanelKeyboard,verifyHelloKeyboardPing,verifyRemoteMockState} from "./d249-keyboard-own-panels.mjs";
 // E9 packaged Desktop isolated Linux smoke. No Remote service, user data, tokens or approvals.
 import { _electron, expect } from "@playwright/test";
 // AxeBuilder's Playwright multi-page helper is unsupported in Electron BrowserContext.
@@ -51,6 +51,9 @@ for(const [lang,helloLabel,remoteLabel] of [
       const pattern=id==="hello"?/suliko hello/i:/suliko remote/i;
       const nav=page.getByRole("link",{name:pattern}).or(page.getByRole("button",{name:pattern})).first();
       await nav.waitFor({state:"visible",timeout:30000});
+      // The second launch reuses this Electron profile, so BB draws the entry it remembers before
+      // the plugin's frontend is loaded. Until then the entry is aria-busy and BB drops a click on it.
+      await expect(nav).not.toHaveAttribute("aria-busy","true",{timeout:30000});
       await page.evaluate(value=>{document.documentElement.lang=value;},lang);
       await nav.click();
       const panel=page.locator("section[aria-label]").filter({has:page.locator("h2")}).first();
@@ -60,6 +63,7 @@ for(const [lang,helloLabel,remoteLabel] of [
       // previous panel immediately after navigation (no assertion weakening).
       await expect(panel).toHaveAttribute("aria-label",label,{timeout:15000});
       if(id==="remote"){
+        await verifyRemoteMockState(panel,lang);
         const link=panel.getByRole("link",{name:/approval|თანხმობის/i}).first();
         await link.waitFor({state:"visible",timeout:12000});
         if(!/^https:\/\/remote\.example\.invalid\/approvals\/[a-zA-Z0-9_-]+$/.test(await link.getAttribute("href")??""))

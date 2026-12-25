@@ -147,7 +147,12 @@ d273_refusal() {
     printf '%s\n' 'D273 uninstall refused: bb.app comes from the pinned BB publisher and its signed content still verifies, but it carries extra data, for example Finder information, that the strict check does not allow. Nothing was deleted. If this is the BB you want to remove: quit BB, move bb.app from ~/Applications to the Trash yourself, then run the same uninstall again; it removes only the remaining Suliko files. Keep the Suliko marker and UserData.' 'D273 დეინსტალაციაზე უარი: bb.app BB-ის დადასტურებული გამომცემლისგანაა და მისი ხელმოწერილი შიგთავსის შემოწმება კვლავ წარმატებით სრულდება, მაგრამ აპს ახლავს დამატებითი მონაცემები, მაგალითად Finder-ის ინფორმაცია, რომლებსაც მკაცრი შემოწმება არ უშვებს. არაფერი წაშლილა. თუ სწორედ ამ BB-ის წაშლა გსურთ: დახურეთ BB, თავად გადაიტანეთ bb.app საქაღალდიდან ~/Applications სანაგვეში და იგივე დეინსტალაცია ხელახლა გაუშვით; ის მხოლოდ Suliko-ს დარჩენილ ფაილებს წაშლის. Suliko-ს ჩანაწერი და UserData შეინარჩუნეთ.' >&2
     return 0
   fi
-  printf '%s\n' 'D273 uninstall refused: ownership or executable integrity changed after install; BB self-update is one possible cause. No removal authorized by this check. Preserve the marker, BB and UserData, and delete nothing by hand unless this output names a step. Never delete foreign BB or UserData. There is no Suliko support channel yet.' 'D273 დეინსტალაციაზე უარი: მფლობელობის ჩანაწერი ან გამშვები ფაილი შეიცვალა; შესაძლო მიზეზია BB-ის თვითგანახლება. ეს შემოწმება წაშლის უფლებას არ იძლევა. შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ აქ კონკრეტული ნაბიჯი არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.' >&2
+  # D294: $1 is the reason code of a check before the first deletion; only then is
+  # "Nothing was deleted" certain. Without it a later step stopped with nothing noted.
+  local reason="${1:-later-step}" none_en='No removal authorized by this check.' none_ka='ეს შემოწმება წაშლის უფლებას არ იძლევა.'
+  if [[ -n "${1:-}" ]]; then none_en='Nothing was deleted.' none_ka='არაფერი წაშლილა.'; fi
+  printf 'D273 uninstall refused: Suliko could not verify that it may remove these files (reason: %s). A file or a Suliko record may have changed; BB self-update is one possible cause. %s Preserve the marker, BB and UserData, and delete nothing by hand unless this output or the manual steps name it. Never delete foreign BB or UserData. Manual steps: https://github.com/dol-1/suliko-ide-ci/blob/main/site/docs/install.en.md (section "Manual steps after a refusal"). There is no Suliko support channel yet.\n' "$reason" "$none_en" >&2
+  printf 'D273 დეინსტალაციაზე უარი: Suliko-მ ვერ დაადასტურა, რომ ამ ფაილების წაშლის უფლება აქვს (მიზეზი: %s). შესაძლოა, ფაილი ან Suliko-ს ჩანაწერი შეიცვალა; ერთ-ერთი შესაძლო მიზეზია BB-ის თვითგანახლება. %s შეინახეთ ჩანაწერი, BB და UserData; ხელით არაფერი წაშალოთ, თუ ის აქ ან ხელით შესასრულებელ ნაბიჯებში არ წერია. უცხო BB და UserData არასოდეს წაშალოთ. ხელით შესასრულებელი ნაბიჯები: https://github.com/dol-1/suliko-ide-ci/blob/main/site/docs/install.ka.md (განყოფილება „ხელით შესასრულებელი ნაბიჯები უარის შემდეგ“). Suliko-ს მხარდაჭერის არხი ჯერ არ არსებობს.\n' "$reason" "$none_ka" >&2
 }
 # D292 macOS removal rule: exact Suliko marker + pinned Developer ID Team +
 # pinned bundle identifier + valid signature. A complete self-update by the same
@@ -367,6 +372,11 @@ case "$mode" in
     if [[ "$data_mode" = user-data && "$(uname -s)" = Darwin ]]; then
       bash "$(cd -- "$(dirname -- "$0")" && pwd)/d112-bb-data-check.sh" default-warn
     fi
+    # What can stop the plugin setup is checked while nothing is downloaded or installed yet, so
+    # that the same command can simply be repeated. The helper prints the reason and the steps.
+    if [[ -n "$plugin_sha" && "$EUID" -ne 0 ]]; then
+      node "$(cd -- "$(dirname -- "$0")" && pwd)/d165-user-provision.mjs" --check-install >/dev/null
+    fi
     # Both OSes stage/execute exact signed/hashed official BB user binaries
     # only. Real user SEC02/plugin installation remains a separate next gate.
     if [[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ]]; then
@@ -426,7 +436,7 @@ case "$mode" in
     script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
     d165_root="$HOME/.local/share/suliko-ide/UserSetup"
     d165_present=0 d165_started=0 linux_app="" linux_link=0 cache_present=0
-    cache_check || { d273_refusal; exit 1; }
+    cache_check || { d273_refusal installer-cache; exit 1; }
     if [[ -d "$d165_root" && ! -L "$d165_root" ]]; then
       d165_present=1
       [[ "$(node --version 2>/dev/null)" = "v22.19.0" ]] ||
@@ -434,12 +444,12 @@ case "$mode" in
             'D273 uninstall refused: the Suliko plugin setup can only be removed with Node.js 22.19.0, which was not found. This does not mean that BB or any Suliko file changed. Nothing was deleted. Install or select Node.js 22.19.0 and run the same uninstall command again.' \
             'D273 დეინსტალაციაზე უარი: Suliko-ს პლაგინების საქაღალდის წასაშლელად საჭიროა Node.js 22.19.0, რომელიც ვერ მოიძებნა. ეს არ ნიშნავს, რომ BB ან Suliko-ს რომელიმე ფაილი შეიცვალა. არაფერი წაშლილა. დააყენეთ ან აირჩიეთ Node.js 22.19.0 და იგივე დეინსტალაციის ბრძანება ხელახლა გაუშვით.' >&2; exit 2; }
       # D299: after exit 3 the plugin helper has already said all there is to say.
-      d165_check || { [[ $? != 3 ]] || exit 3; d273_refusal; exit 1; }
+      d165_check || { [[ $? != 3 ]] || exit 3; d273_refusal plugin-setup; exit 1; }
     fi
     if [[ "$asset" = *.dmg ]]; then
-      mac_uninstall_check || { d273_refusal; exit 1; }
+      mac_uninstall_check || { d273_refusal macos-app; exit 1; }
     else
-      linux_check || { d273_refusal; exit 1; }
+      linux_check || { d273_refusal linux-stage; exit 1; }
     fi
     # Phase 2: deletion. The macOS app is decided and removed first, because BB's
     # updater can still change it; any later stop reports what is already gone.

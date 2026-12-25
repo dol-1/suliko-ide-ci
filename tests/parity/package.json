@@ -7,8 +7,10 @@
     "list": "playwright test --config playwright.config.ts --list"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.0",
-    "@types/node": "^22.20.5",
-    "typescript": "^5.9.3"
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.56.0",
+    "@types/node": "22.20.8",
+    "playwright-core": "1.56.0",
+    "typescript": "5.9.3"
   }
 }

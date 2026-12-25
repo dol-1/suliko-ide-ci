@@ -6,7 +6,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 const forbidden=["account-pool","bb--mcp","connect","bb--connect-next","memory"];
-const owned=["suliko-hello","suliko-remote-panel"];
+const owned=["suliko-hello","suliko-remote-mock"];
 
 // Commander --version on stock BB 0.49.0 emits a plain line. Only a boolean
 // leaves the observer: never include raw version/CLI output in artifacts.

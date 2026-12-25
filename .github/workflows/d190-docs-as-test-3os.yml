@@ -1,4 +1,5 @@
-name: D-190 KA EN literal install docs command native 3OS (NO beta)
+# D300: the macOS leg runs in d300-macos-small-gates.yml, on one shared runner.
+name: D-190 KA EN literal install docs command native Linux Windows (NO beta)
 on:
   push:
     # D256 shared source-ref policy: retain path filters; never add per-MR branch names.
@@ -11,6 +12,9 @@ on:
       - 'scripts/d190-doc-command-guard.mjs'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-stage-linux.sh'
+      - 'scripts/d165-user-provision.mjs'
+      - 'scripts/d295-manual-uninstall.test.mjs'
   workflow_dispatch:
 concurrency:
   group: d190-docs-as-test-${{ github.ref }}
@@ -22,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -37,12 +41,26 @@ jobs:
         run: node scripts/d190-doc-command-guard.mjs --self-test
       - name: Actually execute exact documented preview on this native OS
         run: node scripts/d190-doc-command-guard.mjs
+      - name: Install gio, which the documented Linux steps use, if the runner has none
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gio; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libglib2.0-bin
+          fi
+          gio version
+      - name: D-295 Run the documented manual uninstall steps in a synthetic HOME
+        run: node --test scripts/d295-manual-uninstall.test.mjs
       - name: Preserve truthful boundary; only synthetic CI no setup/RC/SEC04
         shell: bash
         run: |
           set -euo pipefail
           echo 'D190 docs-as-test: both language commands literal, current OS official preflight; only synthetic preview, not real BB installation. Full installed 3OS GUI is separately gated by D165.' >> "$GITHUB_STEP_SUMMARY"
-  strict-three-os:
+  # The macOS result is not visible here: the same paths start D-300, which D-217 and D-247
+  # require separately on the same commit.
+  strict-linux-windows:
     if: always()
     needs: literal-docs-preflight
     runs-on: ubuntu-24.04
@@ -50,9 +68,9 @@ jobs:
     env:
       MATRIX_RESULT: ${{ needs.literal-docs-preflight.result }}
     steps:
-      - name: Require full Windows macOS Linux result
+      - name: Require full Linux and Windows result
         shell: bash
         run: |
           set -euo pipefail
           test "$MATRIX_RESULT" = success
-          echo 'D190: literal KA EN docs command executed on all 3 native public runners; no release or beta approval' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D190: literal KA EN docs command executed on native Linux and Windows public runners; macOS is a separate requirement, workflow D-300 on this commit; no release or beta approval' >> "$GITHUB_STEP_SUMMARY"

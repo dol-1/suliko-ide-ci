@@ -168,3 +168,13 @@ test("support bundle never launders a forged partial-runtime-pass into success",
     }finally{rmSync(root,{recursive:true,force:true});}
   }
 });
+
+import { readdirSync } from "node:fs";
+test("own plugin ids are exactly the ids of the shipped manifests",()=>{
+  const dir=new URL("../plugins/",import.meta.url);
+  const ids=readdirSync(dir).map(d=>JSON.parse(readFileSync(new URL(d+"/package.json",dir),"utf8")).name.replace(/^bb-plugin-/,"")).sort();
+  const running=ids.map(id=>({id,enabled:true,status:"running"}));
+  const r=inspectLive(config(),{plugins:running},"/ci/disposable",38884,"0.49.0\n","No bb-app env set.\n");
+  assert.deepEqual(Object.keys(r.pluginStates).filter(id=>id.startsWith("suliko-")).sort(),ids);
+  for(const id of ids)assert.equal(r.pluginStates[id],"enabled",id);
+});

@@ -2,7 +2,7 @@
 
 Suliko IDE is still pre-release. To opt in to a **voluntary two-week pilot**, use the [public GitHub signup form](https://github.com/dol-1/suliko-ide-ci/issues/new?template=pilot-signup.yml). Signing up does not guarantee a place or immediate beta access.
 
-The form asks only for your operating system, Desktop/Web preference and a generic usage category. Follow-up and feedback can happen in the GitHub issue. You may close it to withdraw; closed issues remain publicly visible.
+You need a GitHub account. The form requires your operating system, Desktop or Web preference, a general type of use, whether you could test for two weeks, and a tick confirming that the issue is public. A monthly price band and one general test task are optional. Follow-up and feedback can happen in the GitHub issue. This form is not for reporting problems; see [troubleshooting](troubleshooting.en.md). You may close it to withdraw; closed issues remain publicly visible.
 
 **Privacy:** GitHub issues are public. Do not include your real name, age, email, phone, address, employer, private work, account information, access tokens, secrets or personal screenshots. Use only disposable test or public data.
 

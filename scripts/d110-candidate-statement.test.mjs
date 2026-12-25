@@ -57,7 +57,7 @@ function onlyMainSigns(text){
 const CANDIDATE=["d165-e1-one-command-3os.yml","d166-rc-candidate.yml","d218-tag-install-3os.yml"];
 test("D110 these are all workflows that can sign, and each signs on main only",()=>{
  const found=fs.readdirSync(flows).filter(name=>/actions\/attest[@-]|attestations: write/.test(read(name))).sort();
- assert.deepEqual(found,["d065-attested-preview.yml","d085-release-dry-run.yml",...CANDIDATE]);
+ assert.deepEqual(found,["d065-attested-preview.yml","d085-release-dry-run.yml",...CANDIDATE,"pilot-bundle.yml"]);
  for(const name of found){
   const s=read(name);onlyMainSigns(s);
   for(const [from,to] of [[MAIN,"github.ref != ''"],[MAIN,MAIN+" || true"],["  attest:\n","  sign:\n"]]){

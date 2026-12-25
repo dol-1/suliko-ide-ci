@@ -1,7 +1,7 @@
 name: D-219 live public Pages plus GitHub issue-form readiness (NO invitations)
 on:
   push:
-    branches: [feat/d219-share-readiness-after-d218, main]
+    branches: [feat/d219-share-readiness-after-d218, 'fix/**', main]
     paths:
       - '.github/workflows/d219-share-link-readiness.yml'
       - 'scripts/d219-public-share-link-check.mjs'
@@ -27,12 +27,21 @@ jobs:
         with:
           node-version: '22.19.0'
           package-manager-cache: false
-      - name: Only PUBLIC GET and privacy-first template source tests, no submit/outreach
+      - name: Template, share card and KA/EN pilot pages of this commit, with negative tests
+        run: node scripts/d219-public-share-link-check.mjs --self-test
+      # The live pages and the template on main still hold the published text, so they say
+      # nothing about an unmerged fix branch. The script runs the live check only on
+      # feat/d219-share-readiness-after-d218; main skips this job, and a manual run elsewhere fails.
+      - name: Only PUBLIC GET of the live pages and form, no submit/outreach
+        if: ${{ !startsWith(github.ref, 'refs/heads/fix/') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          node scripts/d219-public-share-link-check.mjs --self-test
-          node scripts/d219-public-share-link-check.mjs
+        run: node scripts/d219-public-share-link-check.mjs
+      - name: Record source-only scope of a fix branch
+        if: startsWith(github.ref, 'refs/heads/fix/')
+        shell: bash
+        run: echo 'D219 source of the form template, share card and KA/EN pilot pages verified. Live pages NOT checked on a fix branch. NOT SENT.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record author-only readiness, not owner approval or participant record
+        if: ${{ !startsWith(github.ref, 'refs/heads/fix/') }}
         shell: bash
         run: echo 'D219 public site and issue form GET with required generic fields verified; prepared but NOT SENT. NO beta/release or user data.' >> "$GITHUB_STEP_SUMMARY"

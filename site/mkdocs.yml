@@ -2,6 +2,10 @@ site_name: Suliko IDE — User Guide (Preview)
 site_url: https://dol-1.github.io/suliko-ide-ci/
 site_description: Pre-release public guide to BB-based Suliko plugins, privacy, Remote read-only and pilot signup
 docs_dir: docs
+extra_css:
+  - stylesheets/a11y.css
+hooks:
+  - hooks.py
 site_dir: build
 theme:
   name: material

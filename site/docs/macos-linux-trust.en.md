@@ -15,6 +15,8 @@ FILE='<path-to-existing-file>'
 shasum -a 256 "$FILE"
 ```
 
+For `bb-0.49.0-arm64.dmg` (Apple Silicon), the value that Suliko's script checks is `5bebb0b635c1c8b14e549fe3799152d8a6375bb2e8259be328897e1906f63e17`.
+
 **Gatekeeper** checks developer identity and, where applicable, Apple's notarization on downloaded applications. An alert that macOS cannot verify a developer or cannot check for malicious software is **not** a reason to disable or bypass security protections. Do not override Gatekeeper, clear quarantine, or suppress malware warnings. Use an approved, signed/notarized release only when publisher and source have been independently confirmed. **We do not claim that Suliko's macOS distribution is signed or notarized.**
 
 Official references: [Apple — Safely open apps on your Mac](https://support.apple.com/en-us/102445) and [Apple Developer — Developer ID](https://developer.apple.com/developer-id/).
@@ -27,6 +29,8 @@ For an already obtained archive or package, display the SHA-256 **without instal
 FILE='<path-to-existing-file>'
 sha256sum "$FILE"
 ```
+
+For `bb-0.49.0-x86_64.AppImage`, the value that Suliko's script checks is `8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770`. After BB updates itself the file changes and this value no longer matches; this page does not verify newer versions.
 
 Check the **entire** digest against the verified independent digest published for exactly that Linux build and CPU architecture. On Linux, package-manager repository provenance and any publisher/package signatures matter independently of SHA-256. A digest does not grant permission to run scripts or install a package, and it does not replace repository or package-signature verification. Avoid piping fetched code to a shell.
 

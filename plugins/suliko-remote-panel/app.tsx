@@ -72,11 +72,14 @@ export function RemotePanel({ readPort = demoRemote }: { readPort?: RemoteReadOn
   }, [readPort]);
 
   return (
-    <section aria-label={t.panelLabel} style={{ padding: 16 }}>
+    <section aria-label={t.panelLabel} lang={/^ka(?:[-_]|$)/iu.test(lang) ? "ka" : "en"} style={{ padding: 16 }}>
       <h2>{t.title}</h2>
       <p role="note">{t.demoNote}</p>
       {error ? <p role="alert">{t.loadError}</p> : null}
-      {!snapshot && !error ? <p role="status">{t.loading}</p> : null}
+      {/* Always mounted: screen readers announce changes inside an existing live region. */}
+      <div role="status">
+        {!snapshot && !error ? <p>{t.loading}</p> : null}
+      </div>
       {snapshot ? (
         <>
           <section aria-label={t.devices}>

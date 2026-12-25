@@ -157,8 +157,21 @@ try{
    const fd=fs.openSync(launcher,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
    try{if(fs.fstatSync(fd).isFile())launcherText=fs.readFileSync(fd,"utf8")}finally{fs.closeSync(fd)}
   }catch{}
-  if(launcherText!==
-    '#!/usr/bin/env bash\nexport BB_TELEMETRY=false\nexec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"\n')
+  const expectedLauncher=[
+    "#!/usr/bin/env bash",
+    "export BB_TELEMETRY=false",
+    "export BB_SERVER_BIND_HOST=127.0.0.1",
+    "unset BB_SERVER_URL",
+    "setup=\"$HOME/.local/share/suliko-ide/UserSetup\"",
+    "if [[ -e \"$setup\" || -L \"$setup\" ]]; then",
+    "  [[ ! -f \"$setup/launch-suliko.sh\" ]] || exec bash \"$setup/launch-suliko.sh\" \"$@\"",
+    "  printf '%s\\n' \"BB was not started: Suliko's setup is not finished. If it is still running, wait until it ends. Otherwise move this folder to the Trash: ~/.local/share/suliko-ide/UserSetup; then run the Suliko uninstall command, and run the same install command again. Your BB data (UserData) is kept.\" \\",
+    "    'BB არ გაშვებულა: Suliko-ს დაყენება ბოლომდე არ დასრულებულა. თუ ის ჯერ კიდევ მიმდინარეობს, დაიცადეთ დასრულებამდე. თუ არა, გადაიტანეთ ეს საქაღალდე სანაგვეში: ~/.local/share/suliko-ide/UserSetup; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თქვენი BB მონაცემები (UserData) შენარჩუნდება.' >&2",
+    "  exit 1",
+    "fi",
+    "exec \"$HOME/.local/share/suliko-ide/bb-x86_64.AppImage\" \"$@\"",
+  ].join("\n")+"\n";
+  if(launcherText!==expectedLauncher)
    fail("invalid-owned-linux-launcher");
   const digest=execute("sha256sum",[official],"official-linux-checksum",30000).trim().split(/\s+/)[0];
   if(digest!=="8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770")

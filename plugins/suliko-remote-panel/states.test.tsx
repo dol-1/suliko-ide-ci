@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { RemotePanel } from "./app.js";
-import type { RemoteReadOnlyMockPort } from "./mock-remote.js";
+import { demoRemote, type RemoteReadOnlyMockPort } from "./mock-remote.js";
 
 afterEach(() => { cleanup(); document.documentElement.lang = "en"; });
 
@@ -30,6 +30,17 @@ describe("D088 Remote MOCK state matrix (no network, no token, no authority)", (
     })} />);
     expect(screen.getByRole("status").textContent).toMatch(/Loading mock data/);
     noWriteControls();
+  });
+  it("keeps one live region from before the loading text until after it", async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    render(<RemotePanel readPort={port({ list_devices: async () => { await held; return []; } })} />);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toMatch(/Loading mock data/);
+    answer();
+    await screen.findByText("No pending approvals.");
+    expect(screen.getAllByRole("status")[0]).toBe(region);
+    expect(region.textContent).toBe("");
   });
   it("redacts rejected mock diagnostics and renders an English error state", async () => {
     const marker="sk-SYNTH_D088_NOT_SECRET";
@@ -178,4 +189,72 @@ describe("E3 bounded read-only mock polling and unmount", () => {
       expect(requests).toBe(1);
     } finally { cleanup(); vi.useRealTimers(); }
   });
+  for (const [lang, loadError, empty] of [
+    ["en", "Unable to load demo data.", "No devices available in this snapshot."],
+    ["ka-GE", "სატესტო მონაცემები ვერ ჩაიტვირთა.", "ამ ჩანაწერში მოწყობილობები არ არის."],
+  ] as const) it("drops shown data on a later error, then recovers: " + lang, async () => {
+    vi.useFakeTimers();
+    try {
+      document.documentElement.lang = lang;
+      let requests = 0;
+      render(<RemotePanel readPort={{ ...demoRemote, list_devices: async () => {
+        requests++;
+        if (requests === 2) throw new Error("SYNTHETIC_D270_DIAGNOSTIC");
+        return requests === 1 ? demoRemote.list_devices() : [];
+      } }} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("link").getAttribute("href")).toBe("https://remote.example.invalid/approvals/demo-approval-1");
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(screen.getByRole("alert").textContent).toBe(loadError);
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.queryByText(/Demo Laptop/)).toBeNull();
+      expect(document.body.textContent).not.toContain("SYNTHETIC_D270_DIAGNOSTIC");
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(screen.getByText(empty)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      noWriteControls();
+    } finally { cleanup(); vi.useRealTimers(); }
+  });
+  it("backs off 30/60/120/120s while mounted and returns to 15s after success", async () => {
+    vi.useFakeTimers();
+    try {
+      let requests = 0;
+      render(<RemotePanel readPort={port({ list_devices: async () => {
+        if (++requests <= 4) throw new Error("SYNTHETIC_D270");
+        return [];
+      } })} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      for (const delay of [30_000, 60_000, 120_000, 120_000, 15_000]) {
+        const before = requests;
+        await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
+        expect(requests).toBe(before);
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        expect(requests).toBe(before + 1);
+      }
+    } finally { cleanup(); vi.useRealTimers(); }
+  });
+});
+
+describe("Suliko Remote panel accessibility", () => {
+  for (const [lang, names, link] of [
+    ["en", ["Suliko Remote panel", "Devices", "Pending approvals", "Operation outcomes"], /Open Remote approval page/],
+    ["ka-GE", ["სულიკო Remote პანელი", "მოწყობილობები", "მოლოდინში მყოფი თანხმობები", "ოპერაციის შედეგები"], /თანხმობის გვერდი/],
+  ] as const) {
+    it(`names its regions and link and marks the language (${lang})`, async () => {
+      document.documentElement.lang = lang;
+      try {
+        render(<RemotePanel />);
+        expect(await screen.findByRole("link", { name: link })).toBeTruthy();
+        for (const name of names) expect(screen.getByRole("region", { name })).toBeTruthy();
+        expect(screen.getByRole("region", { name: names[0] }).getAttribute("lang")).toBe(lang.slice(0, 2));
+        // No own colours, classes or motion: contrast (light and dark) and reduced motion stay the host's.
+        for (const node of document.body.querySelectorAll("*")) {
+          expect(node.getAttribute("class")).toBeNull();
+          expect(node.getAttribute("style") ?? "").toMatch(/^(padding: 16px;)?$/);
+        }
+      } finally {
+        document.documentElement.lang = "";
+      }
+    });
+  }
 });

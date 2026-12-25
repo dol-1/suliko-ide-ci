@@ -54,7 +54,20 @@ jobs:
           test -f "$launcher"
           test ! -L "$launcher"
           test -x "$launcher"
-          printf '%s\n' '#!/usr/bin/env bash' 'export BB_TELEMETRY=false' 'exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"' | cmp - "$launcher"
+          cmp - "$launcher" <<'EXPECTED_LAUNCHER'
+          #!/usr/bin/env bash
+          export BB_TELEMETRY=false
+          export BB_SERVER_BIND_HOST=127.0.0.1
+          unset BB_SERVER_URL
+          setup="$HOME/.local/share/suliko-ide/UserSetup"
+          if [[ -e "$setup" || -L "$setup" ]]; then
+            [[ ! -f "$setup/launch-suliko.sh" ]] || exec bash "$setup/launch-suliko.sh" "$@"
+            printf '%s\n' "BB was not started: Suliko's setup is not finished. If it is still running, wait until it ends. Otherwise move this folder to the Trash: ~/.local/share/suliko-ide/UserSetup; then run the Suliko uninstall command, and run the same install command again. Your BB data (UserData) is kept." \
+              'BB არ გაშვებულა: Suliko-ს დაყენება ბოლომდე არ დასრულებულა. თუ ის ჯერ კიდევ მიმდინარეობს, დაიცადეთ დასრულებამდე. თუ არა, გადაიტანეთ ეს საქაღალდე სანაგვეში: ~/.local/share/suliko-ide/UserSetup; შემდეგ გაუშვით Suliko-ს დეინსტალაციის ბრძანება და ხელახლა გაუშვით დაყენების იგივე ბრძანება. თქვენი BB მონაცემები (UserData) შენარჩუნდება.' >&2
+            exit 1
+          fi
+          exec "$HOME/.local/share/suliko-ide/bb-x86_64.AppImage" "$@"
+          EXPECTED_LAUNCHER
           printf '%s  %s\n' '8349ab773715624fec5082739c817d2a15809504699d34b47d3d9dfbe60fc770' "$app" | sha256sum -c - >/dev/null
           bash scripts/suliko-linux-preview.sh --install-preview >/dev/null
           original="$(cat "$marker")"
