@@ -15,6 +15,10 @@ on:
       - 'scripts/suliko-stage-linux.sh'
       - 'scripts/d165-user-provision.mjs'
       - 'scripts/d295-manual-uninstall.test.mjs'
+      - 'scripts/easy-install.test.mjs'
+      - 'scripts/setup-preflight.*'
+      - 'scripts/suliko-preflight.*'
+      - 'scripts/suliko-shortcut.*'
   workflow_dispatch:
 concurrency:
   group: d190-docs-as-test-${{ github.ref }}
@@ -53,6 +57,8 @@ jobs:
           gio version
       - name: D-295 Run the documented manual uninstall steps in a synthetic HOME
         run: node --test scripts/d295-manual-uninstall.test.mjs
+      - name: Check of the computer before setup, and the Suliko IDE menu entry
+        run: node --test scripts/easy-install.test.mjs
       - name: Preserve truthful boundary; only synthetic CI no setup/RC/SEC04
         shell: bash
         run: |

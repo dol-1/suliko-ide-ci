@@ -3,7 +3,7 @@
 # Does not run the installer, configure plugins/providers, or change BB data.
 set -euo pipefail
 umask 077
-if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" && "$1" != "--check-remove-stage" ) ]]; then
+if [[ $# -ne 1 || ( "$1" != "--stage" && "$1" != "--remove-stage" && "$1" != "--check-stage" && "$1" != "--check-remove-stage" ) ]]; then
   echo 'Usage: suliko-stage-linux.sh --stage|--remove-stage (PREVIEW ONLY)' >&2
   exit 2
 fi
@@ -168,6 +168,8 @@ if occupied "$old_owner" && occupied "$stage_dir/UserSetup"; then
     'არაფერი შეცვლილა. ეს დაყენება Suliko-ს ძველი სკრიპტით შეიქმნა და მისი გამშვები BB-ის თვითგანახლების შემდეგ აღარ მუშაობს.' \
     'ჯერ დეინსტალაციის ბრძანება გაუშვით, შემდეგ კი დაყენების იგივე ბრძანება. თქვენი BB მონაცემები (UserData) შენარჩუნდება.'
 fi
+# Every refusal of --stage that needs no download is above this line.
+if [[ "$1" = "--check-stage" ]]; then exit 0; fi
 result=verified
 if occupied "$stage"; then
   check_sha "$stage" || result=changed

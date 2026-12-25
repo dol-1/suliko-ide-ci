@@ -105,6 +105,7 @@ test('D300 each gate keeps its real check and its old environment',()=>{
   ['D-058 Download official Mac',['d058-test-home','--download-verified','node scripts/d058-stage-portable.test.mjs']],
   ['D-084 Isolated macOS',['d084-fresh-mac-home','--stage\n','--remove-stage','--uninstall','test "$elapsed" -lt 900']],
   ['D-295 Run the documented',['run: node --test scripts/d295-manual-uninstall.test.mjs']],
+  ['Check of the computer',['run: node --test scripts/easy-install.test.mjs\n']],
   ['D-190 Fail if',['run: node scripts/d190-doc-command-guard.mjs --self-test\n']],
   ['D-190 Actually execute',['run: node scripts/d190-doc-command-guard.mjs\n']],
   ['D-273 Verify',['run: node scripts/d273-uninstall-refusal.test.mjs\n']],

@@ -34,6 +34,10 @@ on:
       - 'scripts/d291-stock-startup-settled.mjs'
       - 'scripts/d295-manual-uninstall.test.mjs'
       - 'scripts/d299-uninstall-foreign-files.test.mjs'
+      - 'scripts/easy-install.test.mjs'
+      - 'scripts/setup-preflight.*'
+      - 'scripts/suliko-preflight.*'
+      - 'scripts/suliko-shortcut.*'
       - 'site/docs/install.en.md'
       - 'site/docs/install.ka.md'
       - 'scripts/plugin-license-audit.mjs'
@@ -55,7 +59,7 @@ jobs:
     if: github.repository == 'dol-1/suliko-ide-ci'
     runs-on: macos-15
     # The sum of the step limits below, plus 10 for checkout and setup-node: no gate can starve another.
-    timeout-minutes: 265
+    timeout-minutes: 275
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -307,6 +311,10 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node --test scripts/d295-manual-uninstall.test.mjs
+      - name: Check of the computer before setup, and the Suliko IDE menu entry opened by macOS
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: node --test scripts/easy-install.test.mjs
       - name: D-190 Fail if user-facing KA EN documented commands drift (negative cases)
         if: ${{ !cancelled() }}
         timeout-minutes: 5

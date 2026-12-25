@@ -532,14 +532,14 @@ exec /bin/rm "$@"
   assert(!r.output.includes("integrity changed"),"wrong node: false reason");
  }
  {
-  // G-14: no HOME stops the uninstall with a text; --dry-run still accepts an empty one.
+  // G-14: no HOME stops the uninstall with a text; --dry-run names it as a problem that stops setup.
   const run=(arg,home)=>{const env={...e,HOME:home};if(home===undefined)delete env.HOME;return spawnSync("bash",[script,arg],{env,encoding:"utf8",timeout:60000});};
   for(const home of ["",undefined]){
    const r=run("--uninstall",home);
    assert(r.status===2&&r.stderr.includes("HOME is not set")&&r.stderr.includes("HOME ცვლადი მითითებული არ არის"),"no HOME: "+r.stderr);
   }
   const dry=run("--dry-run","");
-  assert.equal(dry.status,0,"dry-run with empty HOME: "+dry.stderr);
+  assert(dry.status===4&&dry.stdout.includes("[home-unusable]")&&dry.stdout.includes("საშინაო საქაღალდე"),"dry-run with empty HOME: "+dry.stdout+dry.stderr);
   console.log("D292_NO_HOME_REPORTED=PASS");
  }
  {

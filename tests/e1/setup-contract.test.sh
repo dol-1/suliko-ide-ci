@@ -17,11 +17,13 @@ printf 'PRESERVE-FOREIGN\n' > "$root/foreign/sentinel"
 pass=0
 run(){ env -i HOME="$root/home" TMPDIR="$root" PATH=/usr/bin:/bin bash "$script" "$@"; }
 ok(){ pass=$((pass+1)); printf 'E1 TEST %d PASS: %s\n' "$pass" "$1"; }
-# 1. Dry run can only report the preview, not touch the synthetic HOME.
+# 1. Dry run only checks: it names what is missing (here Node.js) and does not touch the synthetic HOME.
 run --dry-run >"$root/out" 2>"$root/err"
 grep -q 'PREVIEW ONLY' "$root/out"
-grep -q 'NOT implemented' "$root/out"
-test ! -e "$root/home/.cache"
+grep -q 'SULIKO_PREFLIGHT problems=0 plugin-only=' "$root/out"
+grep -q 'Nothing was changed' "$root/out"
+test -z "$(ls -A "$root/home")"
+test ! -s "$root/err"
 ok 'preview has no filesystem or install side effects'
 # 2. Unknown flags and 3. missing verification operand fail closed.
 # Bare --install is now a real legacy GUI-only path (D141/D165); never invoke it in this offline fixture.

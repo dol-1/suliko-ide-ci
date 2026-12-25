@@ -80,7 +80,7 @@ export function closure(entries,tracked,read){
     .replace(new RegExp(String.raw`(?:`+own+String.raw`|\$(?:(?:`+names+String.raw`)\b|\{(?:`+names+String.raw`)\}))["']?\/([\w./-]+)(?=["'\s;|&)<>]|$)`,"gm"),
      (_,target)=>{add(posix.join(dir,target),file);return ""});
    if(new RegExp(String.raw`\$\{?0\b|BASH_SOURCE|\bdirname\b|\bpwd\b|\bPWD\b|\$\{?(?:`+names+String.raw`)\b`).test(left))fail("unfollowed-script-folder in "+file);
-  }else same(each(/\$PSScriptRoot["']?\s*,?\s*["']?[\\/]?([\w.-]+\.(?:mjs|sh|ps1))\b/g,m=>add(posix.join(dir,m[1]),file)),
+  }else same(each(/\$PSScriptRoot["']?\s*,?\s*["']?[\\/]?([\w.-]+\.(?:mjs|sh|ps1|tsv))\b/g,m=>add(posix.join(dir,m[1]),file)),
    code.split("PSScriptRoot").length-1,"unfollowed-PSScriptRoot");
   // Any other mention of a neighbouring script counts too: one file too many is harmless.
   each(/[\w.-]+\.(?:mjs|sh|ps1)\b/g,([name])=>{if(files.has(posix.join(dir,name)))add(posix.join(dir,name),file)});

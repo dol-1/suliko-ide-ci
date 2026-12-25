@@ -183,8 +183,7 @@ test("D112 every refusal says in both languages that nothing changed and what to
 });
 // The real setup script of this system. An unowned cache marker stops it right after the D112
 // check and before any download, so reaching that marker proves that the check let it pass.
-// On Windows the check that follows directly refuses the space in this folder name.
-const passed=win?/unsupported whitespace/:mac?/Refusing unowned official DMG cache/:/Cache target already exists/;
+const passed=win?/Unowned cache asset refused/:mac?/Refusing unowned official DMG cache/:/Cache target already exists/;
 const supported=win||mac&&process.arch==="arm64"||process.platform==="linux"&&process.arch==="x64";
 function setup(tmp,{candidate,node="real"}){
  const home=path.join(tmp,"home"),bin=path.join(tmp,"bin"),local=path.join(home,"LocalAppData");

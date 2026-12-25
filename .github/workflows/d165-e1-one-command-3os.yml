@@ -40,6 +40,7 @@ on:
       - 'config/hardened/.env.hardened'
       - 'scripts/suliko-setup.sh'
       - 'scripts/suliko-setup.ps1'
+      - 'scripts/suliko-shortcut.*'
       - 'scripts/suliko-stage-linux.sh'
       - 'plugins/suliko-hello/**'
       - 'marketplace/rc/EXPECTED_SHA.candidate'

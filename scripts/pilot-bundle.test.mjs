@@ -69,7 +69,8 @@ test("the manifest lists every other file with its real hash, and names commit a
  assert.equal(manifest.candidate.sha256,main.digest);
  for(const e of ENTRIES)assert.ok(members.get(e).equals(fs.readFileSync(path.join(main.root,e))),e);
  const readme=members.get("README.md").toString("utf8");
- assert.equal(readme.split(main.digest).length,5);assert.ok(readme.includes(manifest.source.commit)&&/[\u10D0-\u10FF]/.test(readme));
+ // Check and install, on two kinds of system, in two languages.
+ assert.equal(readme.split(main.digest).length,9);assert.ok(readme.includes(manifest.source.commit)&&/[\u10D0-\u10FF]/.test(readme));
  assert.ok(readme.includes('"$PWD/'+manifest.candidate.path+'"')&&readme.includes('"$PWD\\'+manifest.candidate.path.replaceAll("/","\\")+'"'));
 });
 test("a changed bundle is refused: one byte, a file, the manifest, an added or removed file, header, trailing data",()=>{
@@ -114,7 +115,7 @@ test("the file list follows imports, script neighbours and folders, and stops at
   "scripts/unused.mjs":"","data/x":"","data/y":"","lock/p.json":"","lock/q.json":""};
  assert.deepEqual(list(tree),["data/x","lock/p.json","lock/q.json","scripts/a.mjs","scripts/b.mjs","scripts/c.mjs"]);
  assert.deepEqual(list({"s/a.sh":'bash "$(cd -- "$(dirname -- "$0")" && pwd)/b.sh"\n# c.mjs',"s/b.sh":'node "$script_dir/c2.mjs"',"s/c.mjs":"","s/c2.mjs":"",
-  "s/d.ps1":"& (Join-Path $PSScriptRoot 'e.mjs')","s/e.mjs":""},["s/a.sh","s/d.ps1"]),["s/a.sh","s/b.sh","s/c2.mjs","s/d.ps1","s/e.mjs"]);
+  "s/d.ps1":"& (Join-Path $PSScriptRoot 'e.mjs')\nread (Join-Path $PSScriptRoot 'texts.tsv')","s/e.mjs":"","s/texts.tsv":""},["s/a.sh","s/d.ps1"]),["s/a.sh","s/b.sh","s/c2.mjs","s/d.ps1","s/e.mjs","s/texts.tsv"]);
  for(const [code,why] of [['import x from "left-pad"',/package-import/],["await import(name)",/unfollowed-load/],['createRequire(x)("./b.mjs")',/unfollowed-load/],
   ["import.meta.dirname",/unfollowed-load/],['import "./none.mjs"',/missing-file/],["read(import.meta.url)",/unfollowed-import.meta.url/],
   [root+"path.join(r,name)",/unfollowed-use-of-the-repository-folder/],[root+'path.join(r,"none")',/missing-file/]])

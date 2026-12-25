@@ -182,6 +182,9 @@ try{
   fail("d165-setup-did-not-report-success");
  if(!nonlink(official).isFile())fail("d165-gui-not-installed");
  if(!nonlink(path.join(setupRoot,".suliko-owned-v1")).isFile())fail("d165-ownership-marker-missing");
+ // The menu entry "Suliko IDE". On Windows it is in the real profile: d293-windows-existing-bb-native.test.ps1.
+ const menuEntry=win?null:path.join(home,...(mac?["Applications","Suliko IDE.app"]:[".local","share","applications","suliko-ide.desktop"]));
+ if(menuEntry&&!fs.existsSync(menuEntry))fail("suliko-menu-entry-missing");
  // D298: the real pinned "bb-app env set" must have saved the opt-out.
  if(JSON.parse(fs.readFileSync(path.join(data,"env.json"),"utf8")).env?.BB_TELEMETRY!=="false")
   fail("d298-persisted-telemetry-opt-out-missing");
@@ -358,6 +361,7 @@ try{
  shell(userCommand,uninstallArgs,"d165-single-user-uninstall",180000);
  installed=false;
  if(fs.existsSync(setupRoot)||fs.existsSync(official))fail("d165-owned-install-cleanup-incomplete");
+ if(menuEntry&&fs.existsSync(menuEntry))fail("suliko-menu-entry-left");
  if(sha(foreignSentinel)!==foreignHash||sha(ownSentinel)!==ownedHash)
   fail("d165-foreign-or-user-data-changed");
  // The second uninstall MUST refuse an unrelated untracked root; never
