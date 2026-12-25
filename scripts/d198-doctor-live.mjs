@@ -145,7 +145,6 @@ export function collectOwnedLiveDoctor() {
  }
  safeStage='port-contract';
  if(!validPort(serverPort)||!validPort(daemonPort)||serverPort===daemonPort)fail();
- safeStage='port-contract';
  const os=win?'Windows':mac?'macOS':'Linux';
  const snapshot=()=>{
    if(linux)return run('ss',['-ltnH'],home);
